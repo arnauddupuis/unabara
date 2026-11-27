@@ -217,8 +217,12 @@ VideoClip* ClipListModel::addClip(const QString& path)
     insertClipRow(clip);
     // What the import made of the stored state (enabled again, a foreign
     // dive's sync dropped) must reach the store now: left in memory only,
-    // the old values would come back at the next session restore.
-    if (fromStoredState)
+    // the old values would come back at the next session restore. Only
+    // with a dive identity, though: without one the sync was dropped for
+    // lack of anything to match, not because it is wrong — writing that
+    // back would wipe a dated dive's sync just for importing the file
+    // while no (or an undated) dive is loaded.
+    if (fromStoredState && !diveKey(m_dive).isEmpty())
         saveClipStateNow(clip);
 
     emit countChanged();

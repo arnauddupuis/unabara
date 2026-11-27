@@ -2135,6 +2135,18 @@ ApplicationWindow {
                             Component.onCompleted: {
                                 imageExporter.frameRate = value
                             }
+                            // Resync channel: typed entry breaks the value
+                            // binding under the KDE desktop style, whose
+                            // SpinBox assigns `value` from JS while editing.
+                            // Without this the box stops following a rate
+                            // changed in the Settings tab.
+                            Connections {
+                                target: config
+                                enabled: config !== null
+                                function onFrameRateChanged() {
+                                    frameRateSpinBox.value = Math.round(config.frameRate)
+                                }
+                            }
                         }
                     }
                 }
@@ -2176,6 +2188,17 @@ ApplicationWindow {
                                 onValueModified: {
                                     if (config)
                                         config.videoFrameRate = value
+                                }
+                                // Resync channel (see frameRateSpinBox):
+                                // this value is what the export uses, so a
+                                // box left behind by a Settings change
+                                // would encode at the stale rate.
+                                Connections {
+                                    target: config
+                                    enabled: config !== null
+                                    function onVideoFrameRateChanged() {
+                                        videoFrameRateSpinBox.value = Math.round(config.videoFrameRate)
+                                    }
                                 }
                             }
                         }

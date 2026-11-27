@@ -259,6 +259,7 @@ Item {
 
                     Label { text: qsTr("Image sequence frame rate:") }
                     SpinBox {
+                        id: frameRateSetting
                         editable: true
                         from: 1
                         to: 60
@@ -266,6 +267,16 @@ Item {
                         onValueModified: {
                             if (config)
                                 config.frameRate = value
+                        }
+                        // Resync channel: typed entry breaks the value
+                        // binding under the KDE desktop style, whose SpinBox
+                        // assigns `value` from JS while editing.
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onFrameRateChanged() {
+                                frameRateSetting.value = Math.round(config.frameRate)
+                            }
                         }
                     }
 
@@ -317,6 +328,7 @@ Item {
 
                     Label { text: qsTr("Video frame rate:") }
                     SpinBox {
+                        id: videoFrameRateSetting
                         editable: true
                         from: 1
                         to: 60
@@ -324,6 +336,15 @@ Item {
                         onValueModified: {
                             if (config)
                                 config.videoFrameRate = value
+                        }
+                        // Resync channel (see frameRateSetting): the export
+                        // dialog edits the same setting.
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onVideoFrameRateChanged() {
+                                videoFrameRateSetting.value = Math.round(config.videoFrameRate)
+                            }
                         }
                     }
 

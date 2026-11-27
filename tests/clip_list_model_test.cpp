@@ -22,6 +22,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThreadPool>
 
 #include "include/core/clip_list_model.h"
 #include "include/core/config.h"
@@ -109,6 +110,7 @@ private slots:
     void reimportNormalisationIsPersisted();
     void sessionRestoreDropsAnotherDivesSync();
     void undatedDiveNeverRestoresSync();
+    void importWithoutDiveKeepsStoredSync();
     void configClipStateRoundTrip();
 
     // Follow-up K: clips must never sit outside the dive
@@ -182,6 +184,14 @@ void ClipListModelTest::initTestCase()
     // only redirects where native == Ini (Linux).
     QVERIFY(m_settingsDir.isValid());
     isolateUserSettings(m_settingsDir.path()); // see settings_isolation.h
+
+    // Probes run on the global pool, and some slots hold two probe workers
+    // on separate gates to choose which lands first. The pool is sized to
+    // the CPU count, so on a single-core runner the second worker would sit
+    // queued behind the gated first one and its gate could never be the
+    // one that opens first.
+    QThreadPool* pool = QThreadPool::globalInstance();
+    pool->setMaxThreadCount(qMax(4, pool->maxThreadCount()));
 
 #ifdef Q_OS_LINUX
     // Seed the raw QSettings blobs the two Config slots read
@@ -1187,6 +1197,40 @@ void ClipListModelTest::undatedDiveNeverRestoresSync()
     QCOMPARE(again->syncSource(), VideoClip::Unsynced);
     QCOMPARE(again->syncOffset(), 0.0);
     QCOMPARE(again->displayName(), QStringLiteral("Kept name"));
+}
+
+void ClipListModelTest::importWithoutDiveKeepsStoredSync()
+{
+    // Importing a file while no dive is loaded cannot restore its sync
+    // (nothing to match the dive tag against) — but it must not destroy it
+    // either: the re-import's immediate write-back is skipped without a
+    // dive identity, so the dated dive still finds its sync afterwards.
+    m_model->setSessionStore(&m_store);
+
+    DiveData dive;
+    dive.setStartTime(QDateTime(QDate(2026, 6, 15), QTime(7, 30, 0)));
+    const QString file = makeFile("nodive.mp4");
+
+    m_model->setDive(&dive);
+    VideoClip* clip = addProbedClip(file);
+    QVERIFY(clip);
+    const QString path = clip->path();
+    clip->setSyncOffset(77.0);
+    clip->setSyncSource(VideoClip::Manual);
+
+    m_model->setDive(nullptr); // the dive's session keeps the clip
+    const QVariantMap storedBefore = m_store.clipStates.value(path);
+    QCOMPARE(storedBefore.value(QStringLiteral("syncOffset")).toDouble(), 77.0);
+
+    VideoClip* loose = addProbedClip(file);
+    QVERIFY(loose);
+    QCOMPARE(loose->syncSource(), VideoClip::Unsynced);
+    QCOMPARE(m_store.clipStates.value(path), storedBefore);
+
+    m_model->setDive(&dive);
+    QCOMPARE(m_model->count(), 1);
+    QCOMPARE(m_model->clipAt(0)->syncSource(), VideoClip::Restored);
+    QCOMPARE(m_model->clipAt(0)->syncOffset(), 77.0);
 }
 
 void ClipListModelTest::configClipStateRoundTrip()

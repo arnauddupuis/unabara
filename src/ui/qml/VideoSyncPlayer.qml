@@ -13,6 +13,10 @@ Item {
     // Named videoClip, not clip: a plain `clip` property on an Item root
     // shadows QQuickItem::clip (same landmine class ClipStrip's delegate hit).
     property var videoClip: null
+    // Overlay placement is locked while the clip's probe is in flight (see
+    // VideoClip.overlayLayoutEditable): the overlays show, without their
+    // edit chrome, and the visibility boxes are off.
+    readonly property bool overlayEditable: videoClip ? videoClip.overlayLayoutEditable : false
 
     readonly property url videoSource: videoClip ? videoClip.url : ""
 
@@ -157,7 +161,7 @@ Item {
     // one overlay already switched to the new clip, the other still the
     // previous clip's.
     function commitOverlayLayout() {
-        if (!videoClip)
+        if (!videoClip || !overlayEditable)
             return
         const dc = diveComputerOverlay.normalizedRect
         const dp = diveProfileOverlay.normalizedRect
@@ -377,7 +381,7 @@ Item {
                     imageSourceBase: "image://overlay/at/"
                     diveTime: root.currentDiveTime
                     refreshTick: root.refreshTick
-                    editable: true
+                    editable: root.overlayEditable
                     visible: placementVisible && root.dive !== null && root.videoSource != ""
                     onLayoutCommitted: root.commitOverlayLayout()
                 }
@@ -387,7 +391,7 @@ Item {
                     imageSourceBase: "image://profile/at/"
                     diveTime: root.currentDiveTime
                     refreshTick: root.refreshTick
-                    editable: true
+                    editable: root.overlayEditable
                     visible: placementVisible && root.dive !== null && root.videoSource != ""
                     onLayoutCommitted: root.commitOverlayLayout()
                 }
@@ -478,6 +482,7 @@ Item {
                 CheckBox {
                     id: dcVisibleBox
                     text: qsTr("Dive Computer")
+                    enabled: root.overlayEditable
                     onToggled: {
                         diveComputerOverlay.placementVisible = checked
                         root.commitOverlayLayout()
@@ -492,6 +497,7 @@ Item {
                 CheckBox {
                     id: profileVisibleBox
                     text: qsTr("Profile")
+                    enabled: root.overlayEditable
                     onToggled: {
                         diveProfileOverlay.placementVisible = checked
                         root.commitOverlayLayout()

@@ -139,6 +139,7 @@ private slots:
     void applyTemplatePlacementAllBuckets();
     void templatePlacementSurvivesLateProbe();
     void userEditOutranksPendingTemplatePlacement();
+    void overlayLayoutEditableOnceProbeLands();
     void preProbeEditYieldsToPendingTemplatePlacement_data();
     void preProbeEditYieldsToPendingTemplatePlacement();
     void seedTemplatePlacementOnSave();
@@ -2242,6 +2243,55 @@ void ClipListModelTest::userEditOutranksPendingTemplatePlacement()
     QCOMPARE(late->overlayLayout(), edit);
     QCOMPARE(early->overlayLayout(), edit);
     QCOMPARE(m_store.layouts.value(bucket), edit.toVariantMap());
+}
+
+void ClipListModelTest::overlayLayoutEditableOnceProbeLands()
+{
+    // The UI's lock on overlay placement (overlay items, visibility boxes,
+    // Overlay Positions) keys off this one property: off while the probe is
+    // in flight — imported or restored, the clip is still loading — and on
+    // once it has landed, whether it succeeded or failed (no ffprobe: the
+    // clip never gets a bucket, and must stay editable per-path).
+    m_model->setSessionStore(&m_store);
+    DiveData dive;
+    dive.setStartTime(QDateTime(QDate(2026, 7, 7), QTime(9, 0, 0)));
+    m_model->setDive(&dive);
+
+    m_gatedFiles.insert(QStringLiteral("loading.mp4"));
+    VideoClip* clip = m_model->addClip(makeFile("loading.mp4"));
+    QVERIFY(clip);
+    QCOMPARE(clip->probeState(), VideoClip::Probing);
+    QVERIFY(!clip->overlayLayoutEditable());
+    QVERIFY(!clip->property("overlayLayoutEditable").toBool()); // what QML reads
+
+    QSignalSpy stateSpy(clip, &VideoClip::probeStateChanged); // its NOTIFY
+    m_probeGate.release();
+    QTRY_COMPARE(clip->probeState(), VideoClip::Probed);
+    QVERIFY(clip->overlayLayoutEditable());
+    QVERIFY(stateSpy.count() >= 1);
+
+    // A failed probe unlocks too.
+    VideoProbe::Result failed;
+    failed.ok = false;
+    failed.error = QStringLiteral("no ffprobe");
+    m_stubResults.insert(QStringLiteral("unprobeable.mp4"), failed);
+    VideoClip* broken = addProbedClip(makeFile("unprobeable.mp4"));
+    QVERIFY(broken);
+    QCOMPARE(broken->probeState(), VideoClip::Failed);
+    QVERIFY(broken->overlayLayoutEditable());
+
+    // Restored clips start locked as well.
+    m_gatedFiles.clear();
+    m_gatedFiles.insert(QStringLiteral("loading.mp4"));
+    m_gatedFiles.insert(QStringLiteral("unprobeable.mp4"));
+    m_model->setDive(nullptr);
+    m_model->setDive(&dive);
+    QCOMPARE(m_model->count(), 2);
+    QVERIFY(!m_model->clipAt(0)->overlayLayoutEditable());
+    QVERIFY(!m_model->clipAt(1)->overlayLayoutEditable());
+    m_probeGate.release(2);
+    QTRY_VERIFY(m_model->clipAt(0)->overlayLayoutEditable()
+                && m_model->clipAt(1)->overlayLayoutEditable());
 }
 
 void ClipListModelTest::preProbeEditYieldsToPendingTemplatePlacement_data()

@@ -25,8 +25,8 @@ public:
         // for clips with irregular timestamps ffprobe can report the stream
         // TIMEBASE here (90000/1, 1000/1, 600/1) — not a frame rate at all.
         // A variable-rate clip whose r_frame_rate exceeds kMaxNominalFps
-        // gets its nominal rate from avg_frame_rate instead, snapped to the
-        // nearest standard rate (see nominalFromAverage()); everything that
+        // gets its nominal rate from avg_frame_rate instead, snapped to a
+        // standard rate (see nominalFromAverage()); everything that
         // lays frames on this grid — the composited export above all —
         // would otherwise run at tens of thousands of frames per second.
         int fpsNum = 0;
@@ -95,9 +95,11 @@ public:
     static constexpr int kAssumedFpsDen = 1;
 
     // A usable nominal rate for an average frame rate: the nearest standard
-    // rate (23.976 … 240) when within 2 %, else the average itself to three
-    // decimals as a reduced rational. False (outputs untouched) for a
-    // non-positive average.
+    // rate (23.976 … 240) when within 2 %; else the next common capture
+    // rate UP (a grid below the clip's real cadence drops frames — see the
+    // .cpp; 48 and 100 are snap-only, never round-up targets);
+    // else, above 240, the average itself to three decimals as a reduced
+    // rational. False (outputs untouched) for a non-positive average.
     static bool nominalFromAverage(double avgFps, int& fpsNum, int& fpsDen);
 
     // Runs ffprobe (located via FFmpegProbe) on the file and parses the JSON.

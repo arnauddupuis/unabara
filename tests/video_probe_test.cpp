@@ -277,8 +277,9 @@ void VideoProbeTest::degenerateNominalRate_data()
         << "90000/1" << "2997/100" << counts << 30000 << 1001 << true << false;
     QTest::newRow("QuickTime 600 timescale, ~59.9 fps")
         << "600/1" << "5990/100" << counts << 60000 << 1001 << true << false;
+    // An average near no standard rate goes UP to the next one.
     QTest::newRow("millisecond timebase, odd average")
-        << "1000/1" << "273/10" << counts << 273 << 10 << true << false;
+        << "1000/1" << "273/10" << counts << 30000 << 1001 << true << false;
     // A real, plausible nominal rate is never touched — VFR or not.
     QTest::newRow("vfr at a real 120 fps nominal")
         << "120/1" << "9960/317" << counts << 120 << 1 << true << false;
@@ -351,10 +352,22 @@ void VideoProbeTest::nominalFromAverage_data()
     QTest::newRow("23.98 -> 24000/1001") << 23.98 << true << 24000 << 1001;
     QTest::newRow("24.0 -> 24") << 24.0 << true << 24 << 1;
     QTest::newRow("59.5 -> 60000/1001") << 59.5 << true << 60000 << 1001;
-    // Outside 2 % of every standard rate: the average itself, reduced.
-    QTest::newRow("27.3 -> 273/10") << 27.3 << true << 273 << 10;
-    QTest::newRow("13.793 -> 13793/1000") << 13.793 << true << 13793 << 1000;
-    QTest::newRow("15 -> 15/1") << 15.0 << true << 15 << 1;
+    // Within 2 % wins even when that standard rate is just BELOW the
+    // average (jitter around a real 30), rather than jumping to 48.
+    QTest::newRow("30.5 -> 30") << 30.5 << true << 30 << 1;
+    // Outside 2 % of every standard rate: the next standard rate UP, never
+    // a grid below the clip's real cadence.
+    QTest::newRow("27.03 -> 30000/1001") << 27.03 << true << 30000 << 1001;
+    QTest::newRow("27.3 -> 30000/1001") << 27.3 << true << 30000 << 1001;
+    QTest::newRow("13.793 -> 24000/1001") << 13.793 << true << 24000 << 1001;
+    // 48 and 100 are recognised (snap) but never rounded up to.
+    QTest::newRow("48.2 -> 48") << 48.2 << true << 48 << 1;
+    QTest::newRow("31 -> 50") << 31.0 << true << 50 << 1;
+    QTest::newRow("40 -> 50") << 40.0 << true << 50 << 1;
+    QTest::newRow("70 -> 120000/1001") << 70.0 << true << 120000 << 1001;
+    QTest::newRow("200 -> 240000/1001") << 200.0 << true << 240000 << 1001;
+    // Above every standard rate: the average itself, reduced.
+    QTest::newRow("300.5 -> 601/2") << 300.5 << true << 601 << 2;
     QTest::newRow("zero") << 0.0 << false << 7 << 9;
     QTest::newRow("negative") << -1.0 << false << 7 << 9;
 }

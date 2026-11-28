@@ -32,6 +32,9 @@ Item {
     implicitWidth: 400
 
     readonly property bool hasClip: videoClip !== null
+    // Overlay Positions is locked while the clip's probe is in flight (see
+    // VideoClip.overlayLayoutEditable).
+    readonly property bool overlayEditable: videoClip ? videoClip.overlayLayoutEditable : false
 
     // 10-bit or HDR-transfer sources render through an 8-bit SDR pipeline in
     // v0.4 (plan risk list) — surface that on the clip, not at export time.
@@ -79,7 +82,7 @@ Item {
     }
 
     function commitOverlayField(overlay, key, percent) {
-        if (!videoClip)
+        if (!videoClip || !overlayEditable)
             return
         var map = videoClip.overlayLayoutMap
         var dc = Object.assign({}, map.diveComputer)
@@ -95,7 +98,7 @@ Item {
     }
 
     function resetOverlayPositions() {
-        if (!videoClip)
+        if (!videoClip || !overlayEditable)
             return
         var defs = clipList.defaultOverlayLayout()
         var cur = videoClip.overlayLayoutMap
@@ -418,6 +421,7 @@ Item {
 
             GridLayout {
                 visible: root.hasClip
+                enabled: root.overlayEditable
                 Layout.fillWidth: true
                 columns: 4
                 columnSpacing: 6
@@ -468,6 +472,7 @@ Item {
 
             GridLayout {
                 visible: root.hasClip
+                enabled: root.overlayEditable
                 Layout.fillWidth: true
                 columns: 4
                 columnSpacing: 6
@@ -512,6 +517,7 @@ Item {
 
             Button {
                 visible: root.hasClip
+                enabled: root.overlayEditable
                 text: qsTr("Reset positions")
                 onClicked: root.resetOverlayPositions()
             }

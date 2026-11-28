@@ -72,6 +72,15 @@ class VideoClip : public QObject
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(ProbeState probeState READ probeState NOTIFY probeStateChanged)
     Q_PROPERTY(QString probeError READ probeError NOTIFY probeStateChanged)
+    // False until the probe has landed (success or failure). The UI keeps
+    // every overlay-placement control off meanwhile — the clip is still
+    // loading: without its resolution it has not joined its dive x
+    // resolution layout bucket, so what it shows is provisional and an edit
+    // made on it would be replaced the moment the probe lands, after having
+    // already been written to the template's placement memory. ONE source
+    // for both edit sites (VideoSyncPlayer's overlay items and visibility
+    // boxes, VideoInspector's Overlay Positions).
+    Q_PROPERTY(bool overlayLayoutEditable READ overlayLayoutEditable NOTIFY probeStateChanged)
 
 public:
     enum SyncSource {
@@ -160,6 +169,10 @@ public:
     void setEnabled(bool enabled);
 
     ProbeState probeState() const { return m_probeState; }
+    bool overlayLayoutEditable() const
+    {
+        return m_probeState == Probed || m_probeState == Failed;
+    }
     void setProbeState(ProbeState state);
     QString probeError() const { return m_probeError; }
 

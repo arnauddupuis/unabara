@@ -138,12 +138,18 @@ bool VideoProbe::nominalFromAverage(double avgFps, int& fpsNum, int& fpsDen)
     if (!(avgFps > 0.0))
         return false;
 
-    static constexpr struct { int num; int den; } kStandardRates[] = {
-        {24000, 1001}, {24, 1}, {25, 1}, {30000, 1001}, {30, 1},
-        {48, 1}, {50, 1}, {60000, 1001}, {60, 1}, {100, 1},
-        {120000, 1001}, {120, 1}, {240000, 1001}, {240, 1},
+    // Ascending. `capture` marks the rates cameras commonly shoot at; 48
+    // and 100 are recognised when a clip is at them (step 1) but are not
+    // rates to round an unrelated average up to (step 2).
+    static constexpr struct { int num; int den; bool capture; } kStandardRates[] = {
+        {24000, 1001, true}, {24, 1, true}, {25, 1, true},
+        {30000, 1001, true}, {30, 1, true}, {48, 1, false}, {50, 1, true},
+        {60000, 1001, true}, {60, 1, true}, {100, 1, false},
+        {120000, 1001, true}, {120, 1, true}, {240000, 1001, true}, {240, 1, true},
     };
-    double bestError = 0.02; // snap only within 2 %
+
+    // 1. A standard rate within 2 %: the clip is that rate plus jitter.
+    double bestError = 0.02;
     bool snapped = false;
     for (const auto& rate : kStandardRates) {
         const double fps = static_cast<double>(rate.num) / rate.den;
@@ -158,7 +164,22 @@ bool VideoProbe::nominalFromAverage(double avgFps, int& fpsNum, int& fpsDen)
     if (snapped)
         return true;
 
-    // Nothing standard nearby: the average itself, three decimals.
+    // 2. Otherwise the next common capture rate UP. A variable-rate clip's
+    // average sits below the cadence of its full-rate stretches (30 fps
+    // footage that slows to 22 in low light averages ~27): a grid at the
+    // average has fewer slots there than the clip has frames, so real
+    // frames get dropped — visible judder in footage that was smooth. A
+    // grid at or above the average only ever duplicates frames in the slow
+    // stretches, which any grid does.
+    for (const auto& rate : kStandardRates) {
+        if (rate.capture && static_cast<double>(rate.num) / rate.den >= avgFps) {
+            fpsNum = rate.num;
+            fpsDen = rate.den;
+            return true;
+        }
+    }
+
+    // 3. Above every standard rate: the average itself, three decimals.
     const int milli = qMax(1, qRound(avgFps * 1000.0));
     const int divisor = std::gcd(milli, 1000);
     fpsNum = milli / divisor;

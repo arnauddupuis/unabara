@@ -10,6 +10,7 @@
 #include <QtTest>
 
 #include "include/core/ffmpeg_probe.h"
+#include "include/core/video_clip.h"
 #include "include/core/video_probe.h"
 
 // ffprobe emits numeric fields as JSON strings; the fixtures do the same.
@@ -259,53 +260,83 @@ void VideoProbeTest::degenerateNominalRate_data()
 {
     QTest::addColumn<QString>("rFrameRate");
     QTest::addColumn<QString>("avgFrameRate");
+    QTest::addColumn<QString>("streamCounts"); // extra stream keys, or empty
     QTest::addColumn<int>("expectedNum");
     QTest::addColumn<int>("expectedDen");
     QTest::addColumn<bool>("expectedVfr");
+    QTest::addColumn<bool>("expectedAssumed");
+
+    const QString counts =
+        QStringLiteral("\"nb_frames\": \"240\", \"duration\": \"7.983560\",");
 
     // Irregular timestamps: ffprobe reports the stream TIMEBASE as
     // r_frame_rate. Laying frames on that grid means a 90000 fps export.
     QTest::newRow("90 kHz timebase, ~30 fps")
-        << "90000/1" << "240000/7984" << 30 << 1 << true;
+        << "90000/1" << "240000/7984" << counts << 30 << 1 << true << false;
     QTest::newRow("90 kHz timebase, ~29.97 fps")
-        << "90000/1" << "2997/100" << 30000 << 1001 << true;
+        << "90000/1" << "2997/100" << counts << 30000 << 1001 << true << false;
     QTest::newRow("QuickTime 600 timescale, ~59.9 fps")
-        << "600/1" << "5990/100" << 60000 << 1001 << true;
+        << "600/1" << "5990/100" << counts << 60000 << 1001 << true << false;
     QTest::newRow("millisecond timebase, odd average")
-        << "1000/1" << "273/10" << 273 << 10 << true;
+        << "1000/1" << "273/10" << counts << 273 << 10 << true << false;
     // A real, plausible nominal rate is never touched — VFR or not.
     QTest::newRow("vfr at a real 120 fps nominal")
-        << "120/1" << "9960/317" << 120 << 1 << true;
+        << "120/1" << "9960/317" << counts << 120 << 1 << true << false;
     QTest::newRow("vfr at exactly the 240 fps ceiling")
-        << "240/1" << "200/1" << 240 << 1 << true;
+        << "240/1" << "200/1" << counts << 240 << 1 << true << false;
     QTest::newRow("constant 240 fps")
-        << "240/1" << "240/1" << 240 << 1 << false;
-    // No average to fall back on: left as reported (and not flagged VFR).
-    QTest::newRow("timebase with unknown average")
-        << "90000/1" << "0/0" << 90000 << 1 << false;
+        << "240/1" << "240/1" << counts << 240 << 1 << false << false;
+    // A genuine constant high-speed rate above the ceiling is not a
+    // timebase: it has an average that agrees with it.
+    QTest::newRow("constant 480 fps")
+        << "480/1" << "480/1" << counts << 480 << 1 << false << false;
+    // No average reported, but the stream's frame count and duration give
+    // one (240 / 7.98356 = 30.06): a real rate, not an assumption.
+    QTest::newRow("timebase, average derived from frame count")
+        << "90000/1" << "0/0" << counts << 30 << 1 << true << false;
+    // Nothing at all to take a rate from (the Matroska case): the default
+    // is assumed, and flagged so the UI can say so.
+    QTest::newRow("timebase with nothing to derive a rate from")
+        << "1000/1" << "0/0" << QString() << 30 << 1 << true << true;
+    // A plausible nominal rate with no average is simply trusted.
+    QTest::newRow("plain rate without an average")
+        << "25/1" << "0/0" << QString() << 25 << 1 << false << false;
 }
 
 void VideoProbeTest::degenerateNominalRate()
 {
     QFETCH(QString, rFrameRate);
     QFETCH(QString, avgFrameRate);
+    QFETCH(QString, streamCounts);
     QFETCH(int, expectedNum);
     QFETCH(int, expectedDen);
     QFETCH(bool, expectedVfr);
+    QFETCH(bool, expectedAssumed);
 
     const QString json = QStringLiteral(R"JSON({
         "streams": [ { "codec_name": "h264", "codec_type": "video",
                        "width": 1920, "height": 1080, "pix_fmt": "yuv420p",
                        "r_frame_rate": "%1", "avg_frame_rate": "%2",
-                       "nb_frames": "240", "duration": "7.983560",
+                       %3
                        "disposition": { "attached_pic": 0 } } ],
         "format": { "duration": "8.000000" }
-    })JSON").arg(rFrameRate, avgFrameRate);
+    })JSON").arg(rFrameRate, avgFrameRate, streamCounts);
     const VideoProbe::Result r = VideoProbe::parseFfprobeJson(json.toUtf8());
     QVERIFY(r.ok);
     QCOMPARE(r.fpsNum, expectedNum);
     QCOMPARE(r.fpsDen, expectedDen);
     QCOMPARE(r.vfr, expectedVfr);
+    QCOMPARE(r.fpsAssumed, expectedAssumed);
+
+    // The flag reaches the clip (and so the Inspector badge and the export
+    // warning), and a later probe that no longer assumes clears it.
+    VideoClip clip(QStringLiteral("/videos/x.mkv"));
+    clip.applyProbeResult(r);
+    QCOMPARE(clip.fpsAssumed(), expectedAssumed);
+    VideoProbe::Result plain = r;
+    plain.fpsAssumed = false;
+    clip.applyProbeResult(plain);
+    QVERIFY(!clip.fpsAssumed());
 }
 
 void VideoProbeTest::nominalFromAverage_data()

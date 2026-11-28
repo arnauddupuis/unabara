@@ -605,6 +605,14 @@ bool VideoExporter::exportComposite(DiveData* dive, VideoClip* clip,
     emit busyChanged();
     for (const QString &note : std::as_const(gradeNotes))
         emit exportWarning(note);
+    // The Inspector flags this on the clip, but an export — a batch one
+    // above all — can run without that clip ever being looked at.
+    if (clip->fpsAssumed()) {
+        emit exportWarning(
+            tr("%1 does not report a frame rate; exporting it at an assumed %2 fps.")
+                .arg(clip->displayName())
+                .arg(QString::number(clip->fps(), 'g', 5)));
+    }
     emit exportStarted();
     emit statusUpdate(tr("Rendering and encoding frames..."));
 

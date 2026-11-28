@@ -125,6 +125,7 @@ void VideoClip::applyProbeResult(const VideoProbe::Result& result)
     m_fpsDen = result.fpsDen;
     m_avgFps = result.avgFps;
     m_vfr = result.vfr;
+    m_fpsAssumed = result.fpsAssumed;
     m_videoStartTime = result.startTimeSeconds;
     m_width = result.width;
     m_height = result.height;

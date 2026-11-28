@@ -38,6 +38,9 @@ class VideoClip : public QObject
     Q_PROPERTY(double fps READ fps NOTIFY probeDataChanged)
     Q_PROPERTY(double avgFps READ avgFps NOTIFY probeDataChanged)
     Q_PROPERTY(bool vfr READ vfr NOTIFY probeDataChanged)
+    // The file reported no usable frame rate and fps is a stand-in
+    // (VideoProbe::Result::fpsAssumed).
+    Q_PROPERTY(bool fpsAssumed READ fpsAssumed NOTIFY probeDataChanged)
     Q_PROPERTY(int width READ width NOTIFY probeDataChanged)
     Q_PROPERTY(int height READ height NOTIFY probeDataChanged)
     Q_PROPERTY(QString codec READ codec NOTIFY probeDataChanged)
@@ -114,6 +117,7 @@ public:
     double fps() const { return m_fpsDen > 0 ? static_cast<double>(m_fpsNum) / m_fpsDen : 0.0; }
     double avgFps() const { return m_avgFps; }
     bool vfr() const { return m_vfr; }
+    bool fpsAssumed() const { return m_fpsAssumed; }
     int width() const { return m_width; }
     int height() const { return m_height; }
     QString codec() const { return m_codec; }
@@ -202,6 +206,7 @@ private:
     int m_fpsDen = 1;
     double m_avgFps = -1.0;
     bool m_vfr = false;
+    bool m_fpsAssumed = false;
     int m_width = 0;
     int m_height = 0;
     QString m_codec;

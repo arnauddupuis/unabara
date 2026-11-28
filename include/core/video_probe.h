@@ -36,6 +36,13 @@ public:
         // True when r_frame_rate and avg_frame_rate differ meaningfully
         // (> 0.5% relative) — the variable-frame-rate phone-clip signature.
         bool vfr = false;
+        // True when the file gave nothing a frame rate could be taken from:
+        // r_frame_rate is a timebase (above kMaxNominalFps) AND there is no
+        // average rate, reported or derivable from frame count / duration.
+        // fpsNum/fpsDen then hold kAssumedFps — a guess the UI must own up
+        // to (warning badge in the Video Inspector, toast at export) — and
+        // vfr is set, since irregular timestamps are what cause this.
+        bool fpsAssumed = false;
         qint64 nbFrames = -1;
         // Video STREAM duration in seconds (-1 when the container reports
         // none, e.g. Matroska). durationSeconds above is the FORMAT duration
@@ -83,6 +90,9 @@ public:
     // Above this, an r_frame_rate on a variable-rate clip is taken to be a
     // timebase rather than a frame rate (see Result::fpsNum).
     static constexpr double kMaxNominalFps = 240.0;
+    // The rate assumed for a clip that reports none (see Result::fpsAssumed).
+    static constexpr int kAssumedFpsNum = 30;
+    static constexpr int kAssumedFpsDen = 1;
 
     // A usable nominal rate for an average frame rate: the nearest standard
     // rate (23.976 … 240) when within 2 %, else the average itself to three

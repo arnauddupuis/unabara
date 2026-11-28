@@ -261,15 +261,31 @@ VideoProbe::Result VideoProbe::parseFfprobeJson(const QByteArray& json)
         const double nominal = r.fps();
         r.vfr = std::fabs(nominal - r.avgFps) / nominal > 0.005;
     }
-    // A timebase reported as the frame rate (see Result::fpsNum): fall back
-    // to the average. The clip stays flagged VFR — its timestamps are
-    // irregular whatever grid they are conformed to.
-    if (r.vfr && r.fps() > kMaxNominalFps)
-        nominalFromAverage(r.avgFps, r.fpsNum, r.fpsDen);
-
     r.nbFrames = jsonToLongLong(video.value(QStringLiteral("nb_frames")), -1);
     r.videoStreamDurationSeconds =
         jsonToDouble(video.value(QStringLiteral("duration")), -1.0);
+
+    // A timebase reported as the frame rate (see Result::fpsNum): fall back
+    // to the average. The clip stays flagged VFR — its timestamps are
+    // irregular whatever grid they are conformed to.
+    if (r.fps() > kMaxNominalFps && r.avgFps <= 0.0) {
+        // No average reported either. The same quantity can still be had
+        // from the stream's own frame count and duration when it has both.
+        if (r.nbFrames > 0 && r.videoStreamDurationSeconds > 0.0) {
+            r.avgFps = r.nbFrames / r.videoStreamDurationSeconds;
+            r.vfr = true;
+        } else {
+            // Nothing to go on (typically Matroska with jittered
+            // timestamps): assume a rate rather than lay frames on a
+            // 1000 fps grid, and say so (Result::fpsAssumed).
+            r.fpsNum = kAssumedFpsNum;
+            r.fpsDen = kAssumedFpsDen;
+            r.vfr = true;
+            r.fpsAssumed = true;
+        }
+    }
+    if (r.vfr && r.fps() > kMaxNominalFps)
+        nominalFromAverage(r.avgFps, r.fpsNum, r.fpsDen);
     // Video stream start offset (0 when ffprobe reports none). Kept signed
     // and un-clamped: a negative start_time is passed through as-is and the
     // composite seek clamps at 0.

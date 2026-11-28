@@ -226,7 +226,10 @@ Item {
                         // Plan risk list: VFR footage drifts against the
                         // constant-rate overlay math — warn on the clip.
                         Label {
-                            visible: root.videoClip ? root.videoClip.vfr : false
+                            // The "assumed" badge below says more; never both.
+                            visible: root.videoClip
+                                     ? root.videoClip.vfr && !root.videoClip.fpsAssumed
+                                     : false
                             text: qsTr("⚠ VFR")
                             color: "#e0a030"
                             font.pixelSize: 11
@@ -236,6 +239,26 @@ Item {
                             ToolTip.text: qsTr("Variable frame rate — overlay sync can drift over the clip's length.")
                             MouseArea {
                                 id: vfrHoverArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
+
+                        // The file gave no usable frame rate at all: the
+                        // rate shown is a stand-in (VideoClip.fpsAssumed).
+                        Label {
+                            visible: root.videoClip ? root.videoClip.fpsAssumed : false
+                            text: qsTr("⚠ assumed")
+                            color: "#e0a030"
+                            font.pixelSize: 11
+                            font.bold: true
+                            ToolTip.visible: assumedFpsHoverArea.containsMouse
+                            ToolTip.delay: 300
+                            ToolTip.text: qsTr("This file does not report a frame rate (its frames are irregularly timed), so %1 fps is assumed. Exports of this clip run at that rate, and overlay sync can drift over the clip's length. Re-encoding the file at a constant frame rate before importing it avoids both.")
+                                              .arg(root.videoClip ? Number(root.videoClip.fps.toFixed(3)) : "")
+                            MouseArea {
+                                id: assumedFpsHoverArea
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.NoButton

@@ -144,6 +144,45 @@ bool FFmpegProbe::isAvailable()
     return !ffmpegPath().isEmpty();
 }
 
+QSet<QString> FFmpegProbe::parseEncoderNames(const QString& encodersOutput)
+{
+    // Entries follow the "------" separator line, name in the second
+    // column ("V....D libx264   ...").
+    QSet<QString> encoders;
+    bool pastSeparator = false;
+    const QStringList lines = encodersOutput.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        if (!pastSeparator) {
+            if (line.contains(QLatin1String("------")))
+                pastSeparator = true;
+            continue;
+        }
+        const QStringList parts =
+            line.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (parts.size() >= 2)
+            encoders.insert(parts.at(1));
+    }
+    return encoders;
+}
+
+QSet<QString> FFmpegProbe::parseFilterNames(const QString& filtersOutput)
+{
+    // No separator line; an entry is recognised by the "A->V"-style IO
+    // column after its name, which the legend lines don't have. The flag
+    // column before the name is two characters wide in FFmpeg 8 and three
+    // before it — accept both, never a fixed width.
+    static const QRegularExpression filterRe(
+        QStringLiteral("^\\s*[TSC.]{2,3}\\s+(\\S+)\\s+\\S*->"));
+    QSet<QString> filters;
+    const QStringList lines = filtersOutput.split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        const QRegularExpressionMatch m = filterRe.match(line);
+        if (m.hasMatch())
+            filters.insert(m.captured(1));
+    }
+    return filters;
+}
+
 QString FFmpegProbe::runTool(const QString& exe, const QStringList& args)
 {
     QProcess process;
@@ -189,37 +228,10 @@ void FFmpegProbe::ensureCapabilities()
     if (vm.hasMatch())
         version = vm.captured(1);
 
-    // -encoders: entries follow the "------" separator line, name in the
-    // second column ("V....D libx264   ...").
-    QSet<QString> encoders;
-    const QString encodersOut = runTool(
-        ffmpeg, {QStringLiteral("-hide_banner"), QStringLiteral("-encoders")});
-    bool pastSeparator = false;
-    const QStringList encoderLines = encodersOut.split(QLatin1Char('\n'));
-    for (const QString& line : encoderLines) {
-        if (!pastSeparator) {
-            if (line.contains(QLatin1String("------")))
-                pastSeparator = true;
-            continue;
-        }
-        const QStringList parts = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
-        if (parts.size() >= 2)
-            encoders.insert(parts.at(1));
-    }
-
-    // -filters: no separator line; entries have an "A->V"-style IO column
-    // after the name, which the legend lines don't.
-    QSet<QString> filters;
-    const QString filtersOut = runTool(
-        ffmpeg, {QStringLiteral("-hide_banner"), QStringLiteral("-filters")});
-    const QRegularExpression filterRe(
-        QStringLiteral("^\\s*[TSC.]{3}\\s+(\\S+)\\s+\\S*->"));
-    const QStringList filterLines = filtersOut.split(QLatin1Char('\n'));
-    for (const QString& line : filterLines) {
-        const QRegularExpressionMatch m = filterRe.match(line);
-        if (m.hasMatch())
-            filters.insert(m.captured(1));
-    }
+    const QSet<QString> encoders = parseEncoderNames(runTool(
+        ffmpeg, {QStringLiteral("-hide_banner"), QStringLiteral("-encoders")}));
+    const QSet<QString> filters = parseFilterNames(runTool(
+        ffmpeg, {QStringLiteral("-hide_banner"), QStringLiteral("-filters")}));
 
     QMutexLocker locker(&m_capsMutex);
     if (m_capsGeneration != generation)

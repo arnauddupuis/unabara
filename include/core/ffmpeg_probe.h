@@ -52,6 +52,14 @@ public:
     // both caches like invalidate(). Empty = auto-detect.
     void setConfigOverride(const QString& path);
 
+    // Pure parsers for `ffmpeg -hide_banner -encoders` / `-filters` output
+    // (CR/LF or LF), exposed for tests. The listings are not a stable
+    // interface: FFmpeg 8 dropped the third flag column of -filters
+    // (" TSC lut3d  V->V" became " T. lut3d  V->V"), and a parser pinned to
+    // three columns then reported EVERY filter as missing.
+    static QSet<QString> parseEncoderNames(const QString& encodersOutput);
+    static QSet<QString> parseFilterNames(const QString& filtersOutput);
+
     // Platform pieces, exposed for reuse.
     static QString ffmpegCommandName();
     static QString ffprobeCommandName();

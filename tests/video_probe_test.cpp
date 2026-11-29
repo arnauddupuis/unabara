@@ -169,6 +169,9 @@ private slots:
     void plainMp4();
     void rotatedPhoneClip();
     void vfrDetection();
+    void ffmpegFilterListing_data();
+    void ffmpegFilterListing();
+    void ffmpegEncoderListing();
     void degenerateNominalRate_data();
     void degenerateNominalRate();
     void nominalFromAverage_data();
@@ -383,6 +386,93 @@ void VideoProbeTest::nominalFromAverage()
     QCOMPARE(VideoProbe::nominalFromAverage(avg, n, d), ok);
     QCOMPARE(n, num);
     QCOMPARE(d, den);
+}
+
+void VideoProbeTest::ffmpegFilterListing_data()
+{
+    QTest::addColumn<QString>("listing");
+
+    // FFmpeg <= 7: three flag columns (timeline, slice threading, command).
+    QTest::newRow("ffmpeg 7, three flags") << QStringLiteral(
+        "Filters:\n"
+        "  T.. = Timeline support\n"
+        "  .S. = Slice threading\n"
+        "  ..C = Command support\n"
+        "  A = Audio input/output\n"
+        "  V = Video input/output\n"
+        "  N = Dynamic number and/or type of input/output\n"
+        "  | = Source or sink filter\n"
+        " ... abench            A->A       Benchmark part of a filtergraph.\n"
+        " TSC lut3d             V->V       Adjust colors using a 3D LUT.\n"
+        " ... sendcmd           V->V       Send commands to filters.\n"
+        " TSC overlay           VV->V      Overlay a video source on top of the input.\n"
+        " ..C colorchannelmixer V->V       Adjust colors by mixing color channels.\n"
+        " ... nullsink          V->|       Do absolutely nothing with the input video.\n"
+        " ... color             |->V       Provide an uniformly colored input.\n");
+    // FFmpeg 8: the command column is gone — two flags. A parser that
+    // insisted on three reported every filter as missing, and with it
+    // every colour-grade test skipped.
+    QTest::newRow("ffmpeg 8, two flags") << QStringLiteral(
+        "Filters:\n"
+        "  T.. = Timeline support\n"
+        "  .S. = Slice threading\n"
+        "  A = Audio input/output\n"
+        "  V = Video input/output\n"
+        "  N = Dynamic number and/or type of input/output\n"
+        "  | = Source or sink filter\n"
+        " .. abench            A->A       Benchmark part of a filtergraph.\n"
+        " TS lut3d             V->V       Adjust colors using a 3D LUT.\n"
+        " .. sendcmd           V->V       Send commands to filters.\n"
+        " TS overlay           VV->V      Overlay a video source on top of the input.\n"
+        " T. colorchannelmixer V->V       Adjust colors by mixing color channels.\n"
+        " .. nullsink          V->|       Do absolutely nothing with the input video.\n"
+        " .. color             |->V       Provide an uniformly colored input.\n");
+    // Windows: the same listing arrives with CR/LF line ends.
+    QTest::newRow("ffmpeg 8, CRLF") << QStringLiteral(
+        "Filters:\r\n"
+        "  T.. = Timeline support\r\n"
+        "  .S. = Slice threading\r\n"
+        "  A = Audio input/output\r\n"
+        " .. abench            A->A       Benchmark part of a filtergraph.\r\n"
+        " TS lut3d             V->V       Adjust colors using a 3D LUT.\r\n"
+        " .. sendcmd           V->V       Send commands to filters.\r\n"
+        " TS overlay           VV->V      Overlay a video source on top of the input.\r\n"
+        " T. colorchannelmixer V->V       Adjust colors by mixing color channels.\r\n"
+        " .. nullsink          V->|       Do absolutely nothing with the input video.\r\n"
+        " .. color             |->V       Provide an uniformly colored input.\r\n");
+}
+
+void VideoProbeTest::ffmpegFilterListing()
+{
+    QFETCH(QString, listing);
+    const QSet<QString> filters = FFmpegProbe::parseFilterNames(listing);
+    // Exactly the entries — no legend line ("T.." / "A" / "|") leaks in.
+    const QSet<QString> expected{
+        QStringLiteral("abench"), QStringLiteral("lut3d"), QStringLiteral("sendcmd"),
+        QStringLiteral("overlay"), QStringLiteral("colorchannelmixer"),
+        QStringLiteral("nullsink"), QStringLiteral("color")};
+    QCOMPARE(filters, expected);
+}
+
+void VideoProbeTest::ffmpegEncoderListing()
+{
+    const QString head = QStringLiteral(
+        "Encoders:%1"
+        " V..... = Video%1"
+        " A..... = Audio%1"
+        " .F.... = Frame-level multithreading%1"
+        " ------%1"
+        " V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC (codec h264)%1"
+        " V....D libx265              libx265 H.265 / HEVC (codec hevc)%1"
+        " VF.... prores_ks            Apple ProRes (iCodec Pro) (codec prores)%1"
+        " V....D libvpx-vp9           libvpx VP9 (codec vp9)%1"
+        " A....D aac                  AAC (Advanced Audio Coding)%1");
+    const QSet<QString> expected{
+        QStringLiteral("libx264"), QStringLiteral("libx265"),
+        QStringLiteral("prores_ks"), QStringLiteral("libvpx-vp9"), QStringLiteral("aac")};
+    // Legend lines above the separator are not encoders; LF and CR/LF agree.
+    QCOMPARE(FFmpegProbe::parseEncoderNames(head.arg(QStringLiteral("\n"))), expected);
+    QCOMPARE(FFmpegProbe::parseEncoderNames(head.arg(QStringLiteral("\r\n"))), expected);
 }
 
 void VideoProbeTest::vfrDetection()

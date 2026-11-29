@@ -18,6 +18,7 @@
 #include <QProcess>
 #include <QTemporaryDir>
 
+#include "ffmpeg_required.h"
 #include "include/core/color_grade.h"
 #include "include/core/color_grade_export.h"
 #include "include/core/dive_data.h"
@@ -60,10 +61,10 @@ void FfmpegParityTest::initTestCase()
 {
     m_ffmpeg = FFmpegProbe::instance()->ffmpegPath();
     if (m_ffmpeg.isEmpty())
-        QSKIP("FFmpeg not found — parity test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — parity test skipped");
     if (!FFmpegProbe::instance()->hasFilter(QStringLiteral("lut3d"))
         || !FFmpegProbe::instance()->hasFilter(QStringLiteral("sendcmd")))
-        QSKIP("FFmpeg lacks lut3d/sendcmd — parity test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks lut3d/sendcmd — parity test skipped");
 }
 
 void FfmpegParityTest::staticPath_lut3dWithin1Lsb()

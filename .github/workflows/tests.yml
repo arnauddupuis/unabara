@@ -54,14 +54,44 @@ jobs:
         modules: 'qtmultimedia'
         cache: true
 
+    # The runner image ships no FFmpeg, and without one every end-to-end
+    # export test skips — while still reporting "Passed". Install the pinned
+    # build (same FFmpeg release as the Windows/macOS bundles, see
+    # packaging/ffmpeg-bundle.env) on PATH, where FFmpegProbe finds it.
+    # Only KEY=value lines are loaded; $GITHUB_ENV rejects the comment lines.
+    - name: Load FFmpeg bundle pins
+      run: grep -E '^[A-Z0-9_]+=' packaging/ffmpeg-bundle.env >> "$GITHUB_ENV"
+
+    - name: Install pinned FFmpeg
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -fsSL --retry 3 -o ffmpeg-bundle.tar.xz "$FFMPEG_LINUX_CI_URL"
+        echo "$FFMPEG_LINUX_CI_SHA256  ffmpeg-bundle.tar.xz" | sha256sum -c -
+        mkdir ffmpeg-bundle
+        tar -xf ffmpeg-bundle.tar.xz -C ffmpeg-bundle
+        bin="$PWD/ffmpeg-bundle/${FFMPEG_LINUX_CI_ASSET%.tar.xz}/bin"
+        test -x "$bin/ffmpeg"
+        test -x "$bin/ffprobe"
+        echo "$bin" >> "$GITHUB_PATH"
+
+    - name: Show FFmpeg
+      run: |
+        which ffmpeg ffprobe
+        ffmpeg -hide_banner -version | head -n 1
+
     - name: Configure
       run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DUNABARA_BUILD_TESTS=ON
 
     - name: Build (app + tests)
       run: cmake --build build -j"$(nproc)"
 
+    # UNABARA_REQUIRE_FFMPEG: an FFmpeg-dependent test that cannot run FAILS
+    # here instead of skipping (tests/ffmpeg_required.h) — FFmpeg was just
+    # installed, so a skip can only mean lost coverage.
     - name: Run unit tests
       working-directory: build
+      env:
+        UNABARA_REQUIRE_FFMPEG: '1'
       run: ctest --output-on-failure
 
     # The golden-render test writes the hashes it computed for this runner's
@@ -151,6 +181,11 @@ jobs:
     # the same Qt it would be ENFORCED here and fail on font rasterization
     # differences that are not regressions. Byte-exact rendering stays gated
     # by the Linux job. (app_boot_smoke is registered on Linux only.)
+    #
+    # UNABARA_REQUIRE_FFMPEG: as in the Linux job, an FFmpeg-dependent test
+    # that cannot run fails instead of skipping.
     - name: Run unit tests
       working-directory: build
+      env:
+        UNABARA_REQUIRE_FFMPEG: '1'
       run: ctest -C Release --output-on-failure -E "^golden_renders$"

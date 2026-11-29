@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QtTest/QtTest>
 
+#include "ffmpeg_required.h"
 #include "include/core/clip_thumbnail.h"
 #include "include/core/color_grade.h"
 #include "include/core/ffmpeg_probe.h"
@@ -398,7 +399,7 @@ void ClipThumbnailTest::extractRealFrame()
 {
     const QString ffmpeg = FFmpegProbe::instance()->ffmpegPath();
     if (ffmpeg.isEmpty())
-        QSKIP("FFmpeg not installed");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not installed");
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

@@ -20,6 +20,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+#include "ffmpeg_required.h"
 #include "include/export/ffmpeg_args.h"
 #include "include/export/export_math.h"
 #include "include/export/video_export.h"
@@ -357,11 +358,11 @@ void FiltergraphTest::endToEndExport()
     QFETCH(bool, expectAlpha);
 
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — end-to-end export test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — end-to-end export test skipped");
     if (FFmpegProbe::instance()->ffprobePath().isEmpty())
-        QSKIP("ffprobe not found — end-to-end export test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — end-to-end export test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(encoder))
-        QSKIP(qPrintable(QStringLiteral("FFmpeg lacks %1 — skipped").arg(encoder)));
+        UNABARA_SKIP_WITHOUT_FFMPEG(qPrintable(QStringLiteral("FFmpeg lacks %1 — skipped").arg(encoder)));
 
     QTemporaryDir outDir;
     QVERIFY(outDir.isValid());
@@ -454,9 +455,9 @@ void FiltergraphTest::endToEndExport()
 void FiltergraphTest::endToEndCancel()
 {
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — cancel test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — cancel test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
-        QSKIP("FFmpeg lacks libx264 — cancel test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — cancel test skipped");
 
     QTemporaryDir outDir;
     QVERIFY(outDir.isValid());

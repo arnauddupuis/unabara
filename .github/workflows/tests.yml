@@ -54,14 +54,44 @@ jobs:
         modules: 'qtmultimedia'
         cache: true
 
+    # The runner image ships no FFmpeg, and without one every end-to-end
+    # export test skips — while still reporting "Passed". Install the pinned
+    # build (same FFmpeg release as the Windows/macOS bundles, see
+    # packaging/ffmpeg-bundle.env) on PATH, where FFmpegProbe finds it.
+    # Only KEY=value lines are loaded; $GITHUB_ENV rejects the comment lines.
+    - name: Load FFmpeg bundle pins
+      run: grep -E '^[A-Z0-9_]+=' packaging/ffmpeg-bundle.env >> "$GITHUB_ENV"
+
+    - name: Install pinned FFmpeg
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -fsSL --retry 3 -o ffmpeg-bundle.tar.xz "$FFMPEG_LINUX_CI_URL"
+        echo "$FFMPEG_LINUX_CI_SHA256  ffmpeg-bundle.tar.xz" | sha256sum -c -
+        mkdir ffmpeg-bundle
+        tar -xf ffmpeg-bundle.tar.xz -C ffmpeg-bundle
+        bin="$PWD/ffmpeg-bundle/${FFMPEG_LINUX_CI_ASSET%.tar.xz}/bin"
+        test -x "$bin/ffmpeg"
+        test -x "$bin/ffprobe"
+        echo "$bin" >> "$GITHUB_PATH"
+
+    - name: Show FFmpeg
+      run: |
+        which ffmpeg ffprobe
+        ffmpeg -hide_banner -version | head -n 1
+
     - name: Configure
       run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DUNABARA_BUILD_TESTS=ON
 
     - name: Build (app + tests)
       run: cmake --build build -j"$(nproc)"
 
+    # UNABARA_REQUIRE_FFMPEG: an FFmpeg-dependent test that cannot run FAILS
+    # here instead of skipping (tests/ffmpeg_required.h) — FFmpeg was just
+    # installed, so a skip can only mean lost coverage.
     - name: Run unit tests
       working-directory: build
+      env:
+        UNABARA_REQUIRE_FFMPEG: '1'
       run: ctest --output-on-failure
 
     # The golden-render test writes the hashes it computed for this runner's
@@ -86,3 +116,76 @@ jobs:
         name: golden-renders-pngs-qt-${{ env.QT_VERSION }}
         path: build/tests/golden_renders/*.png
         if-no-files-found: ignore
+
+  # Windows counterpart of the job above. Nothing else in CI RUNS the code on
+  # Windows (build_releases.yml only builds and packages), and the export
+  # pipeline has Windows-specific behaviour worth gating: QProcess's stdin is
+  # a named pipe there (composite_export_test's 4K big-frame test), drive-
+  # letter colons end up inside FFmpeg filter-graph arguments (the colour-
+  # grade tests), and paths go through QDir/QStandardPaths.
+  #
+  # FFmpeg is the pinned build the Windows release bundles
+  # (packaging/ffmpeg-bundle.env), so the end-to-end tests exercise the exact
+  # binary users get — bumping the pin re-tests it here.
+  build-and-test-windows:
+    name: Build & unit tests (Windows, Qt 6.8)
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4.1.1
+      with:
+        version: ${{ env.QT_VERSION }}
+        host: 'windows'
+        target: 'desktop'
+        arch: 'win64_msvc2022_64'
+        modules: 'qtmultimedia'
+        cache: true
+
+    # Only KEY=value lines are loaded; $GITHUB_ENV rejects the comment lines.
+    - name: Load FFmpeg bundle pins
+      shell: bash
+      run: grep -E '^[A-Z0-9_]+=' packaging/ffmpeg-bundle.env >> "$GITHUB_ENV"
+
+    # Outside the checkout and on PATH: FFmpegProbe finds ffmpeg.exe there
+    # and resolves ffprobe.exe as its sibling.
+    - name: Install pinned FFmpeg
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -fsSL --retry 3 -o ffmpeg-bundle.zip "$FFMPEG_WIN_URL"
+        echo "$FFMPEG_WIN_SHA256  ffmpeg-bundle.zip" | sha256sum -c -
+        7z x -offmpeg-bundle ffmpeg-bundle.zip
+        bin="$PWD/ffmpeg-bundle/${FFMPEG_WIN_ASSET%.zip}/bin"
+        test -f "$bin/ffmpeg.exe"
+        test -f "$bin/ffprobe.exe"
+        cygpath -w "$bin" >> "$GITHUB_PATH"
+
+    - name: Show FFmpeg
+      shell: bash
+      run: |
+        which ffmpeg ffprobe
+        ffmpeg -hide_banner -version | head -n 1
+
+    # The Visual Studio generator is multi-config: the configuration is
+    # chosen at build and test time (--config / -C), not at configure time.
+    - name: Configure
+      run: cmake -B build -DUNABARA_BUILD_TESTS=ON
+
+    - name: Build (app + tests)
+      run: cmake --build build --config Release --parallel
+
+    # golden_renders is excluded, not skipped by accident: its manifest is
+    # keyed by Qt version alone and holds hashes produced on Linux, so with
+    # the same Qt it would be ENFORCED here and fail on font rasterization
+    # differences that are not regressions. Byte-exact rendering stays gated
+    # by the Linux job. (app_boot_smoke is registered on Linux only.)
+    #
+    # UNABARA_REQUIRE_FFMPEG: as in the Linux job, an FFmpeg-dependent test
+    # that cannot run fails instead of skipping.
+    - name: Run unit tests
+      working-directory: build
+      env:
+        UNABARA_REQUIRE_FFMPEG: '1'
+      run: ctest -C Release --output-on-failure -E "^golden_renders$"

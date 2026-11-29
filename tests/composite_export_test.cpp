@@ -34,6 +34,7 @@
 
 #include <cmath>
 
+#include "ffmpeg_required.h"
 #include "include/core/color_grade.h"
 #include "include/core/color_grade_export.h"
 #include "include/core/dive_data.h"
@@ -99,6 +100,31 @@ public:
         return img;
     }
     QList<double> times;
+};
+
+// 4K frames, each a flat gray that encodes its own index. The big-frame
+// pipe test streams these: one frame is ~33 MB of raw RGBA, far past any
+// OS pipe buffer, so every frame has to cross the stdin pipe in many
+// partial writes under backpressure.
+constexpr int kBigW = 3840;
+constexpr int kBigH = 2160;
+constexpr int kBigFrames = 12;
+constexpr double kBigFps = 10.0;
+
+inline int bigFrameGray(int frameIndex) { return 20 + frameIndex * 18; }
+
+class BigFrameGenerator : public QObject, public IFrameGenerator
+{
+public:
+    QImage generate(DiveData *, double t) override
+    {
+        const int v = bigFrameGray(qRound(t * kBigFps));
+        QImage img(kBigW, kBigH, QImage::Format_RGBA8888);
+        img.fill(QColor(v, v, v, 255));
+        ++generated;
+        return img;
+    }
+    int generated = 0;
 };
 
 // Simple fixed-color layer for the compositor pixel tests.
@@ -244,6 +270,7 @@ private slots:
     void compositeFfmpegFailureCleansUp();
     void compositeVariableFrameRateFullLength();
     void overlayOnlyPreDiveFramesAreBlank();
+    void bigFramesCrossThePipeIntact();
 
     // Part 3 — colour-grade export integration (PR C5), QSKIP without
     // FFmpeg: full-pipeline parity against GradeOps::apply(), the
@@ -757,11 +784,11 @@ void CompositeExportTest::compositeEndToEnd()
     QFETCH(int, endFrame);
 
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — composite end-to-end test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — composite end-to-end test skipped");
     if (FFmpegProbe::instance()->ffprobePath().isEmpty())
-        QSKIP("ffprobe not found — composite end-to-end test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — composite end-to-end test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
-        QSKIP("FFmpeg lacks libx264 — composite end-to-end test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — composite end-to-end test skipped");
     QVERIFY2(synthesizeSource(), "failed to synthesize the frame-coded source");
 
     // A real probed clip (this also exercises VideoProbe on the synthetic
@@ -892,11 +919,11 @@ void CompositeExportTest::compositeFfmpegFailureCleansUp()
     // filter configuration — AFTER the muxer has created the (0-byte)
     // output file, which is exactly what the cleanup must remove.
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — composite failure test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — composite failure test skipped");
     if (FFmpegProbe::instance()->ffprobePath().isEmpty())
-        QSKIP("ffprobe not found — composite failure test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — composite failure test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
-        QSKIP("FFmpeg lacks libx264 — composite failure test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — composite failure test skipped");
     QVERIFY2(synthesizeSource(), "failed to synthesize the frame-coded source");
 
     VideoClip clip(m_sourcePath);
@@ -970,11 +997,11 @@ void CompositeExportTest::compositeVariableFrameRateFullLength()
     // ~174 frames. Capping that grid by the stream's real frame count (80)
     // exported the first 2.67 s only and still reported success.
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — VFR composite test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — VFR composite test skipped");
     if (FFmpegProbe::instance()->ffprobePath().isEmpty())
-        QSKIP("ffprobe not found — VFR composite test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — VFR composite test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
-        QSKIP("FFmpeg lacks libx264 — VFR composite test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — VFR composite test skipped");
 
     // mp4, not NUT: the container must report a video-stream duration and
     // frame count, like camera files do. Audio (6.5 s) outlasts the video,
@@ -1074,11 +1101,11 @@ void CompositeExportTest::overlayOnlyPreDiveFramesAreBlank()
     // blank. h264 drops alpha (rgba -> yuv420p), so a transparent frame
     // decodes black while the opaque red overlay decodes red.
     if (!FFmpegProbe::instance()->isAvailable())
-        QSKIP("FFmpeg not found — overlay-only pre-dive test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — overlay-only pre-dive test skipped");
     if (FFmpegProbe::instance()->ffprobePath().isEmpty())
-        QSKIP("ffprobe not found — overlay-only pre-dive test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — overlay-only pre-dive test skipped");
     if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
-        QSKIP("FFmpeg lacks libx264 — overlay-only pre-dive test skipped");
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — overlay-only pre-dive test skipped");
 
     DiveData dive;
     dive.setDiveName(QStringLiteral("PreDiveOverlayTest"));
@@ -1129,6 +1156,91 @@ void CompositeExportTest::overlayOnlyPreDiveFramesAreBlank()
     }
 }
 
+void CompositeExportTest::bigFramesCrossThePipeIntact()
+{
+    // Every other end-to-end test streams 64x48 frames (~12 KB), which fit
+    // an OS pipe buffer whole — so none of them exercises what a real
+    // export does: 4K frames of ~33 MB each, written to FFmpeg's stdin in
+    // many partial writes while the render loop holds back on
+    // bytesToWrite(). That path differs most on Windows (QProcess stdin is
+    // a named pipe drained by a writer thread), and it is what this test
+    // exists to run there: all frames must arrive, in order, and intact.
+    if (!FFmpegProbe::instance()->isAvailable())
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — big-frame pipe test skipped");
+    if (FFmpegProbe::instance()->ffprobePath().isEmpty())
+        UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — big-frame pipe test skipped");
+    if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — big-frame pipe test skipped");
+
+    DiveData dive;
+    dive.setDiveName(QStringLiteral("BigFramePipeTest"));
+    BigFrameGenerator gen;
+    QTemporaryDir outDir;
+    QVERIFY(outDir.isValid());
+
+    VideoExporter exporter;
+    exporter.setBaseDirectory(outDir.path());
+    exporter.setVideoCodec(QStringLiteral("h264"));
+    exporter.setVideoQuality(QStringLiteral("standard"));
+    exporter.setFrameRate(kBigFps);
+
+    QSignalSpy finishedSpy(&exporter, &VideoExporter::exportFinished);
+    QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
+    QVERIFY(exporter.exportVideo(&dive, &gen, 0.0, kBigFrames / kBigFps));
+    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() > 0 || errorSpy.count() > 0, 180000);
+    QVERIFY2(errorSpy.isEmpty(),
+             qPrintable(errorSpy.isEmpty() ? QString()
+                                           : errorSpy.first().first().toString()));
+    QVERIFY(finishedSpy.first().at(0).toBool());
+    QVERIFY(!exporter.isBusy());
+    const QString outPath = finishedSpy.first().at(1).toString();
+
+    // Container: full size, exact frame count.
+    const auto v = probeStream(outPath, QStringLiteral("v:0"),
+                               QStringLiteral("stream=nb_read_frames,width,height"));
+    QCOMPARE(v.value(QStringLiteral("width")).toInt(), kBigW);
+    QCOMPARE(v.value(QStringLiteral("height")).toInt(), kBigH);
+    QCOMPARE(v.value(QStringLiteral("nb_read_frames")).toInt(), kBigFrames);
+
+    // Content: decode scaled down (the full-size frames would be 300 MB of
+    // rgb24) and check each frame carries its own gray. A frame lost,
+    // duplicated or reordered in the pipe shifts the sequence by a full 18
+    // step; a frame torn across writes would not be a flat gray at all, so
+    // two far-apart samples per frame must agree.
+    constexpr int kSmallW = 64;
+    constexpr int kSmallH = 36;
+    QProcess decode;
+    decode.start(FFmpegProbe::instance()->ffmpegPath(),
+                 {QStringLiteral("-v"), QStringLiteral("error"),
+                  QStringLiteral("-i"), outPath,
+                  QStringLiteral("-vf"),
+                  QStringLiteral("scale=%1:%2:flags=neighbor").arg(kSmallW).arg(kSmallH),
+                  QStringLiteral("-f"), QStringLiteral("rawvideo"),
+                  QStringLiteral("-pix_fmt"), QStringLiteral("rgb24"),
+                  QStringLiteral("pipe:1")});
+    QByteArray rgb;
+    while (decode.waitForReadyRead(60000))
+        rgb += decode.readAllStandardOutput();
+    decode.waitForFinished(60000);
+    rgb += decode.readAllStandardOutput();
+    const int frameBytes = kSmallW * kSmallH * 3;
+    QCOMPARE(rgb.size(), qint64(frameBytes) * kBigFrames);
+
+    const auto grayAt = [&](int frame, int x, int y) {
+        return static_cast<int>(static_cast<unsigned char>(
+            rgb.at(frame * frameBytes + (y * kSmallW + x) * 3)));
+    };
+    for (int k = 0; k < kBigFrames; ++k) {
+        const int expected = bigFrameGray(k);
+        const int topLeft = grayAt(k, 4, 4);
+        const int bottomRight = grayAt(k, kSmallW - 5, kSmallH - 5);
+        QVERIFY2(grayDiff(topLeft, expected) <= 4 && grayDiff(bottomRight, expected) <= 4,
+                 qPrintable(QStringLiteral("frame %1: gray %2 / %3, expected %4")
+                                .arg(k).arg(topLeft).arg(bottomRight).arg(expected)));
+    }
+    QCOMPARE(gen.generated, kBigFrames);
+}
+
 // ---------------------------------------------------------------------
 // Part 3 — colour-grade export integration (PR C5)
 // ---------------------------------------------------------------------
@@ -1138,16 +1250,16 @@ void CompositeExportTest::overlayOnlyPreDiveFramesAreBlank()
 #define SKIP_WITHOUT_GRADE_E2E_PREREQS()                                        \
     do {                                                                        \
         if (!FFmpegProbe::instance()->isAvailable())                            \
-            QSKIP("FFmpeg not found — graded composite test skipped");          \
+            UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — graded composite test skipped");          \
         if (FFmpegProbe::instance()->ffprobePath().isEmpty())                   \
-            QSKIP("ffprobe not found — graded composite test skipped");         \
+            UNABARA_SKIP_WITHOUT_FFMPEG("ffprobe not found — graded composite test skipped");         \
         if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))    \
-            QSKIP("FFmpeg lacks libx264 — graded composite test skipped");      \
+            UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — graded composite test skipped");      \
         if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("prores_ks")))  \
-            QSKIP("FFmpeg lacks prores_ks — graded composite test skipped");    \
+            UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks prores_ks — graded composite test skipped");    \
         if (!FFmpegProbe::instance()->hasFilter(QStringLiteral("lut3d"))        \
             || !FFmpegProbe::instance()->hasFilter(QStringLiteral("sendcmd")))  \
-            QSKIP("FFmpeg lacks lut3d/sendcmd — graded composite test skipped");\
+            UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks lut3d/sendcmd — graded composite test skipped");\
     } while (false)
 
 bool CompositeExportTest::synthesizeColorSource()

@@ -27,10 +27,12 @@
 // yuv420p, and the copied AAC track.
 
 #include <QtTest>
+#include <QEventLoop>
 #include <QPainter>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include <cmath>
 
@@ -287,6 +289,18 @@ private:
     QMap<QString, QString> probeStream(const QString &path, const QString &selector,
                                        const QString &entries);
     QByteArray decodeRgb24(const QString &path);
+    // Waits for a run's terminal signal inside a REAL event loop. The spies
+    // are checked first: a run can end while exportVideo()/exportComposite()
+    // is still pumping events. False on timeout.
+    //
+    // Use this instead of QTRY_VERIFY_WITH_TIMEOUT when frames are large:
+    // QTRY polls through QTest::qWait, which sleeps 10 ms between event-loop
+    // passes, and on Linux QProcess flushes its stdin buffer one pipe-full
+    // (64 KiB) per pass. The two frames still buffered when the exporter
+    // returns are ~66 MB at 4K — about a thousand passes, 7 s of pure
+    // sleeping. (The app runs a continuous event loop and never pays this.)
+    static bool waitForExportEnd(VideoExporter &exporter, const QSignalSpy &finishedSpy,
+                                 const QSignalSpy &errorSpy, int timeoutMs);
 
     QTemporaryDir m_workDir;
     QString m_sourcePath;
@@ -767,6 +781,24 @@ QByteArray CompositeExportTest::decodeRgb24(const QString &path)
     return out;
 }
 
+bool CompositeExportTest::waitForExportEnd(VideoExporter &exporter,
+                                           const QSignalSpy &finishedSpy,
+                                           const QSignalSpy &errorSpy, int timeoutMs)
+{
+    if (!finishedSpy.isEmpty() || !errorSpy.isEmpty())
+        return true;
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    connect(&exporter, &VideoExporter::exportFinished, &loop, &QEventLoop::quit);
+    connect(&exporter, &VideoExporter::exportError, &loop, &QEventLoop::quit);
+    connect(&exporter, &VideoExporter::exportCancelled, &loop, &QEventLoop::quit);
+    connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    timeout.start(timeoutMs);
+    loop.exec();
+    return timeout.isActive();
+}
+
 void CompositeExportTest::compositeEndToEnd_data()
 {
     QTest::addColumn<int>("startFrame");
@@ -1187,7 +1219,8 @@ void CompositeExportTest::bigFramesCrossThePipeIntact()
     QSignalSpy finishedSpy(&exporter, &VideoExporter::exportFinished);
     QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
     QVERIFY(exporter.exportVideo(&dive, &gen, 0.0, kBigFrames / kBigFps));
-    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() > 0 || errorSpy.count() > 0, 180000);
+    QVERIFY2(waitForExportEnd(exporter, finishedSpy, errorSpy, 180000),
+             "the export did not finish within 3 minutes");
     QVERIFY2(errorSpy.isEmpty(),
              qPrintable(errorSpy.isEmpty() ? QString()
                                            : errorSpy.first().first().toString()));

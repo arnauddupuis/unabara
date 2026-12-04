@@ -1,0 +1,20 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Gallery.qml">Gallery.qml</file>
+        <!-- The SAME style/theme source files as resources.qrc (never
+             copies), served at the same :/UnabaraStyle/... and
+             :/UnabaraTheme/... paths. ui_style_test checks that every .qml
+             in src/ui/style is listed here, in resources.qrc and in its
+             module's qmldir. -->
+        <file alias="UnabaraStyle/qmldir">../../src/ui/style/UnabaraStyle/qmldir</file>
+        <file alias="UnabaraStyle/ApplicationWindow.qml">../../src/ui/style/UnabaraStyle/ApplicationWindow.qml</file>
+        <file alias="UnabaraTheme/qmldir">../../src/ui/style/UnabaraTheme/qmldir</file>
+        <file alias="UnabaraTheme/Theme.qml">../../src/ui/style/UnabaraTheme/Theme.qml</file>
+        <file alias="UnabaraTheme/Icons.qml">../../src/ui/style/UnabaraTheme/Icons.qml</file>
+        <file alias="UnabaraTheme/UIcon.qml">../../src/ui/style/UnabaraTheme/UIcon.qml</file>
+        <file alias="fonts/DejaVuSans.ttf">../../resources/fonts/DejaVuSans.ttf</file>
+        <file alias="fonts/DejaVuSans-Bold.ttf">../../resources/fonts/DejaVuSans-Bold.ttf</file>
+        <file alias="fonts/Orbitron.ttf">../../resources/fonts/Orbitron.ttf</file>
+        <file alias="fonts/ShareTechMono-Regular.ttf">../../resources/fonts/ShareTechMono-Regular.ttf</file>
+    </qresource>
+</RCC>

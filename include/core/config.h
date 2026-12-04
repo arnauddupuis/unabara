@@ -65,6 +65,15 @@ class Config : public QObject
     // never). Compared against the running version at startup.
     Q_PROPERTY(QString whatsNewSeenVersion READ whatsNewSeenVersion WRITE setWhatsNewSeenVersion NOTIFY whatsNewSeenVersionChanged)
 
+    // Appearance (Settings tab, persisted eagerly via persistNow). Stable
+    // ids, never display names. uiLook: "unabara" (default) | "deepblue" |
+    // "neutral"; uiColorScheme: "system" (default) | "light" | "dark".
+    // Stored verbatim: an unknown id (e.g. a look from a newer build) is
+    // kept as-is and its consumers fall back — the Theme singleton to
+    // "unabara"/"system", main.cpp's OS colour-scheme hint to "system".
+    Q_PROPERTY(QString uiLook READ uiLook WRITE setUiLook NOTIFY uiLookChanged)
+    Q_PROPERTY(QString uiColorScheme READ uiColorScheme WRITE setUiColorScheme NOTIFY uiColorSchemeChanged)
+
     // True when no settings file existed at startup: a brand-new install,
     // which gets the first-run experience rather than an update diff.
     Q_PROPERTY(bool firstRun READ firstRun CONSTANT)
@@ -197,6 +206,12 @@ public:
     // Update check at startup
     bool checkUpdatesOnStartup() const;
     void setCheckUpdatesOnStartup(bool check);
+
+    // Appearance
+    QString uiLook() const;
+    void setUiLook(const QString &look);
+    QString uiColorScheme() const;
+    void setUiColorScheme(const QString &scheme);
 
     // "What's New" tracking
     QString whatsNewSeenVersion() const;
@@ -367,6 +382,8 @@ signals:
     void profileColorSchemePolicyChanged();
     void checkUpdatesOnStartupChanged();
     void whatsNewSeenVersionChanged();
+    void uiLookChanged();
+    void uiColorSchemeChanged();
 
     // CCR signals
     void showPO2Cell1Changed();
@@ -436,6 +453,8 @@ private:
     QString m_videoCodec;
     QString m_videoQuality;
     double m_videoFrameRate;
+    QString m_uiLook;
+    QString m_uiColorScheme;
     QString m_templateDirectory;
     QString m_activeTemplatePath;
     QString m_profileColorSchemePolicy;

@@ -6,6 +6,7 @@ import Unabara.UI 1.0
 import Unabara.Generators 1.0
 import Unabara.Export 1.0
 import Unabara.Core 1.0
+import UnabaraTheme
 
 ApplicationWindow {
     id: window
@@ -425,6 +426,20 @@ ApplicationWindow {
             updateDialog.releaseUrl = releaseUrl
             updateDialog.open()
         }
+    }
+
+    // Appearance: the Theme singleton (UnabaraTheme) has no Config of its
+    // own — it works standalone with defaults — so the two Settings-tab
+    // values are pushed in here. Unknown stored ids fall back inside Theme.
+    Binding {
+        target: Theme
+        property: "look"
+        value: config.uiLook
+    }
+    Binding {
+        target: Theme
+        property: "scheme"
+        value: config.uiColorScheme
     }
 
     // Per-template overlay placement memory (Loïc's request): the model

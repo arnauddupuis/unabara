@@ -1,0 +1,4 @@
+module UnabaraTheme
+singleton Theme 1.0 Theme.qml
+singleton Icons 1.0 Icons.qml
+UIcon 1.0 UIcon.qml

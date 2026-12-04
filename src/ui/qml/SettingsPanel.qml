@@ -47,6 +47,82 @@ Item {
 
             Item { Layout.preferredHeight: 4 }
 
+            // Look of the application itself (not of the overlays). Both
+            // apply live: main.qml binds config.uiLook / uiColorScheme into
+            // the Theme singleton. Config stores the stable ids below; an
+            // unknown stored id shows as the default entry (index 0), which
+            // is also what Theme falls back to.
+            GroupBox {
+                title: qsTr("Appearance")
+                Layout.fillWidth: true
+
+                GridLayout {
+                    anchors.fill: parent
+                    columns: 2
+                    columnSpacing: 10
+                    rowSpacing: 8
+
+                    Label { text: qsTr("Theme:") }
+                    ComboBox {
+                        id: uiColorSchemeCombo
+                        Layout.fillWidth: true
+                        readonly property var ids: ["system", "light", "dark"]
+                        model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
+                        currentIndex: Math.max(0, ids.indexOf(config ? config.uiColorScheme : "system"))
+                        // Same channels as videoCodecCombo: re-derive after
+                        // a model change, and resync when the setting
+                        // changes from anywhere else.
+                        function syncToConfig() {
+                            currentIndex = Math.max(0, ids.indexOf(config ? config.uiColorScheme : "system"))
+                        }
+                        onModelChanged: syncToConfig()
+                        onActivated: {
+                            if (config)
+                                config.uiColorScheme = ids[currentIndex]
+                        }
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onUiColorSchemeChanged() { uiColorSchemeCombo.syncToConfig() }
+                        }
+                    }
+
+                    Label { text: qsTr("Style:") }
+                    ComboBox {
+                        id: uiLookCombo
+                        Layout.fillWidth: true
+                        readonly property var ids: ["unabara", "deepblue", "neutral"]
+                        readonly property var hints: [qsTr("Brand colours and typefaces"),
+                                                      qsTr("Brand colours, plain typeface"),
+                                                      qsTr("Grey, plain typeface")]
+                        model: [qsTr("Unabara"), qsTr("Deep Blue"), qsTr("Neutral")]
+                        currentIndex: Math.max(0, ids.indexOf(config ? config.uiLook : "unabara"))
+                        function syncToConfig() {
+                            currentIndex = Math.max(0, ids.indexOf(config ? config.uiLook : "unabara"))
+                        }
+                        onModelChanged: syncToConfig()
+                        onActivated: {
+                            if (config)
+                                config.uiLook = ids[currentIndex]
+                        }
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onUiLookChanged() { uiLookCombo.syncToConfig() }
+                        }
+                    }
+
+                    Item { Layout.preferredWidth: 1 }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 11
+                        color: palette.placeholderText
+                        text: uiLookCombo.currentIndex >= 0 ? uiLookCombo.hints[uiLookCombo.currentIndex] : ""
+                    }
+                }
+            }
+
             GroupBox {
                 title: qsTr("General")
                 Layout.fillWidth: true

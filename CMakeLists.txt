@@ -23,7 +23,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick Qml Xml Multimedia DBus Concurrent Widgets Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Quick Qml QuickControls2 Xml Multimedia DBus Concurrent Widgets Network)
 
 # Configure a version header file
 configure_file(
@@ -149,6 +149,7 @@ target_link_libraries(unabara PRIVATE
     Qt::Gui
     Qt::Quick
     Qt::Qml
+    Qt::QuickControls2
     Qt::Xml
     Qt::Concurrent
     Qt::Widgets

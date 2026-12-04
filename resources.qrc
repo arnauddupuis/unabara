@@ -23,6 +23,19 @@
         <file alias="shaders/colorgrade.frag.qsb">resources/shaders/colorgrade.frag.qsb</file>
         <file alias="VideoOverlayItem.qml">src/ui/qml/VideoOverlayItem.qml</file>
         <file alias="WhatsNewDialog.qml">src/ui/qml/WhatsNewDialog.qml</file>
+        <!-- Unabara's Qt Quick Controls style and its theme module. Served
+             WITH their directory (:/UnabaraStyle/..., :/UnabaraTheme/...):
+             main.cpp adds ":/" as an import path, and the engine finds each
+             module through its qmldir. A control file missing from its
+             qmldir silently falls back to Basic — ui_style_test checks that
+             every .qml in these directories is listed in the qmldir, here,
+             and in tests/ui_gallery/ui_gallery.qrc. -->
+        <file alias="UnabaraStyle/qmldir">src/ui/style/UnabaraStyle/qmldir</file>
+        <file alias="UnabaraStyle/ApplicationWindow.qml">src/ui/style/UnabaraStyle/ApplicationWindow.qml</file>
+        <file alias="UnabaraTheme/qmldir">src/ui/style/UnabaraTheme/qmldir</file>
+        <file alias="UnabaraTheme/Theme.qml">src/ui/style/UnabaraTheme/Theme.qml</file>
+        <file alias="UnabaraTheme/Icons.qml">src/ui/style/UnabaraTheme/Icons.qml</file>
+        <file alias="UnabaraTheme/UIcon.qml">src/ui/style/UnabaraTheme/UIcon.qml</file>
         <file alias="whatsnew.json">resources/whatsnew.json</file>
         <file>resources/styles/style.qss</file>
         <file alias="color_presets/Tropical_Blue_Shallow.ucp">resources/color_presets/Tropical_Blue_Shallow.ucp</file>

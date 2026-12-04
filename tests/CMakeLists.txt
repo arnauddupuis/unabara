@@ -144,6 +144,47 @@ add_dependencies(timeline_facade_test unabara_test_fixtures)
 add_test(NAME timeline_facade_test COMMAND timeline_facade_test)
 set_tests_properties(timeline_facade_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# Unabara's own Qt Quick Controls style (src/ui/style). ui_gallery shows
+# every control type the app uses under the style (interactive by default;
+# --shots <dir> saves one PNG per look x scheme). ui_style_test drives the
+# same page with the same setup code (gallery_support.cpp) and the same
+# .qrc, which lists the src/ui/style source files themselves — never copies.
+# Neither touches Config: the Theme singleton works standalone.
+find_package(Qt6 REQUIRED COMPONENTS Qml QuickControls2 Widgets)
+set(UI_GALLERY_SHARED
+    ui_gallery/gallery_support.h
+    ui_gallery/gallery_support.cpp
+    ui_gallery/ui_gallery.qrc)
+add_executable(ui_gallery ui_gallery/main.cpp ${UI_GALLERY_SHARED})
+target_link_libraries(ui_gallery PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets)
+
+add_executable(ui_style_test ui_style_test.cpp ${UI_GALLERY_SHARED})
+target_include_directories(ui_style_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ui_style_test PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(ui_style_test PRIVATE
+    STYLE_SOURCE_DIR="${CMAKE_SOURCE_DIR}/src/ui/style"
+    RESOURCES_QRC="${CMAKE_SOURCE_DIR}/resources.qrc"
+    GALLERY_QRC="${CMAKE_CURRENT_SOURCE_DIR}/ui_gallery/ui_gallery.qrc"
+    # Child process for the wrong-style-name check (the style is set once
+    # per process).
+    UI_GALLERY_BIN="$<TARGET_FILE:ui_gallery>")
+add_dependencies(ui_style_test ui_gallery)
+add_test(NAME ui_style_test COMMAND ui_style_test)
+# Software scene graph: deterministic and available on every headless
+# runner (no GPU / GL context needed under offscreen).
+set(UI_STYLE_TEST_ENV "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+if(WIN32)
+    # On Windows the offscreen plugin uses the FreeType font database, which
+    # warns "Cannot find font directory .../lib/fonts" when the Qt install
+    # ships none — and this suite fails on any Qt warning. Point it at the
+    # bundled fonts. (Reasoned from Qt 6.8.3 source; first confirmed or
+    # refuted by the Windows CI run.)
+    list(APPEND UI_STYLE_TEST_ENV "QT_QPA_FONTDIR=${CMAKE_SOURCE_DIR}/resources/fonts")
+endif()
+set_tests_properties(ui_style_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}")
+
 # Golden-render regression test: every bundled template rendered through
 # render_utp and SHA-256-compared against tests/golden/renders.sha256.
 # Renders depend on the Qt/FreeType version, so the driver enforces only when

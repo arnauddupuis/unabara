@@ -1,0 +1,125 @@
+pragma Singleton
+import QtQuick
+
+// Unabara's theme: two settings in, tokens out.
+//
+// Every file of the UnabaraStyle control style reads its colours and fonts
+// from here and nowhere else, so changing `look` or `scheme` re-evaluates
+// their bindings live — no reload, no restart. App QML reaches the tokens
+// with `import UnabaraTheme`; it must NEVER `import UnabaraStyle` (that
+// import makes a file use the style's control files directly, whatever
+// style is active).
+//
+// Works with no Config at all (the control gallery and ui_style_test have
+// none): both settings are plain properties with defaults, and main.qml
+// pushes Config's values in with Binding elements. Unknown values fall back
+// to the default look / "system" — see lookId / schemeId.
+//
+// Look-specific decisions live ONLY in this file. Control files read tokens
+// (tabOn, headFamily, headCaps, ...) and never test `look`. Adding a look =
+// one more pair of entries in `palettes`, one in `paletteOf` and one in
+// `typeRoles`; no control file is touched.
+QtObject {
+    id: theme
+
+    // ── the two user settings (stable ids, never display names) ──────────
+    // "unabara" (default: brand colours + Orbitron headings + Share Tech
+    // Mono numbers) | "deepblue" (brand colours, plain type) | "neutral"
+    // (greys, plain type).
+    property string look: "unabara"
+    // "system" (follow the OS) | "light" | "dark"
+    property string scheme: "system"
+
+    // ── normalised settings: an unknown id never breaks a lookup ─────────
+    readonly property string lookId: Object.prototype.hasOwnProperty.call(typeRoles, look)
+                                     ? look : "unabara"
+    readonly property string schemeId: scheme === "light" || scheme === "dark" ? scheme : "system"
+
+    // What the OS reports. Unknown (no platform theme: Xvfb, offscreen)
+    // counts as dark.
+    readonly property int osScheme: Application.styleHints.colorScheme
+    readonly property bool dark: schemeId === "dark"
+                                 || (schemeId === "system" && osScheme !== Qt.ColorScheme.Light)
+
+    // ── token tables (values from the approved mockups) ──────────────────
+    readonly property var palettes: ({
+        neutralDark:  { bg: "#1f2124", panel: "#26282c", sunken: "#17181b", canvas: "#131416",
+                        ctl: "#33363b", ctlBorder: "#4a4e55", border: "#3a3d42",
+                        text: "#e3e5e8", dim: "#a0a5ac", off: "#62666d",
+                        accent: "#7fb2dc", textOnAccent: "#10161b" },
+        neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
+                        ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
+                        text: "#1d2024", dim: "#596069", off: "#a6abb1",
+                        accent: "#2b6a99", textOnAccent: "#ffffff" },
+        blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
+                        ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
+                        text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
+                        accent: "#3498db", textOnAccent: "#04141f" },
+        blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
+                        ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
+                        text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
+                        accent: "#1b6aa3", textOnAccent: "#ffffff" }
+    })
+    // Unabara shares Deep Blue's colours and differs only in type.
+    readonly property var paletteOf: ({ unabara: "blue", deepblue: "blue", neutral: "neutral" })
+    readonly property var typeRoles: ({
+        neutral:  { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
+                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: false },
+        deepblue: { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
+                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: true },
+        unabara:  { head: "Orbitron", num: "Share Tech Mono", headPx: 11, headWeight: 600,
+                    headWeightOn: 600, caps: true, spacing: 1.1, tabAccent: true }
+    })
+
+    readonly property var p: palettes[paletteOf[lookId] + (dark ? "Dark" : "Light")]
+    readonly property var t: typeRoles[lookId]
+
+    // ── surface and text colours ─────────────────────────────────────────
+    readonly property color bg: p.bg
+    readonly property color panel: p.panel
+    readonly property color sunken: p.sunken
+    readonly property color canvas: p.canvas
+    readonly property color ctl: p.ctl
+    readonly property color ctlBorder: p.ctlBorder
+    readonly property color border: p.border
+    readonly property color text: p.text
+    readonly property color dim: p.dim
+    readonly property color off: p.off
+    readonly property color accent: p.accent
+    // Text/glyphs drawn ON an accent fill. Deliberately NOT "onAccent":
+    // under that name (on + Uppercase, the signal-handler pattern) the
+    // property was observed to read back #000000 on Qt 6.8.3 and 6.10.3,
+    // from QML and from C++ alike. Keep token names off that pattern;
+    // ui_style_test compares every token with its table entry.
+    readonly property color textOnAccent: p.textOnAccent
+    // Selected-tab text: the accent in the brand looks, plain text in Neutral.
+    readonly property color tabOn: t.tabAccent ? accent : text
+
+    // ── meaning colours (the app's existing semantic colours) ────────────
+    // Identical in every look. The *Text variants are for text and thin
+    // strokes: a darker shade on light grounds, where the base colour
+    // lacks contrast.
+    readonly property color video: "#ff8c00"   // video: active clip, clip bands
+    readonly property color warn: "#e0a030"    // warning / deco
+    readonly property color ok: "#3cb371"      // synced / success
+    readonly property color bad: "#e05050"     // error / problem
+    readonly property color brand: "#3498db"   // logo blue
+    readonly property color warnText: dark ? warn : "#8a5a00"
+    readonly property color okText: dark ? ok : "#1c7a48"
+    readonly property color badText: dark ? bad : "#c03030"
+
+    // ── type ─────────────────────────────────────────────────────────────
+    readonly property string uiFamily: "DejaVu Sans"
+    readonly property int uiPx: 13
+    readonly property string headFamily: t.head
+    readonly property string numFamily: t.num
+    readonly property int headPx: t.headPx
+    readonly property int headWeight: t.headWeight
+    readonly property int headWeightOn: t.headWeightOn
+    readonly property bool headCaps: t.caps
+    readonly property real headSpacing: t.spacing
+    // The UNABARA wordmark is the logo: always Orbitron, in every look.
+    readonly property string brandFamily: "Orbitron"
+
+    readonly property int radius: 4
+}

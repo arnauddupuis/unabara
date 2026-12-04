@@ -46,19 +46,27 @@ QtObject {
         neutralDark:  { bg: "#1f2124", panel: "#26282c", sunken: "#17181b", canvas: "#131416",
                         ctl: "#33363b", ctlBorder: "#4a4e55", border: "#3a3d42",
                         text: "#e3e5e8", dim: "#a0a5ac", off: "#62666d",
-                        accent: "#7fb2dc", textOnAccent: "#10161b" },
+                        accent: "#7fb2dc", textOnAccent: "#10161b",
+                        ctlHover: "#3b3f45", ctlPressed: "#2a2d31", tint: "#297fb2dc",
+                        accentHover: "#92bfe3", accentPressed: "#6a9cc6" },
         neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
                         ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
                         text: "#1d2024", dim: "#596069", off: "#a6abb1",
-                        accent: "#2b6a99", textOnAccent: "#ffffff" },
+                        accent: "#2b6a99", textOnAccent: "#ffffff",
+                        ctlHover: "#f3f5f6", ctlPressed: "#e6e9eb", tint: "#1f2b6a99",
+                        accentHover: "#357ab0", accentPressed: "#22577e" },
         blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
                         ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
                         text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
-                        accent: "#3498db", textOnAccent: "#04141f" },
+                        accent: "#3498db", textOnAccent: "#04141f",
+                        ctlHover: "#154268", ctlPressed: "#0c2b44", tint: "#2e3498db",
+                        accentHover: "#4aa5e2", accentPressed: "#2a80bb" },
         blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
                         ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
                         text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
-                        accent: "#1b6aa3", textOnAccent: "#ffffff" }
+                        accent: "#1b6aa3", textOnAccent: "#ffffff",
+                        ctlHover: "#f0f7fc", ctlPressed: "#dfedf7", tint: "#1f1b6aa3",
+                        accentHover: "#2279ba", accentPressed: "#155685" }
     })
     // Unabara shares Deep Blue's colours and differs only in type.
     readonly property var paletteOf: ({ unabara: "blue", deepblue: "blue", neutral: "neutral" })
@@ -92,6 +100,16 @@ QtObject {
     // from QML and from C++ alike. Keep token names off that pattern;
     // ui_style_test compares every token with its table entry.
     readonly property color textOnAccent: p.textOnAccent
+    // Control states. ctlHover / ctlPressed: the fill of a control (button,
+    // combo, spin arrow, list row) under the mouse / while pressed.
+    // accentHover / accentPressed: the same for accent-filled ones (primary
+    // and checked buttons, slider knob). tint: the translucent accent of the
+    // 2 px keyboard-focus halo (the mockups' translucent accent).
+    readonly property color ctlHover: p.ctlHover
+    readonly property color ctlPressed: p.ctlPressed
+    readonly property color accentHover: p.accentHover
+    readonly property color accentPressed: p.accentPressed
+    readonly property color tint: p.tint
     // Selected-tab text: the accent in the brand looks, plain text in Neutral.
     readonly property color tabOn: t.tabAccent ? accent : text
 
@@ -122,4 +140,20 @@ QtObject {
     readonly property string brandFamily: "Orbitron"
 
     readonly property int radius: 4
+    // Height of every single-line control (buttons, fields, combos, spin
+    // boxes, slider rows, list rows).
+    readonly property int ctlHeight: 28
+
+    // One text baseline for every single-line control, whatever its font:
+    // where body text (uiFamily, uiPx) sits when centred in a box of height
+    // `h`. A control places its text at ctlBaseline(height) - its own
+    // font's ascent, so a Button, TextField, ComboBox and a SpinBox in the
+    // number face line up in a row instead of each centring its own face.
+    readonly property FontMetrics uiMetrics: FontMetrics {
+        font.family: theme.uiFamily
+        font.pixelSize: theme.uiPx
+    }
+    function ctlBaseline(h: real): real {
+        return Math.round((h - uiMetrics.height) / 2 + uiMetrics.ascent)
+    }
 }

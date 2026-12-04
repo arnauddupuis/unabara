@@ -204,10 +204,19 @@ Item {
                             // (declined/invalid/no-op entry left stale text):
                             // re-installing the style's own text binding
                             // re-evaluates it.
-                            if (field)
+                            // The explicit assignment matters: while the user
+                            // types, displayText mirrors the typed text, so
+                            // re-binding alone would re-evaluate to the stale
+                            // text whenever `value` did not change (a clip
+                            // switch between two clips at the same offset —
+                            // every fresh clip sits at 0) and the next focus
+                            // loss would commit it onto the new clip.
+                            if (field) {
+                                field.text = textFromValue(value, locale)
                                 field.text = Qt.binding(function() {
                                     return videoOffsetSpinBox.displayText
                                 })
+                            }
                         }
 
                         function commitOffset(seconds) {

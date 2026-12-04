@@ -484,6 +484,14 @@ Item {
 
                         // Handle cell selection
                         onClicked: {
+                            // Take focus FIRST: a SpinBox in the editor may hold
+                            // half-typed text (typed values commit on Enter or
+                            // focus loss). This MouseArea-driven click would not
+                            // move focus by itself, so the pending value would
+                            // later be applied to whatever is selected below.
+                            // forceActiveFocus() commits it, synchronously, to
+                            // the selection it was typed for.
+                            interactivePreview.forceActiveFocus()
                             if (interactivePreview.selectedCellId === model.cellId) {
                                 // Clicking the same cell again deselects it
                                 interactivePreview.selectedCellId = ""
@@ -527,6 +535,9 @@ Item {
         z: -1  // Behind everything
 
         onClicked: {
+            // Focus first — commits a half-typed editor SpinBox to the cell
+            // it was typed for (see the cell click handler above).
+            interactivePreview.forceActiveFocus()
             interactivePreview.selectedCellId = ""
             interactivePreview.cellDeselected()
         }

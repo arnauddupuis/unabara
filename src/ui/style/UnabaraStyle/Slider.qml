@@ -1,0 +1,72 @@
+import QtQuick
+import QtQuick.Templates as T
+import UnabaraTheme
+
+// Slider (approved mockups): 4 px track, accent fill up to the knob, 14 px
+// accent knob with a 2 px panel ring; keyboard focus = tint halo around the
+// knob. Behaviour as the KDE desktop style: snaps on release, and the wheel
+// steps (one 120-unit notch = one step: stepSize, or 0.1 when stepSize is
+// 0 — Qt's own Slider.wheelEvent, the same amount as increase()).
+T.Slider {
+    id: control
+
+    readonly property bool unabaraStyled: true
+
+    implicitWidth: Math.max(implicitBackgroundWidth + leftInset + rightInset,
+                            implicitHandleWidth + leftPadding + rightPadding)
+    implicitHeight: Math.max(implicitBackgroundHeight + topInset + bottomInset,
+                             implicitHandleHeight + topPadding + bottomPadding)
+
+    hoverEnabled: true
+    // Click focus on every platform (Qt defaults to TabFocus on macOS only):
+    // clicking this control then takes focus from a SpinBox / field being
+    // typed into, which commits the typed value first. See Button.qml.
+    focusPolicy: Qt.StrongFocus
+    wheelEnabled: true
+    snapMode: T.Slider.SnapOnRelease
+    // Room for the focus halo around the knob at either end.
+    padding: 4
+
+    handle: Rectangle {
+        x: control.leftPadding + (control.horizontal
+                                  ? control.visualPosition * (control.availableWidth - width)
+                                  : (control.availableWidth - width) / 2)
+        y: control.topPadding + (control.horizontal
+                                 ? (control.availableHeight - height) / 2
+                                 : control.visualPosition * (control.availableHeight - height))
+        implicitWidth: 14
+        implicitHeight: 14
+        radius: 7
+        color: !control.enabled ? Theme.off
+               : control.pressed ? Theme.accentPressed
+               : control.hovered ? Theme.accentHover : Theme.accent
+        border.width: 2
+        border.color: Theme.panel
+
+        FocusRing { shown: control.visualFocus; baseRadius: 7 }
+    }
+
+    background: Item {
+        implicitWidth: control.horizontal ? 200 : Theme.ctlHeight
+        implicitHeight: control.horizontal ? Theme.ctlHeight : 200
+
+        Rectangle {
+            id: track
+            x: control.leftPadding + (control.horizontal ? 0 : (control.availableWidth - width) / 2)
+            y: control.topPadding + (control.horizontal ? (control.availableHeight - height) / 2 : 0)
+            width: control.horizontal ? control.availableWidth : 4
+            height: control.horizontal ? 4 : control.availableHeight
+            radius: 2
+            color: control.enabled ? Theme.ctlBorder : Theme.border
+            scale: control.horizontal && control.mirrored ? -1 : 1
+
+            Rectangle {
+                y: control.horizontal ? 0 : control.visualPosition * parent.height
+                width: control.horizontal ? control.position * parent.width : 4
+                height: control.horizontal ? 4 : control.position * parent.height
+                radius: 2
+                color: control.enabled ? Theme.accent : Theme.off
+            }
+        }
+    }
+}

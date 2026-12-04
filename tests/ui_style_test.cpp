@@ -19,15 +19,27 @@
 //   5. no Qt/QML warning during the whole run;
 //   6. file lists: every .qml of the two modules is in its qmldir, in
 //      resources.qrc and in ui_gallery.qrc (a missing qmldir line is a
-//      SILENT fallback to Basic).
+//      SILENT fallback to Basic);
+//   7. the everyday controls (chunk 2): disabled looks at start-up and after
+//      every switch, a readable highlighted row in an open combo list,
+//      hover / press / keyboard-focus states driven by real input events,
+//      the SpinBox contract (no per-keystroke commit, Enter / Tab / a button
+//      click commit once through valueFromText, plain `value:` bindings
+//      survive, style defaults that site values override), wheel steps,
+//      buttons drawing OUR icons (never the desktop icon theme), and one
+//      height + one text baseline across Button / TextField / ComboBox /
+//      SpinBox.
 //
 // It never touches Config/QSettings: the Theme works standalone.
 //
-// Keyboard-driven checks (the SpinBox typing checks arrive with the SpinBox
-// control file in chunk 2) go through requireActiveWindow(): a window that
-// cannot become active FAILS them — never "passes as unproven".
+// Keyboard- and mouse-driven checks go through requireActiveWindow(): a
+// window that cannot become active FAILS them — never "passes as unproven".
+
+#include <algorithm>
+#include <cmath>
 
 #include <QApplication>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -40,7 +52,9 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSignalSpy>
 #include <QStyleHints>
+#include <QWheelEvent>
 #include <QXmlStreamReader>
 #include <QtTest>
 
@@ -73,12 +87,7 @@ const QStringList kAllTypes = {
 // the same change that adds its control file to src/ui/style/UnabaraStyle —
 // the ratchet fails either way round. Must be empty when the style is done.
 const QStringList kNotYetStyled = {
-    QStringLiteral("Label"),         QStringLiteral("Button"),
-    QStringLiteral("ToolButton"),    QStringLiteral("CheckBox"),
-    QStringLiteral("RadioButton"),   QStringLiteral("TextField"),
-    QStringLiteral("SpinBox"),       QStringLiteral("ComboBox"),
-    QStringLiteral("ItemDelegate"),  QStringLiteral("Popup"),
-    QStringLiteral("Slider"),        QStringLiteral("TabBar"),
+    QStringLiteral("TabBar"),
     QStringLiteral("TabButton"),     QStringLiteral("GroupBox"),
     QStringLiteral("Frame"),         QStringLiteral("ScrollView"),
     QStringLiteral("ScrollBar"),     QStringLiteral("SplitView"),
@@ -146,27 +155,45 @@ Expect expectedFor(const QString& look, const QString& scheme)
                 : Expect{ "#e6f1f9", "#0a2f4b", "#1b6aa3", "#ffffff", head, num, brandType };
 }
 
-// All twelve palette tokens as literals (from the approved mockups), so a
-// wrong hex in Theme.qml's own table fails instead of agreeing with itself.
+// All palette tokens as literals (the first twelve from the approved
+// mockups, the control-state five added with the chunk-2 controls; tint is
+// the mockups' translucent accent, alpha included), so a wrong hex in Theme.qml's own
+// table fails instead of agreeing with itself.
+constexpr int kPaletteTokenCount = 17;
+const char* const kPaletteTokenNames[kPaletteTokenCount] = {
+    "bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border", "text", "dim", "off", "accent",
+    "textOnAccent", "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint"
+};
+
 QHash<QString, QString> expectedPalette(const QString& look, const QString& scheme)
 {
-    static const char* const names[12] = { "bg", "panel", "sunken", "canvas", "ctl", "ctlBorder",
-                                           "border", "text", "dim", "off", "accent", "textOnAccent" };
-    static const char* const neutralDark[12] = { "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#4a4e55",
-                                                 "#3a3d42", "#e3e5e8", "#a0a5ac", "#62666d", "#7fb2dc", "#10161b" };
-    static const char* const neutralLight[12] = { "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#bcc1c7",
-                                                  "#d4d8dc", "#1d2024", "#596069", "#a6abb1", "#2b6a99", "#ffffff" };
-    static const char* const blueDark[12] = { "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#1e5f8b",
-                                              "#14405f", "#e6f1f9", "#8fb8d6", "#47708c", "#3498db", "#04141f" };
-    static const char* const blueLight[12] = { "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#9cc0da",
-                                               "#c3dbea", "#0a2f4b", "#3c6c8d", "#9db6c7", "#1b6aa3", "#ffffff" };
+    static const char* const neutralDark[kPaletteTokenCount] = {
+        "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#4a4e55", "#3a3d42", "#e3e5e8", "#a0a5ac",
+        "#62666d", "#7fb2dc", "#10161b", "#3b3f45", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc" };
+    static const char* const neutralLight[kPaletteTokenCount] = {
+        "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#bcc1c7", "#d4d8dc", "#1d2024", "#596069",
+        "#a6abb1", "#2b6a99", "#ffffff", "#f3f5f6", "#e6e9eb", "#357ab0", "#22577e", "#1f2b6a99" };
+    static const char* const blueDark[kPaletteTokenCount] = {
+        "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#1e5f8b", "#14405f", "#e6f1f9", "#8fb8d6",
+        "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2a80bb", "#2e3498db" };
+    static const char* const blueLight[kPaletteTokenCount] = {
+        "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#9cc0da", "#c3dbea", "#0a2f4b", "#3c6c8d",
+        "#9db6c7", "#1b6aa3", "#ffffff", "#f0f7fc", "#dfedf7", "#2279ba", "#155685", "#1f1b6aa3" };
     const bool dark = scheme == QLatin1String("dark");
     const char* const* values = look == QLatin1String("neutral") ? (dark ? neutralDark : neutralLight)
                                                                  : (dark ? blueDark : blueLight);
     QHash<QString, QString> out;
-    for (int i = 0; i < 12; ++i)
-        out.insert(QLatin1String(names[i]), QLatin1String(values[i]));
+    for (int i = 0; i < kPaletteTokenCount; ++i)
+        out.insert(QLatin1String(kPaletteTokenNames[i]), QLatin1String(values[i]));
     return out;
+}
+
+// "#rrggbb" for an opaque colour, "#aarrggbb" otherwise — the form the
+// literal tables use, so a wrong ALPHA fails too.
+QString hexWithAlpha(const QVariant& v)
+{
+    const QColor c = v.value<QColor>();
+    return c.alpha() == 255 ? c.name(QColor::HexRgb) : c.name(QColor::HexArgb);
 }
 
 // <alias> -> absolute source path, for every <file> of a .qrc.
@@ -227,6 +254,22 @@ private slots:
     void liveSwitch_data();
     void liveSwitch();
     void openPopupsFollowSwitch();
+
+    // Chunk 2: the everyday controls.
+    void comboHighlightedRowReadable_data();
+    void comboHighlightedRowReadable();
+    void hoverAndPressStates();
+    void focusRingOnEveryControl();
+    void spinBoxKeyboardCommits();
+    void spinBoxDefaultsAndSiteOverrides();
+    void wheelSteps();
+    void buttonIconsDrawOurSet();
+    void unknownIconDrawsNothingWarnsOnce();
+    void noDesktopIconMachinery();
+    void labelSiteColorWins();
+    void rowShareHeightAndBaseline_data();
+    void rowShareHeightAndBaseline();
+
     void unknownIdsFallBack();
     void systemSchemeFollowsOs();
     void iconsDrawTinted();
@@ -247,6 +290,17 @@ private:
     // For keyboard-driven checks: FAILS (never skips) when the window cannot
     // become active on this platform.
     bool requireActiveWindow();
+    // Every chunk-2 control's disabled look: Theme.off-based (or the quiet
+    // border), and different from its enabled twin. `tag` names the state.
+    void checkDisabledControls(const QString& tag);
+    QQuickItem* item(const QString& objectName) const;
+    QPointF sceneCenter(QQuickItem* it) const;
+    void moveMouseAway();
+    void clearFocus();
+    void sendWheel(QQuickItem* it, int angleY);
+    // Pixels of `shot` inside `it`'s scene rect within `tolerance` (RGB
+    // distance) of `ink`.
+    int inkPixels(const QImage& shot, QQuickItem* it, const QColor& ink, int tolerance = 40) const;
 
     QQmlApplicationEngine* m_engine = nullptr;
     QQuickWindow* m_window = nullptr;
@@ -278,6 +332,8 @@ void UiStyleTest::cleanupTestCase()
     m_engine = nullptr;
     qInstallMessageHandler(g_previousHandler);
 }
+
+static QVariant propertyAt(QObject* o, std::initializer_list<const char*> path, const char* prop);
 
 // Repeater delegates are not QObject children of anything findChild walks,
 // so the visual item tree is searched as well.
@@ -436,6 +492,8 @@ void UiStyleTest::disabledControlsAreDimmedAtStartup()
     QCOMPARE(hex(theme("off")), off);
     QVERIFY(hex(theme("text")) != off);
     QCOMPARE(colorOf(QStringLiteral("probe_disabledLabel")), off);
+    // ...and so is every chunk-2 control, at start-up.
+    checkDisabledControls(QStringLiteral("start-up"));
 }
 
 void UiStyleTest::liveSwitch_data()
@@ -467,18 +525,24 @@ void UiStyleTest::liveSwitch()
     // QML and C++ alike) fails here: palette tokens against Theme's own
     // table `p`, the rest against literals.
     const QVariantMap table = theme("p").toMap();
-    const QStringList paletteTokens = { "bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border",
-                                        "text", "dim", "off", "accent", "textOnAccent" };
+    QStringList paletteTokens;
+    for (const char* name : kPaletteTokenNames)
+        paletteTokens << QLatin1String(name);
     const QHash<QString, QString> literal = expectedPalette(look, scheme);
     for (const QString& token : paletteTokens) {
         QVERIFY2(table.contains(token), qPrintable(QStringLiteral("no table entry: ") + token));
-        QCOMPARE(hex(theme(token.toLatin1().constData())), hex(table.value(token)));
-        QVERIFY2(hex(theme(token.toLatin1().constData())) == literal.value(token),
-                 qPrintable(QStringLiteral("%1: Theme has %2, the mockups say %3")
-                                .arg(token, hex(theme(token.toLatin1().constData())), literal.value(token))));
+        const QVariant value = theme(token.toLatin1().constData());
+        QCOMPARE(hexWithAlpha(value), hexWithAlpha(table.value(token)));
+        QVERIFY2(hexWithAlpha(value) == literal.value(token),
+                 qPrintable(QStringLiteral("%1: Theme has %2, the literal table says %3")
+                                .arg(token, hexWithAlpha(value), literal.value(token))));
     }
-    // Disabled text stays dimmed after every switch too.
-    QCOMPARE(colorOf(QStringLiteral("probe_disabledLabel")), literal.value(QStringLiteral("off")));
+    // The focus halo is translucent by design (the mockups' translucent accent).
+    QVERIFY(theme("tint").value<QColor>().alpha() < 255);
+    // Disabled controls stay dimmed after every switch too.
+    checkDisabledControls(look + QLatin1Char('-') + scheme);
+    if (QTest::currentTestFailed())
+        return;
     QCOMPARE(hex(theme("textOnAccent")), QLatin1String(e.textOnAccent));
     const bool dark = scheme == QLatin1String("dark");
     const QHash<QString, QString> meaning = {
@@ -514,12 +578,15 @@ void UiStyleTest::liveSwitch()
     for (const QString& role : kAppPaletteRoles)
         QCOMPARE(colorOf(QStringLiteral("role_") + role), hex(theme(roleToken.value(role))));
 
-    // Fallback (Basic) controls draw from the palette the window feeds.
+    // Our controls follow the switch too (they read Theme, not the palette).
     QCOMPARE(colorOf(QStringLiteral("ratchet_Label")), QLatin1String(e.text));
-    QCOMPARE(colorOf(QStringLiteral("ratchet_Button"), "contentItem"), QLatin1String(e.text));
+    QCOMPARE(hex(propertyAt(find(QStringLiteral("ratchet_Button")), { "contentItem", "@text" }, "color")),
+             QLatin1String(e.text));
     QCOMPARE(colorOf(QStringLiteral("ratchet_TextField")), QLatin1String(e.text));
     QCOMPARE(colorOf(QStringLiteral("ratchet_TextField"), "background"), hex(theme("sunken")));
-    QCOMPARE(colorOf(QStringLiteral("ratchet_RadioButton"), "contentItem"), QLatin1String(e.text));
+    QCOMPARE(hex(propertyAt(find(QStringLiteral("ratchet_RadioButton")), { "contentItem", "@text" }, "color")),
+             QLatin1String(e.text));
+    // Fallback (Basic) controls draw from the palette the window feeds.
     QObject* group = find(QStringLiteral("ratchet_GroupBox"));
     QVERIFY(group);
     QObject* groupBg = group->property("background").value<QObject*>();
@@ -568,8 +635,9 @@ void UiStyleTest::openPopupsFollowSwitch()
         const QString id = c.look + QLatin1Char('-') + c.scheme + QStringLiteral(": ");
         QVERIFY2(bgOf(dialog) == QLatin1String(e.bg), qPrintable(id + QStringLiteral("dialog ") + bgOf(dialog)));
         QVERIFY2(bgOf(menu) == QLatin1String(e.bg), qPrintable(id + QStringLiteral("menu ") + bgOf(menu)));
-        QVERIFY2(bgOf(popup) == QLatin1String(e.bg), qPrintable(id + QStringLiteral("popup ") + bgOf(popup)));
-        QVERIFY2(bgOf(comboPopup) == QLatin1String(e.bg),
+        // Our Popup (and the combo list built on it) is the panel surface.
+        QVERIFY2(bgOf(popup) == hex(theme("panel")), qPrintable(id + QStringLiteral("popup ") + bgOf(popup)));
+        QVERIFY2(bgOf(comboPopup) == hex(theme("panel")),
                  qPrintable(id + QStringLiteral("combo popup ") + bgOf(comboPopup)));
         QVERIFY2(bgOf(tip) == hex(theme("panel")), qPrintable(id + QStringLiteral("tooltip ") + bgOf(tip)));
         QCOMPARE(hex(tip->property("contentItem").value<QObject*>()->property("color")), QLatin1String(e.text));
@@ -584,6 +652,685 @@ void UiStyleTest::openPopupsFollowSwitch()
 
     QMetaObject::invokeMethod(m_window, "closePopups");
     settle();
+}
+
+
+// ── chunk 2 helpers ─────────────────────────────────────────────────────
+
+static QList<QQuickItem*> descendants(QQuickItem* root)
+{
+    QList<QQuickItem*> out;
+    if (!root)
+        return out;
+    const QList<QQuickItem*> children = root->childItems();
+    for (QQuickItem* child : children) {
+        out << child;
+        out << descendants(child);
+    }
+    return out;
+}
+
+// Follows `path` (object-valued properties) from `o`, then reads `prop`.
+// The item that actually draws the text: `o` itself when it is a visible
+// Text / TextInput showing something, else its first such descendant.
+// A control's contentItem is often a wrapper (UIconText, or the empty
+// T.TextField of a non-editable ComboBox) whose own `color` is not what is
+// painted — asserting on the wrapper would pass with a broken label.
+static QObject* drawnText(QObject* o)
+{
+    auto* it = qobject_cast<QQuickItem*>(o);
+    if (!it)
+        return nullptr;
+    const bool isText = it->inherits("QQuickText") || it->inherits("QQuickTextInput");
+    if (isText && it->isVisible() && !it->property("text").toString().isEmpty())
+        return it;
+    const QList<QQuickItem*> children = it->childItems();
+    for (QQuickItem* child : children)
+        if (QObject* hit = drawnText(child))
+            return hit;
+    return nullptr;
+}
+
+// Follows `path` through object-valued properties; the pseudo-step "@text"
+// descends to the item that draws the text (see drawnText).
+static QVariant propertyAt(QObject* o, std::initializer_list<const char*> path, const char* prop)
+{
+    for (const char* step : path) {
+        if (!o)
+            return {};
+        o = qstrcmp(step, "@text") == 0 ? drawnText(o) : o->property(step).value<QObject*>();
+    }
+    return o ? o->property(prop) : QVariant();
+}
+
+// WCAG 2 contrast ratio.
+static double contrast(const QColor& a, const QColor& b)
+{
+    const auto lum = [](const QColor& c) {
+        const auto ch = [](double v) {
+            v /= 255.0;
+            return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * ch(c.red()) + 0.7152 * ch(c.green()) + 0.0722 * ch(c.blue());
+    };
+    const double la = lum(a);
+    const double lb = lum(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QQuickItem* UiStyleTest::item(const QString& objectName) const
+{
+    return qobject_cast<QQuickItem*>(find(objectName));
+}
+
+QPointF UiStyleTest::sceneCenter(QQuickItem* it) const
+{
+    return it->mapToScene(QPointF(it->width() / 2, it->height() / 2));
+}
+
+void UiStyleTest::moveMouseAway()
+{
+    // The header's status label, far right: nothing interactive there.
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, 8));
+    settle();
+}
+
+void UiStyleTest::clearFocus()
+{
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+}
+
+void UiStyleTest::sendWheel(QQuickItem* it, int angleY)
+{
+    const QPointF pos = sceneCenter(it);
+    QWheelEvent ev(pos, m_window->mapToGlobal(pos), QPoint(), QPoint(0, angleY), Qt::NoButton,
+                   Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(m_window, &ev);
+    settle();
+}
+
+int UiStyleTest::inkPixels(const QImage& shot, QQuickItem* it, const QColor& ink, int tolerance) const
+{
+    const QRect r = it->mapRectToScene(QRectF(0, 0, it->width(), it->height())).toAlignedRect()
+                        .intersected(shot.rect());
+    int n = 0;
+    for (int y = r.top(); y <= r.bottom(); ++y)
+        for (int x = r.left(); x <= r.right(); ++x) {
+            const QColor c = shot.pixelColor(x, y);
+            const int dr = c.red() - ink.red(), dg = c.green() - ink.green(), db = c.blue() - ink.blue();
+            if (dr * dr + dg * dg + db * db <= tolerance * tolerance)
+                ++n;
+        }
+    return n;
+}
+
+void UiStyleTest::checkDisabledControls(const QString& tag)
+{
+    const QString off = hex(theme("off"));
+    const QString quiet = hex(theme("border"));
+    QVERIFY2(off != hex(theme("text")), qPrintable(tag));
+
+    struct Probe {
+        const char* disabled;
+        std::initializer_list<const char*> path;
+        const char* expectedToken; // what the disabled control must show
+        const char* enabledTwin;   // must show something else (nullptr: no twin)
+    };
+    const Probe probes[] = {
+        { "probe_disabledLabel", {}, "off", "ratchet_Label" },
+        { "probe_disabledButton", { "contentItem", "@text" }, "off", "ratchet_Button" },
+        { "probe_disabledButton", { "background", "border" }, "border", "ratchet_Button" },
+        { "probe_disabledToolButton", { "contentItem", "@text" }, "off", "ratchet_ToolButton" },
+        { "probe_disabledCheckBox", { "contentItem", "@text" }, "off", "ratchet_CheckBox" },
+        { "probe_disabledCheckBox", { "indicator", "border" }, "border", "ratchet_CheckBox" },
+        { "probe_disabledCheckedCheckBox", { "indicator" }, "off", nullptr },
+        { "probe_disabledRadio", { "contentItem", "@text" }, "off", "ratchet_RadioButton" },
+        { "probe_disabledTextField", {}, "off", "ratchet_TextField" },
+        { "probe_disabledSpinBox", { "contentItem", "@text" }, "off", "ratchet_SpinBox" },
+        { "probe_disabledCombo", { "contentItem", "@text" }, "off", "ratchet_ComboBox" },
+        { "probe_disabledCombo", { "indicator" }, "off", "ratchet_ComboBox" },
+        { "probe_disabledSlider", { "handle" }, "off", "ratchet_Slider" },
+        { "probe_disabledItemDelegate", { "contentItem", "@text" }, "off", "ratchet_ItemDelegate" },
+    };
+    QStringList failures;
+    for (const Probe& p : probes) {
+        QObject* d = find(QLatin1String(p.disabled));
+        if (!d) {
+            failures << QStringLiteral("no ") + QLatin1String(p.disabled) + QStringLiteral(" in the gallery");
+            continue;
+        }
+        QString where = QLatin1String(p.disabled);
+        for (const char* step : p.path)
+            where += QLatin1Char('.') + QLatin1String(step);
+        if (d->property("enabled").toBool())
+            failures << where + QStringLiteral(" is not disabled");
+        const QString got = hex(propertyAt(d, p.path, "color"));
+        const QString want = QLatin1String(p.expectedToken) == QLatin1String("off") ? off : quiet;
+        if (got != want)
+            failures << QStringLiteral("%1: %2, expected %3 (%4)").arg(where, got, want,
+                                                                       QLatin1String(p.expectedToken));
+        if (p.enabledTwin) {
+            const QString twin = hex(propertyAt(find(QLatin1String(p.enabledTwin)), p.path, "color"));
+            if (twin == got)
+                failures << QStringLiteral("%1: the enabled %2 shows the same %3").arg(where,
+                                                                                    QLatin1String(p.enabledTwin), got);
+        }
+    }
+    QVERIFY2(failures.isEmpty(), qPrintable(tag + QStringLiteral(":\n") + failures.join(QLatin1Char('\n'))));
+}
+
+// The open list's highlighted row (keyboard/mouse position) must stay
+// readable: accent fill, textOnAccent text, and real contrast between them.
+// The long list stands for the app's font combo: it scrolls inside the
+// window, and the current row is in view when the list opens.
+void UiStyleTest::comboHighlightedRowReadable_data()
+{
+    liveSwitch_data();
+}
+
+void UiStyleTest::comboHighlightedRowReadable()
+{
+    QFETCH(QString, look);
+    QFETCH(QString, scheme);
+    setLookAndScheme(look, scheme);
+
+    QObject* combo = find(QStringLiteral("probe_comboLong"));
+    QVERIFY(combo);
+    QCOMPARE(combo->property("currentIndex").toInt(), 150);
+    QObject* popup = combo->property("popup").value<QObject*>();
+    QVERIFY(popup);
+    QMetaObject::invokeMethod(popup, "open");
+    settle();
+    QTest::qWait(50);
+    QVERIFY(popup->property("visible").toBool());
+    QCOMPARE(combo->property("highlightedIndex").toInt(), 150);
+
+    // Inside the window: the list scrolls rather than running off-screen.
+    QVERIFY2(popup->property("height").toReal() <= m_window->height(),
+             qPrintable(QString::number(popup->property("height").toReal())));
+    auto* list = qobject_cast<QQuickItem*>(popup->property("contentItem").value<QObject*>());
+    QVERIFY(list && list->inherits("QQuickListView"));
+    QVERIFY(list->property("contentHeight").toReal() > list->height());
+
+    QQuickItem* highlighted = nullptr;
+    QQuickItem* plainRow = nullptr;
+    for (QQuickItem* d : descendants(list)) {
+        if (!d->inherits("QQuickItemDelegate") || !d->isVisible())
+            continue;
+        if (d->property("highlighted").toBool())
+            highlighted = d;
+        else if (!plainRow)
+            plainRow = d;
+    }
+    QVERIFY2(highlighted, "no highlighted row in the open list");
+    QVERIFY(plainRow);
+    QCOMPARE(highlighted->property("unabaraStyled").toBool(), true);
+    QCOMPARE(highlighted->property("text").toString(), QStringLiteral("Font family 150"));
+
+    // In view, not scrolled away.
+    const QPointF top = highlighted->mapToItem(list, QPointF(0, 0));
+    QVERIFY2(top.y() >= 0 && top.y() + highlighted->height() <= list->height() + 0.5,
+             qPrintable(QStringLiteral("highlighted row at %1 in a %2 px list").arg(top.y()).arg(list->height())));
+
+    const QColor text = propertyAt(highlighted, { "contentItem", "@text" }, "color").value<QColor>();
+    const QColor fill = propertyAt(highlighted, { "background" }, "color").value<QColor>();
+    QCOMPARE(text.name(), hex(theme("textOnAccent")));
+    QCOMPARE(fill.name(), hex(theme("accent")));
+    QVERIFY2(contrast(text, fill) >= 4.5,
+             qPrintable(QStringLiteral("highlighted row: %1 on %2, contrast %3")
+                            .arg(text.name(), fill.name()).arg(contrast(text, fill))));
+    // An ordinary row: body text on the list's panel surface.
+    const QColor rowText = propertyAt(plainRow, { "contentItem", "@text" }, "color").value<QColor>();
+    const QColor panel = theme("panel").value<QColor>();
+    QCOMPARE(rowText.name(), hex(theme("text")));
+    QVERIFY(contrast(rowText, panel) >= 4.5);
+
+    QMetaObject::invokeMethod(popup, "close");
+    settle();
+}
+
+// Static sheets cannot show these: drive real mouse events.
+void UiStyleTest::hoverAndPressStates()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    const QString hover = hex(theme("ctlHover"));
+    const QString pressed = hex(theme("ctlPressed"));
+    QVERIFY(hover != hex(theme("ctl")) && pressed != hex(theme("ctl")) && hover != pressed);
+
+    struct Case {
+        const char* name;
+        std::initializer_list<const char*> path;
+        const char* restToken;
+        const char* hoverToken;
+        const char* pressToken;
+    };
+    const Case cases[] = {
+        { "ratchet_Button", { "background" }, "ctl", "ctlHover", "ctlPressed" },
+        { "ratchet_ComboBox", { "background" }, "ctl", "ctlHover", "ctlPressed" },
+        { "ratchet_CheckBox", { "indicator", "border" }, "ctlBorder", "accent", "accent" },
+        { "ratchet_CheckBox", { "indicator" }, "sunken", "sunken", "ctlPressed" },
+        { "ratchet_Slider", { "handle" }, "accent", "accentHover", "accentPressed" },
+        { "ratchet_ToolButton", { "background" }, nullptr, "ctlHover", "ctlPressed" },
+    };
+    for (const Case& c : cases) {
+        QQuickItem* it = item(QLatin1String(c.name));
+        QVERIFY2(it, c.name);
+        QQuickItem* target = it;
+        if (QLatin1String(c.name) == QLatin1String("ratchet_Slider"))
+            target = qobject_cast<QQuickItem*>(it->property("handle").value<QObject*>());
+        QVERIFY(target);
+        const QPoint at = sceneCenter(target).toPoint();
+        const QVariant sliderValue = it->property("value");
+        const QVariant checked = it->property("checked");
+
+        moveMouseAway();
+        const auto colour = [&] { return hex(propertyAt(it, c.path, "color")); };
+        if (c.restToken)
+            QVERIFY2(colour() == hex(theme(c.restToken)),
+                     qPrintable(QStringLiteral("%1 at rest: %2").arg(QLatin1String(c.name), colour())));
+        QTest::mouseMove(m_window, at);
+        settle();
+        QVERIFY2(it->property("hovered").toBool(), c.name);
+        QVERIFY2(colour() == hex(theme(c.hoverToken)),
+                 qPrintable(QStringLiteral("%1 hovered: %2, expected %3")
+                                .arg(QLatin1String(c.name), colour(), hex(theme(c.hoverToken)))));
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, at);
+        settle();
+        QVERIFY2(colour() == hex(theme(c.pressToken)),
+                 qPrintable(QStringLiteral("%1 pressed: %2, expected %3")
+                                .arg(QLatin1String(c.name), colour(), hex(theme(c.pressToken)))));
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, at);
+        settle();
+
+        // Undo what the click did.
+        if (QObject* popup = it->property("popup").value<QObject*>())
+            QMetaObject::invokeMethod(popup, "close");
+        if (checked.isValid())
+            it->setProperty("checked", checked);
+        if (sliderValue.isValid())
+            it->setProperty("value", sliderValue);
+        moveMouseAway();
+        clearFocus();
+    }
+}
+
+// Keyboard focus is VISIBLE on every control: accent border + tint halo.
+void UiStyleTest::focusRingOnEveryControl()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    const QString tint = hexWithAlpha(theme("tint"));
+    for (const char* name : { "ratchet_Button", "ratchet_ToolButton", "ratchet_CheckBox", "ratchet_RadioButton",
+                              "ratchet_ComboBox", "ratchet_Slider", "ratchet_TextField", "ratchet_SpinBox" }) {
+        QQuickItem* it = item(QLatin1String(name));
+        QVERIFY2(it, name);
+        const auto visibleRings = [&] {
+            QList<QQuickItem*> rings;
+            for (QQuickItem* d : descendants(it))
+                if (d->property("shown").isValid() && d->isVisible())
+                    rings << d;
+            return rings;
+        };
+        clearFocus();
+        QVERIFY2(visibleRings().isEmpty(), qPrintable(QLatin1String(name) + QStringLiteral(": ring without focus")));
+        it->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QVERIFY2(it->hasActiveFocus(), name);
+        const QList<QQuickItem*> rings = visibleRings();
+        QVERIFY2(rings.size() == 1, qPrintable(QStringLiteral("%1: %2 visible focus rings")
+                                                   .arg(QLatin1String(name)).arg(rings.size())));
+        QCOMPARE(hexWithAlpha(propertyAt(rings.constFirst(), { "border" }, "color")), tint);
+        QVERIFY(propertyAt(rings.constFirst(), { "border" }, "width").toReal() >= 2);
+    }
+    clearFocus();
+}
+
+// The SpinBox contract (see SpinBox.qml), through real key events. Uses
+// the gallery's non-identity box (tenths: "5.5" -> 55) whose `value:` is a
+// plain binding to win.mappedBacking.
+void UiStyleTest::spinBoxKeyboardCommits()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    QQuickItem* spin = item(QStringLiteral("probe_spinMapped"));
+    QQuickItem* readButton = item(QStringLiteral("probe_readButton"));
+    QVERIFY(spin && readButton);
+    const QString dp = QLocale().decimalPoint();
+    const auto type = [&](const QString& text) {
+        spin->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+        for (const QChar ch : text) // keyClicks() exists for QWidget only
+            QTest::keyClick(m_window, ch.toLatin1());
+        settle();
+    };
+    const auto value = [&] { return spin->property("value").toInt(); };
+
+    m_window->setProperty("mappedBacking", 200);
+    settle();
+    QCOMPARE(value(), 200);
+    QCOMPARE(spin->property("displayText").toString(), QStringLiteral("20") + dp + QStringLiteral("0"));
+    QCOMPARE(spin->property("live").toBool(), false);
+    QSignalSpy modified(spin, SIGNAL(valueModified()));
+
+    // Typing never commits per keystroke...
+    type(QStringLiteral("5") + dp + QStringLiteral("5"));
+    QVERIFY2(value() == 200 && modified.count() == 0,
+             qPrintable(QStringLiteral("after typing: value %1, %2 valueModified").arg(value()).arg(modified.count())));
+    // ...Enter commits once, through valueFromText (55, not a plain-integer 5).
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QCOMPARE(value(), 55);
+    QCOMPARE(modified.count(), 1);
+
+    // The plain `value:` binding survived the typed entry...
+    m_window->setProperty("mappedBacking", 123);
+    settle();
+    QCOMPARE(value(), 123);
+    // ...and an arrow step.
+    QTest::keyClick(m_window, Qt::Key_Up);
+    settle();
+    QCOMPARE(value(), 124);
+    m_window->setProperty("mappedBacking", 300);
+    settle();
+    QCOMPARE(value(), 300);
+
+    // Type, then Tab away: commits.
+    modified.clear();
+    type(QStringLiteral("7") + dp + QStringLiteral("5"));
+    QCOMPARE(value(), 300);
+    QTest::keyClick(m_window, Qt::Key_Tab);
+    settle();
+    QCOMPARE(value(), 75);
+    QCOMPARE(modified.count(), 1);
+
+    // Type, then CLICK a button that reads the value in onClicked: the
+    // click takes focus first, which commits, so the handler sees 15.
+    m_window->setProperty("mappedBacking", 250);
+    settle();
+    QCOMPARE(value(), 250);
+    type(QStringLiteral("1") + dp + QStringLiteral("5"));
+    QCOMPARE(value(), 250);
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(readButton).toPoint());
+    settle();
+    QCOMPARE(readButton->property("seen").toInt(), 15);
+    QCOMPARE(value(), 15);
+
+    // Type, then click a plain MouseArea (it never takes focus by itself,
+    // like the overlay canvas cells and the Cells list rows). The app's
+    // idiom there is forceActiveFocus() as the handler's first statement:
+    // the half-typed value must be committed, synchronously, before the
+    // rest of the handler runs — otherwise it would later be applied to
+    // whatever the handler selected.
+    QQuickItem* focusTaker = item(QStringLiteral("probe_focusTaker"));
+    QVERIFY(focusTaker);
+    m_window->setProperty("mappedBacking", 260); // a new value: 250 would not re-notify
+    settle();
+    QCOMPARE(value(), 260);
+    modified.clear();
+    type(QStringLiteral("3") + dp + QStringLiteral("5"));
+    QCOMPARE(value(), 260);
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(focusTaker).toPoint());
+    settle();
+    QCOMPARE(focusTaker->property("seen").toInt(), 35);
+    QCOMPARE(value(), 35);
+    QCOMPARE(modified.count(), 1);
+
+    // Type, then turn the WHEEL over a combo whose handler acts on what was
+    // typed. The wheel changes the combo without a click, so the combo must
+    // take focus on the wheel (focusPolicy: Qt.WheelFocus in the style) for
+    // the typed value to be committed before its onActivated runs. Without
+    // it, one notch over the app's Template combo loaded another template
+    // and the half-typed size was then applied to the NEW template.
+    QQuickItem* wheelCombo = item(QStringLiteral("probe_comboObjects"));
+    QVERIFY(wheelCombo);
+    m_window->setProperty("mappedBacking", 270);
+    settle();
+    QCOMPARE(value(), 270);
+    modified.clear();
+    type(QStringLiteral("4") + dp + QStringLiteral("5"));
+    QCOMPARE(value(), 270);
+    sendWheel(wheelCombo, -120);
+    settle();
+    QCOMPARE(wheelCombo->property("currentIndex").toInt(), 1);
+    QCOMPARE(wheelCombo->property("seenOnActivate").toInt(), 45);
+    QCOMPARE(value(), 45);
+    QCOMPARE(modified.count(), 1);
+    wheelCombo->setProperty("currentIndex", 0);
+
+    m_window->setProperty("mappedBacking", 200);
+    moveMouseAway();
+    clearFocus();
+}
+
+void UiStyleTest::spinBoxDefaultsAndSiteOverrides()
+{
+    // Every control a user clicks takes focus on click, on every platform
+    // (Qt's own default is tab-only on macOS). A typed SpinBox value commits
+    // on focus loss, so this is what makes "click elsewhere" commit it.
+    for (const char* name : { "ratchet_Button", "ratchet_ToolButton", "ratchet_ComboBox", "ratchet_CheckBox",
+                              "ratchet_RadioButton", "ratchet_Slider" }) {
+        QQuickItem* control = item(QLatin1String(name));
+        QVERIFY2(control, name);
+        const int policy = control->property("focusPolicy").toInt();
+        QVERIFY2((policy & int(Qt::StrongFocus)) == int(Qt::StrongFocus), name);
+    }
+    // ...and the combo takes focus on the wheel as well: a wheel notch
+    // changes its entry without a click, and its handlers are the ones that
+    // can change what the editor applies to (template, editing scope).
+    // SpinBox keeps Qt's own policy on purpose: its text field takes click
+    // focus by itself, and the Video Offset block in TimelineView relies on
+    // arrow clicks NOT moving focus.
+    QCOMPARE(item(QStringLiteral("ratchet_ComboBox"))->property("focusPolicy").toInt(), int(Qt::WheelFocus));
+
+    QQuickItem* plain = item(QStringLiteral("ratchet_SpinBox"));
+    QQuickItem* notEditable = item(QStringLiteral("probe_spinNotEditable"));
+    QQuickItem* thousands = item(QStringLiteral("probe_spinThousands"));
+    QQuickItem* siteText = item(QStringLiteral("probe_spinSiteText"));
+    QVERIFY(plain && notEditable && thousands && siteText);
+
+    // contentItem IS a TextInput, with what TimelineView's Video Offset box
+    // reaches for (contentItem as TextInput, acceptableInput,
+    // editingFinished, up/down.pressed).
+    QObject* field = plain->property("contentItem").value<QObject*>();
+    QVERIFY(field);
+    QCOMPARE(QLatin1String(field->metaObject()->className()), QLatin1String("QQuickTextInput"));
+    QVERIFY(field->property("acceptableInput").isValid());
+    QVERIFY(field->metaObject()->indexOfSignal("editingFinished()") >= 0);
+    QVERIFY(propertyAt(plain, { "up" }, "pressed").isValid());
+    QVERIFY(propertyAt(plain, { "down" }, "pressed").isValid());
+
+    // Style defaults: editable (the gallery's box does not say so), wheel,
+    // no live commits.
+    QCOMPARE(plain->property("editable").toBool(), true);
+    QCOMPARE(field->property("readOnly").toBool(), false);
+    QCOMPARE(plain->property("wheelEnabled").toBool(), true);
+    QCOMPARE(plain->property("live").toBool(), false);
+    // ...and site values win.
+    QCOMPARE(notEditable->property("editable").toBool(), false);
+    QCOMPARE(propertyAt(notEditable, { "contentItem" }, "readOnly").toBool(), true);
+
+    // No locale group separator by default (the probe's locale is en_US,
+    // which has one: Basic would show "1,920"); a site's textFromValue wins.
+    QCOMPARE(QLocale(QStringLiteral("en_US")).toString(1920), QStringLiteral("1,920"));
+    QCOMPARE(thousands->property("displayText").toString(), QStringLiteral("1920"));
+    QCOMPARE(siteText->property("displayText").toString(), QStringLiteral("1920 px"));
+
+    // The rule behind the binding checks, at the source: the style never
+    // assigns control.value from JavaScript (the KDE style did, per
+    // keystroke, which broke the app's plain value: bindings).
+    QFile qml(QStringLiteral(STYLE_SOURCE_DIR) + QStringLiteral("/UnabaraStyle/SpinBox.qml"));
+    QVERIFY(qml.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString source = QString::fromUtf8(qml.readAll());
+    QVERIFY2(!source.contains(QRegularExpression(QStringLiteral("\\bvalue\\s*=[^=]"))),
+             "SpinBox.qml assigns `value` from JavaScript");
+    QVERIFY2(!source.contains(QRegularExpression(QStringLiteral("\\blive\\s*:\\s*true"))),
+             "SpinBox.qml sets live: true");
+}
+
+// One 120-unit wheel notch = one step, as with the KDE desktop style
+// (SpinBox: stepSize; Slider: stepSize, or 0.1 when it is 0 — the amount
+// increase() moves); ComboBox cycles to the next entry.
+void UiStyleTest::wheelSteps()
+{
+    QQuickItem* spin = item(QStringLiteral("ratchet_SpinBox"));
+    QQuickItem* slider = item(QStringLiteral("ratchet_Slider"));
+    QQuickItem* combo = item(QStringLiteral("probe_comboObjects"));
+    QVERIFY(spin && slider && combo);
+
+    QCOMPARE(spin->property("value").toInt(), 42);
+    sendWheel(spin, 120);
+    QCOMPARE(spin->property("value").toInt(), 43);
+    sendWheel(spin, -120);
+    QCOMPARE(spin->property("value").toInt(), 42);
+
+    QCOMPARE(slider->property("wheelEnabled").toBool(), true);
+    const double before = slider->property("value").toDouble();
+    sendWheel(slider, 120);
+    QVERIFY2(qAbs(slider->property("value").toDouble() - (before + 0.1)) < 1e-9,
+             qPrintable(QString::number(slider->property("value").toDouble())));
+    slider->setProperty("value", before);
+
+    QCOMPARE(combo->property("wheelEnabled").toBool(), true);
+    QCOMPARE(combo->property("currentIndex").toInt(), 0);
+    // A model of objects shows its textRole field.
+    QCOMPARE(combo->property("displayText").toString(), QStringLiteral("Unabara"));
+    sendWheel(combo, -120);
+    QCOMPARE(combo->property("currentIndex").toInt(), 1);
+    QCOMPARE(combo->property("displayText").toString(), QStringLiteral("Deep Blue"));
+    combo->setProperty("currentIndex", 0);
+    clearFocus();
+}
+
+// icon.name is drawn by OUR icon set, tinted with the state's text colour
+// (or the site's icon.color); IconOnly hides the text.
+void UiStyleTest::buttonIconsDrawOurSet()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    moveMouseAway();
+    clearFocus();
+    const QImage shot = m_window->grabWindow();
+    QVERIFY(!shot.isNull());
+
+    struct Case {
+        const char* name;
+        const char* inkToken;
+    };
+    for (const Case& c : { Case{ "probe_iconButton", "text" }, Case{ "probe_iconHighlighted", "textOnAccent" },
+                           Case{ "probe_iconColorButton", "warn" }, Case{ "probe_iconOnlyButton", "text" },
+                           Case{ "probe_toolIconOnly", "text" } }) {
+        QQuickItem* button = item(QLatin1String(c.name));
+        QVERIFY2(button, c.name);
+        QQuickItem* shape = nullptr;
+        for (QQuickItem* d : descendants(button))
+            if (d->inherits("QQuickShape") && d->isVisible())
+                shape = d;
+        QVERIFY2(shape, qPrintable(QLatin1String(c.name) + QStringLiteral(": no visible UIcon")));
+        QCOMPARE(shape->width(), 16.0);
+        const int ink = inkPixels(shot, shape, theme(c.inkToken).value<QColor>());
+        QVERIFY2(ink >= 6, qPrintable(QStringLiteral("%1: %2 pixels in %3")
+                                          .arg(QLatin1String(c.name)).arg(ink).arg(hex(theme(c.inkToken)))));
+        if (QLatin1String(c.inkToken) != QLatin1String("text")) {
+            // Tinted with the requested colour, not the default one.
+            QVERIFY2(inkPixels(shot, shape, theme("text").value<QColor>()) < 3,
+                     qPrintable(QLatin1String(c.name) + QStringLiteral(" carries default-coloured strokes")));
+        }
+    }
+
+    // IconOnly: the text is not shown, the button is a square.
+    QQuickItem* iconOnly = item(QStringLiteral("probe_iconOnlyButton"));
+    for (QQuickItem* d : descendants(iconOnly))
+        if (d->inherits("QQuickText"))
+            QVERIFY2(!d->isVisible(), "IconOnly button shows its text");
+    QCOMPARE(iconOnly->width(), iconOnly->height());
+}
+
+void UiStyleTest::unknownIconDrawsNothingWarnsOnce()
+{
+    QQuickItem* button = item(QStringLiteral("probe_unknownIconButton"));
+    QVERIFY(button);
+    for (QQuickItem* d : descendants(button))
+        if (d->inherits("QQuickShape"))
+            QVERIFY2(!d->isVisible(), "an unknown icon name drew something");
+    // No room reserved for the missing icon.
+    QQuickItem* content = qobject_cast<QQuickItem*>(button->property("contentItem").value<QObject*>());
+    QVERIFY(content);
+    QQuickItem* label = nullptr;
+    for (QQuickItem* d : descendants(content))
+        if (d->inherits("QQuickText"))
+            label = d;
+    QVERIFY(label && label->isVisible());
+    QCOMPARE(content->implicitWidth(), label->implicitWidth());
+
+    // Exactly one warning, after every look/scheme switch so far re-ran the
+    // bindings. It is expected: take it out of the run's warning list.
+    const QString needle = QStringLiteral("unknown icon name \"no-such-icon-name\"");
+    const qsizetype before = g_warnings.size();
+    g_warnings.removeIf([&](const QString& w) { return w.contains(needle); });
+    QCOMPARE(before - g_warnings.size(), qsizetype(1));
+}
+
+// Qt's IconLabel / IconImage resolve icon.name through the DESKTOP icon
+// theme. None of them may exist inside any of our controls.
+void UiStyleTest::noDesktopIconMachinery()
+{
+    int checked = 0;
+    QStringList failures;
+    for (QQuickItem* control : descendants(m_window->contentItem())) {
+        if (!control->property("unabaraStyled").toBool())
+            continue;
+        ++checked;
+        for (QQuickItem* d : descendants(control)) {
+            const char* cls = d->metaObject()->className();
+            if (d->inherits("QQuickImage") || QByteArray(cls).contains("IconLabel")
+                || QByteArray(cls).contains("IconImage"))
+                failures << control->objectName() + QLatin1Char('/') + QLatin1String(cls);
+        }
+    }
+    QVERIFY(checked > 30);
+    QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QLatin1Char('\n'))));
+}
+
+void UiStyleTest::labelSiteColorWins()
+{
+    QCOMPARE(colorOf(QStringLiteral("probe_labelColored")), hex(theme("bad")));
+    QVERIFY(colorOf(QStringLiteral("probe_labelColored")) != hex(theme("text")));
+}
+
+void UiStyleTest::rowShareHeightAndBaseline_data()
+{
+    liveSwitch_data();
+}
+
+// Button, TextField, ComboBox and SpinBox side by side: one height, one
+// text baseline — also in the Unabara look, where the SpinBox is set in the
+// number face (different metrics from the body face).
+void UiStyleTest::rowShareHeightAndBaseline()
+{
+    QFETCH(QString, look);
+    QFETCH(QString, scheme);
+    setLookAndScheme(look, scheme);
+    QList<QQuickItem*> row;
+    for (const char* name : { "probe_rowButton", "probe_rowField", "probe_rowCombo", "probe_rowSpin" }) {
+        QQuickItem* it = item(QLatin1String(name));
+        QVERIFY2(it, name);
+        row << it;
+    }
+    for (QQuickItem* it : row)
+        QVERIFY2(it->height() == 28.0, qPrintable(it->objectName() + QStringLiteral(" height ")
+                                                   + QString::number(it->height())));
+    const auto baseline = [](QQuickItem* it) { return it->mapToScene(QPointF(0, it->baselineOffset())).y(); };
+    const double ref = baseline(row.constFirst());
+    QStringList report;
+    for (QQuickItem* it : row)
+        report << QStringLiteral("%1 %2").arg(it->objectName()).arg(baseline(it) - row.constFirst()->y());
+    for (QQuickItem* it : row)
+        QVERIFY2(qAbs(baseline(it) - ref) < 0.01, qPrintable(report.join(QStringLiteral(", "))));
+    // A baseline inside the control, not 0 (a composite contentItem without
+    // a baselineOffset would report the top edge).
+    QVERIFY(row.constFirst()->baselineOffset() > 10);
 }
 
 void UiStyleTest::unknownIdsFallBack()

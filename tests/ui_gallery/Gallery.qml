@@ -16,9 +16,10 @@ import UnabaraTheme
 // ui_style_test drives this page. Items it inspects carry an objectName:
 //   ratchet_<Type>   one instance of each control type (style-marker ratchet)
 //   role_<name>      plain Rectangle filled with palette.<name>
-//   probe_*          fallback-control and font-role probes
+//   probe_*          font-role, disabled-state, icon, SpinBox-contract and
+//                    row-alignment probes (each one is read by a test slot)
 //   icon_<name>      one UIcon per entry of Icons.paths
-//   probe_disabledLabel / probe_iconPlain   see ui_style_test
+//   token_<name>     one swatch per Theme colour token
 // Rename them only together with tests/ui_style_test.cpp.
 ApplicationWindow {
     id: win
@@ -32,6 +33,18 @@ ApplicationWindow {
     readonly property var lookNames: ["Unabara", "Deep Blue", "Neutral"]
     readonly property var schemeIds: ["system", "light", "dark"]
     readonly property var schemeNames: ["System", "Light", "Dark"]
+
+    // Model value behind probe_spinMapped, in tenths (the box shows 20.0):
+    // ui_style_test checks that this plain `value:` binding survives typing
+    // and arrow steps.
+    property int mappedBacking: 200
+    // A long combo list, like the app's font combo (Qt.fontFamilies()).
+    readonly property var longList: {
+        const families = []
+        for (let i = 0; i < 300; ++i)
+            families.push("Font family " + i)
+        return families
+    }
 
     // Opens every popup type at once (screenshots and the open-popup
     // live-switch test). Each lands in its own part of the popup stage
@@ -125,7 +138,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             spacing: 6
                             Button { objectName: "ratchet_Button"; text: "Normal" }
-                            Button { text: "Disabled"; enabled: false }
+                            Button { objectName: "probe_disabledButton"; text: "Disabled"; enabled: false }
                             Button { text: "Highlighted"; highlighted: true }
                             Button { text: "Checked"; checkable: true; checked: true }
                             Button { text: "Flat"; flat: true }
@@ -139,6 +152,25 @@ ApplicationWindow {
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 300
                             }
+                            // icon.name drawn by OUR icon set, never the
+                            // desktop icon theme.
+                            Button { objectName: "probe_iconButton"; text: "Open"; icon.name: "document-open" }
+                            Button {
+                                objectName: "probe_iconOnlyButton"
+                                text: "Save"
+                                icon.name: "document-save"
+                                display: AbstractButton.IconOnly
+                            }
+                            Button {
+                                objectName: "probe_iconHighlighted"
+                                text: "Save Template…"
+                                icon.name: "document-save"
+                                highlighted: true
+                            }
+                            Button { text: "Disabled"; icon.name: "document-open"; enabled: false }
+                            Button { objectName: "probe_iconColorButton"; text: "Site colour"; icon.name: "warning"; icon.color: Theme.warn }
+                            Button { objectName: "probe_unknownIconButton"; text: "Unknown icon"; icon.name: "no-such-icon-name" }
+                            Button { text: "Under"; icon.name: "edit-undo"; display: AbstractButton.TextUnderIcon }
                         }
                     }
 
@@ -150,8 +182,13 @@ ApplicationWindow {
                             CheckBox { objectName: "ratchet_CheckBox"; text: "Unchecked" }
                             CheckBox { text: "Checked"; checked: true }
                             CheckBox { text: "Partial"; tristate: true; checkState: Qt.PartiallyChecked }
-                            CheckBox { text: "Disabled"; enabled: false }
-                            CheckBox { text: "Disabled, checked"; enabled: false; checked: true }
+                            CheckBox { objectName: "probe_disabledCheckBox"; text: "Disabled"; enabled: false }
+                            CheckBox {
+                                objectName: "probe_disabledCheckedCheckBox"
+                                text: "Disabled, checked"
+                                enabled: false
+                                checked: true
+                            }
                         }
                     }
 
@@ -162,7 +199,8 @@ ApplicationWindow {
                             spacing: 6
                             RadioButton { objectName: "ratchet_RadioButton"; text: "Checked"; checked: true }
                             RadioButton { text: "Unchecked" }
-                            RadioButton { text: "Disabled"; enabled: false }
+                            RadioButton { objectName: "probe_disabledRadio"; text: "Disabled"; enabled: false }
+                            RadioButton { text: "Disabled, checked"; enabled: false; checked: true; autoExclusive: false }
                         }
                     }
 
@@ -176,7 +214,7 @@ ApplicationWindow {
                                 text: "Edited text"
                             }
                             TextField { Layout.fillWidth: true; placeholderText: "#RRGGBB (placeholder)" }
-                            TextField { Layout.fillWidth: true; text: "Disabled"; enabled: false }
+                            TextField { objectName: "probe_disabledTextField"; Layout.fillWidth: true; text: "Disabled"; enabled: false }
                             TextField { Layout.fillWidth: true; text: "Read-only"; readOnly: true }
                         }
                     }
@@ -186,14 +224,37 @@ ApplicationWindow {
                         title: "ComboBox"
                         ColumnLayout {
                             anchors.fill: parent
+                            // The model shapes the app uses: a JS string list
+                            // (above), objects with textRole, a long list.
+                            ComboBox {
+                                objectName: "probe_comboObjects"
+                                Layout.fillWidth: true
+                                textRole: "name"
+                                // Reads the mapped SpinBox when the entry changes:
+                                // a wheel notch over this combo must first commit
+                                // text half-typed there (the app's Template and
+                                // Editing combos act on the editor's scope).
+                                property int seenOnActivate: -1
+                                onActivated: seenOnActivate = spinMapped.value
+                                model: [{ name: "Unabara", id: "unabara" }, { name: "Deep Blue", id: "deepblue" },
+                                        { name: "Neutral", id: "neutral" }]
+                            }
+                            ComboBox {
+                                objectName: "probe_comboLong"
+                                Layout.fillWidth: true
+                                model: win.longList
+                                currentIndex: 150
+                            }
+                            ComboBox { objectName: "probe_disabledCombo"; Layout.fillWidth: true; model: ["Disabled"]; enabled: false }
+                            ComboBox { Layout.fillWidth: true; editable: true; model: ["Editable", "Second"] }
+                            // Last: openPopups() opens this one, and its list
+                            // drops into the free space below.
                             ComboBox {
                                 id: comboNormal
                                 objectName: "ratchet_ComboBox"
                                 Layout.fillWidth: true
                                 model: ["CCR Tek Rugged", "HUD Sonar Reticle Green", "Social Glass Dark"]
                             }
-                            ComboBox { Layout.fillWidth: true; model: ["Disabled"]; enabled: false }
-                            ComboBox { Layout.fillWidth: true; editable: true; model: ["Editable", "Second"] }
                         }
                     }
                 }
@@ -212,19 +273,95 @@ ApplicationWindow {
                             anchors.fill: parent
                             RowLayout {
                                 ToolButton { objectName: "ratchet_ToolButton"; text: "Tool" }
+                                ToolButton { text: "Import"; icon.name: "document-open" }
                                 ToolButton { text: "Checked"; checkable: true; checked: true }
                                 ToolSeparator {}
-                                ToolButton { text: "Disabled"; enabled: false }
+                                // The timeline's TimelineButton shape.
+                                ToolButton {
+                                    objectName: "probe_toolIconOnly"
+                                    padding: 4
+                                    icon.width: 16
+                                    icon.height: 16
+                                    icon.name: "zoom-in"
+                                }
+                                ToolButton { objectName: "probe_disabledToolButton"; text: "Disabled"; enabled: false }
                             }
                         }
                     }
 
                     Section {
                         title: "SpinBox"
-                        RowLayout {
+                        GridLayout {
                             anchors.fill: parent
-                            SpinBox { objectName: "ratchet_SpinBox"; editable: true; from: 0; to: 100; value: 42 }
-                            SpinBox { from: 0; to: 100; value: 7; enabled: false }
+                            columns: 3
+                            // No `editable:` here: typeable by the style's default.
+                            SpinBox { objectName: "ratchet_SpinBox"; from: 0; to: 100; value: 42 }
+                            SpinBox { objectName: "probe_disabledSpinBox"; from: 0; to: 100; value: 7; enabled: false }
+                            // >= 1000: no group separator by default.
+                            // Locale pinned to one WITH a group separator, so
+                            // the check means something on any machine.
+                            SpinBox {
+                                objectName: "probe_spinThousands"
+                                locale: Qt.locale("en_US")
+                                from: 0
+                                to: 5000
+                                value: 1920
+                            }
+                            // Non-identity mapping (tenths), plain value binding.
+                            SpinBox {
+                                id: spinMapped
+                                objectName: "probe_spinMapped"
+                                from: 0
+                                to: 1000
+                                value: win.mappedBacking
+                                validator: DoubleValidator { bottom: 0; top: 100; decimals: 1 }
+                                textFromValue: function(value, locale) {
+                                    return Number(value / 10).toLocaleString(locale, 'f', 1)
+                                }
+                                valueFromText: function(text, locale) {
+                                    return Math.round(Number.fromLocaleString(locale, text) * 10)
+                                }
+                            }
+                            // Site values beat the style defaults.
+                            SpinBox { objectName: "probe_spinNotEditable"; editable: false; from: 0; to: 100; value: 3 }
+                            SpinBox {
+                                objectName: "probe_spinSiteText"
+                                from: 0
+                                to: 5000
+                                value: 1920
+                                textFromValue: function(value) { return value + " px" }
+                            }
+                            // Reads the mapped box in onClicked: a typed value
+                            // must be committed before this runs.
+                            Button {
+                                objectName: "probe_readButton"
+                                property int seen: -1
+                                text: "Read value"
+                                onClicked: seen = spinMapped.value
+                            }
+                            // A click target that never takes focus by itself
+                            // (a bare MouseArea, like the overlay canvas cells).
+                            // forceActiveFocus() FIRST is the app's idiom: it
+                            // must commit a half-typed SpinBox before the rest
+                            // of the handler runs.
+                            Rectangle {
+                                id: focusTaker
+                                objectName: "probe_focusTaker"
+                                property int seen: -1
+                                implicitWidth: 96
+                                implicitHeight: Theme.ctlHeight
+                                radius: Theme.radius
+                                color: "transparent"
+                                border.color: Theme.border
+                                Label { anchors.centerIn: parent; text: "MouseArea"; color: Theme.dim }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        focusTaker.forceActiveFocus()
+                                        focusTaker.seen = spinMapped.value
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -233,7 +370,7 @@ ApplicationWindow {
                         ColumnLayout {
                             anchors.fill: parent
                             Slider { objectName: "ratchet_Slider"; Layout.fillWidth: true; value: 0.6 }
-                            Slider { Layout.fillWidth: true; value: 0.3; enabled: false }
+                            Slider { objectName: "probe_disabledSlider"; Layout.fillWidth: true; value: 0.3; enabled: false }
                         }
                     }
 
@@ -274,6 +411,8 @@ ApplicationWindow {
                                 spacing: 0
                                 Label { objectName: "ratchet_Label"; text: "Label" }
                                 Label { objectName: "probe_disabledLabel"; text: "Disabled label"; enabled: false }
+                                // A site colour beats the style default.
+                                Label { objectName: "probe_labelColored"; text: "Label, site colour"; color: Theme.bad }
                                 // An icon OUTSIDE any layout, centred the way a control
                                 // indicator centres its glyph: it must be size x size.
                                 Item {
@@ -284,7 +423,7 @@ ApplicationWindow {
                                 }
                                 ItemDelegate { objectName: "ratchet_ItemDelegate"; text: "ItemDelegate"; Layout.fillWidth: true }
                                 ItemDelegate { text: "Highlighted"; highlighted: true; Layout.fillWidth: true }
-                                ItemDelegate { text: "Disabled"; enabled: false; Layout.fillWidth: true }
+                                ItemDelegate { objectName: "probe_disabledItemDelegate"; text: "Disabled"; enabled: false; Layout.fillWidth: true }
                             }
                         }
                     }
@@ -393,6 +532,17 @@ ApplicationWindow {
                             Label { objectName: "probe_bodyFont"; text: "Body text, window font" }
                         }
                     }
+
+                    Section {
+                        title: "One row: equal height and text baseline"
+                        RowLayout {
+                            anchors.fill: parent
+                            Button { objectName: "probe_rowButton"; text: "Apply" }
+                            TextField { objectName: "probe_rowField"; Layout.preferredWidth: 72; text: "#3498" }
+                            ComboBox { objectName: "probe_rowCombo"; model: ["Offset", "Outline"] }
+                            SpinBox { objectName: "probe_rowSpin"; from: 1; to: 96; value: 24 }
+                        }
+                    }
                 }
             }
         }
@@ -441,6 +591,7 @@ ApplicationWindow {
                     Repeater {
                         model: ["bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border",
                                 "text", "dim", "off", "accent", "textOnAccent", "tabOn",
+                                "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint",
                                 "video", "warn", "warnText", "ok", "okText", "bad", "badText", "brand"]
                         delegate: RowLayout {
                             id: tokenRow

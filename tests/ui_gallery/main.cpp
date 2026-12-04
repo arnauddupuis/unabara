@@ -79,6 +79,9 @@ int main(int argc, char* argv[])
         return 2;
     }
 
+    // An active window, so the gallery's keyboard-focused button shows its
+    // focus ring on the sheets.
+    window->requestActivate();
     settle(300);
     QMetaObject::invokeMethod(window, "openPopups");
     int failures = 0;

@@ -374,6 +374,14 @@ Item {
                         enabled: root.mode === 1 && root.dive !== null
 
                         onClicked: function(mouse) {
+                            // Focus first: this click changes the selected
+                            // cell, and a MouseArea takes no focus by itself —
+                            // a half-typed editor SpinBox must commit to the
+                            // cell it was typed for before the selection moves
+                            // (same idiom as InteractiveOverlayPreview). It is
+                            // taken AFTER the hit test below: that commit can
+                            // resize the old cell, which must not change which
+                            // cell this click lands on.
                             var pw = renderImage.paintedWidth
                             var ph = renderImage.paintedHeight
                             var cellId = ""
@@ -386,6 +394,7 @@ Item {
                                                 Qt.point(nx, ny))
                                 }
                             }
+                            root.forceActiveFocus()
                             modeTabs.currentIndex = 0
                             if (root.generator)
                                 root.generator.selectedCellId = cellId

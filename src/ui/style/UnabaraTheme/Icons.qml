@@ -43,13 +43,26 @@ QtObject {
         return Object.prototype.hasOwnProperty.call(paths, name)
     }
 
+    // Names already reported by warnUnknown(): one warning per name per
+    // run, however many controls ask for it or how often they re-evaluate
+    // (every theme switch re-runs the bindings that call pathFor()).
+    property var reportedUnknown: ({})
+
+    // Warns once about a non-empty name the table does not have. A typo in
+    // an `icon.name:` then shows up in the log instead of as a silently
+    // blank button.
+    function warnUnknown(name: string) {
+        if (name === "" || has(name) || reportedUnknown[name] === true)
+            return
+        reportedUnknown[name] = true
+        console.warn("UIcon: unknown icon name \"" + name + "\"")
+    }
+
     // Path data for `name`; empty (draws nothing) for an unknown name or
-    // the empty string, with a warning for a non-empty unknown one.
+    // the empty string, with a one-time warning for a non-empty unknown one.
     function pathFor(name: string): string {
-        if (name === "")
-            return ""
         if (!has(name)) {
-            console.warn("UIcon: unknown icon name \"" + name + "\"")
+            warnUnknown(name)
             return ""
         }
         return paths[name]

@@ -877,6 +877,11 @@ Item {
                     }
                     
                     onWheel: function(wheelEvent) {
+                        // A horizontal notch (tilt wheel, Alt+wheel) has
+                        // angleDelta.y === 0: it is not a zoom request.
+                        // The event stays accepted, so it goes nowhere else.
+                        if (wheelEvent.angleDelta.y === 0)
+                            return
                         if (wheelEvent.angleDelta.y > 0) {
                             timeline.zoomIn()
                         } else {

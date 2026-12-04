@@ -112,8 +112,15 @@ Item {
                 wrapMode: Text.WordWrap
             }
 
+            // Both buttons take focus by Tab only, never by a click. The
+            // toast sits in the overlay, above and outside any open modal
+            // dialog: a button that took focus on click pulled keyboard
+            // focus out of the dialog (Escape stopped closing it and the
+            // keyboard reached the window behind), and, with no dialog,
+            // committed a value half-typed in a SpinBox.
             Button {
                 flat: true
+                focusPolicy: Qt.TabFocus
                 visible: root.current !== null && root.current.actionText !== ""
                 text: root.current ? root.current.actionText : ""
                 font.bold: true
@@ -127,6 +134,7 @@ Item {
 
             ToolButton {
                 text: "✕"
+                focusPolicy: Qt.TabFocus
                 onClicked: root.dismiss()
             }
         }

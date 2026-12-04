@@ -10,9 +10,12 @@ import UnabaraTheme
 // current row is bold, and a long list (the app's font combo lists every
 // installed family) scrolls inside the window with a scroll indicator.
 //
-// Behaviour as the KDE desktop style: wheel cycles the entries, the
-// implicit width fits the widest entry. `editable: true` gets a sunken text
-// field (the app has no editable combo; basic support only).
+// The implicit width fits the widest entry (as the KDE desktop style).
+// The mouse wheel does NOT cycle the entries (the KDE style's did): a notch
+// over a closed combo is left to whatever contains it — a panel scrolls, in a
+// toolbar nothing happens. The open list scrolls with the wheel as any list
+// does. `editable: true` gets a sunken text field (the app has no editable
+// combo; basic support only).
 T.ComboBox {
     id: control
 
@@ -25,14 +28,20 @@ T.ComboBox {
                              implicitIndicatorHeight + topPadding + bottomPadding)
 
     hoverEnabled: true
-    // Click AND wheel focus, on every platform (Qt defaults to TabFocus on
-    // macOS only). A typed SpinBox value commits on focus loss; a combo's
-    // handlers can change what the editor applies to (the Template and
-    // Editing combos), and the wheel changes a combo without any click — so
-    // the combo must take focus on the wheel too, or the half-typed value
-    // would be committed afterwards, onto the new target. See Button.qml.
-    focusPolicy: Qt.WheelFocus
-    wheelEnabled: true
+    // Click focus (Qt's own default for a ComboBox, stated because the app
+    // depends on it): a typed SpinBox value commits on focus loss, and a
+    // combo's handlers can change what the editor applies to (the Template
+    // and Editing combos), so the click must take focus first. See Button.qml.
+    focusPolicy: Qt.StrongFocus
+    // The wheel is ignored (Qt's own default, stated here because it is a
+    // decision): one notch over the Template combo used to load another
+    // template and reset undo while the user only meant to scroll the panel.
+    // A site may set `wheelEnabled: true`; it must then also set
+    // `focusPolicy: Qt.WheelFocus`, or a value half-typed in a SpinBox is
+    // committed AFTER the combo's onActivated ran — onto the new target.
+    // (An app file that does so must be listed in ui_style_test's
+    // appSitesLeaveTheWheelOff, which otherwise fails.)
+    wheelEnabled: false
     implicitContentWidthPolicy: T.ComboBox.WidestText
     verticalPadding: 0
     leftPadding: control.mirrored ? 8 + 16 + 8 : 10

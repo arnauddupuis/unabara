@@ -241,7 +241,7 @@ Item {
     onSelectedCellIdChanged: {
         updateCurrentProperties()
         // Catch-all for the editing scope. Typed SpinBox text commits on
-        // Enter or focus loss; the click/wheel handlers that change the
+        // Enter or focus loss; the click handlers that change the
         // selection take focus first, so the pending value lands on the
         // cell it was typed for. Any route that does NOT (a template load,
         // a hidden cell dropping the selection, a platform where the click
@@ -399,10 +399,10 @@ Item {
                     Component.onCompleted: rebuild()
 
                     onActivated: {
-                        // Focus first: a wheel notch over this combo changes
-                        // the scope without moving focus (and on macOS a click
-                        // would not either), so a half-typed Size / Shadow
-                        // size must commit to the old scope before it changes.
+                        // Focus first, explicitly (for any style or platform
+                        // where the click itself moves no focus): a half-typed
+                        // Size / Shadow size must commit to the old scope
+                        // before it changes.
                         scopeCombo.forceActiveFocus()
                         if (root.generator)
                             root.generator.selectedCellId =

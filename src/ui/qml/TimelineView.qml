@@ -167,8 +167,9 @@ Item {
                     // suppression lost typed input — see the follow-up plan):
                     //  - ONLY user edits write timeline.videoOffset, and a
                     //    facade write marks the clip SyncSource::Manual:
-                    //    arrow clicks / unfocused wheel commit per step via
-                    //    valueModified; typed text commits on Enter or
+                    //    arrow clicks commit per step via valueModified
+                    //    (the mouse wheel does not step: our style ignores
+                    //    it); typed text commits on Enter or
                     //    focus-out (commitText), never per keystroke. The
                     //    focus gate matters under the KDE desktop style,
                     //    whose editable field sets value AND emits

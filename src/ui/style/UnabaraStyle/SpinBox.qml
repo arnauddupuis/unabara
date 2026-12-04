@@ -15,8 +15,12 @@ import UnabaraTheme
 //    bindings at the app's sites.
 //  - Style defaults a site value overrides: editable (true — every app
 //    SpinBox was typeable under the KDE style, most without saying so),
-//    textFromValue without group separators ("1920", not "1,920"),
-//    wheelEnabled (true, as KDE).
+//    textFromValue without group separators ("1920", not "1,920").
+//  - The mouse wheel does not step the value (the KDE style's did): a notch
+//    over a SpinBox is left to whatever contains it — a panel scrolls, in a
+//    toolbar nothing happens. A site may set `wheelEnabled: true` (an app
+//    file that does must be listed in ui_style_test's
+//    appSitesLeaveTheWheelOff).
 //  - `live` stays false: no commit while typing.
 T.SpinBox {
     id: control
@@ -34,7 +38,7 @@ T.SpinBox {
                              widest.height + 8)
 
     editable: true
-    wheelEnabled: true
+    wheelEnabled: false
     hoverEnabled: true
     inputMethodHints: Qt.ImhFormattedNumbersOnly
     font.family: Theme.numFamily

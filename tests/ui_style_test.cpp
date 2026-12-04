@@ -25,7 +25,10 @@
 //      hover / press / keyboard-focus states driven by real input events,
 //      the SpinBox contract (no per-keystroke commit, Enter / Tab / a button
 //      click commit once through valueFromText, plain `value:` bindings
-//      survive, style defaults that site values override), wheel steps,
+//      survive, style defaults that site values override), the mouse wheel
+//      (never changes a ComboBox / SpinBox / Slider, never takes focus,
+//      scrolls the view under the control; a site's wheelEnabled: true wins,
+//      and no app file under src/ui/qml turns the wheel back on),
 //      buttons drawing OUR icons (never the desktop icon theme), and one
 //      height + one text baseline across Button / TextField / ComboBox /
 //      SpinBox.
@@ -124,6 +127,22 @@ void settle()
         QTest::qWait(30);
     }
 }
+
+// Counts the wheel events an item is offered (whether or not it takes them):
+// the proof that a notch "that changed nothing" did land on the control.
+class WheelCounter : public QObject
+{
+public:
+    int count = 0;
+
+protected:
+    bool eventFilter(QObject*, QEvent* event) override
+    {
+        if (event->type() == QEvent::Wheel)
+            ++count;
+        return false;
+    }
+};
 
 QString hex(const QVariant& v)
 {
@@ -262,7 +281,8 @@ private slots:
     void focusRingOnEveryControl();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
-    void wheelSteps();
+    void wheelScrollsNeverSteps();
+    void appSitesLeaveTheWheelOff();
     void buttonIconsDrawOurSet();
     void unknownIconDrawsNothingWarnsOnce();
     void noDesktopIconMachinery();
@@ -297,7 +317,18 @@ private:
     QPointF sceneCenter(QQuickItem* it) const;
     void moveMouseAway();
     void clearFocus();
-    void sendWheel(QQuickItem* it, int angleY);
+    // One wheel notch at the centre of `it`. Returns how many wheel events
+    // `it` itself was offered: 1 when the notch landed on it.
+    int sendWheel(QQuickItem* it, int angleY);
+    void sendWheelAt(const QPointF& scenePos, int angleY);
+    // The Flickable inside the ScrollView named `objectName` (null if none).
+    QQuickItem* flickableOf(const QString& objectName) const;
+    // Stops any wheel-driven movement of that view and puts it back to the
+    // top (false if it is not there afterwards): slots that grab the window
+    // after a wheel check must see the page where it was.
+    bool scrollToTop(const QString& scrollViewName);
+    // Focuses `spin`'s field and replaces its text, WITHOUT committing.
+    void typeInto(QQuickItem* spin, const QString& text);
     // Pixels of `shot` inside `it`'s scene rect within `tolerance` (RGB
     // distance) of `ink`.
     int inkPixels(const QImage& shot, QQuickItem* it, const QColor& ink, int tolerance = 40) const;
@@ -741,13 +772,59 @@ void UiStyleTest::clearFocus()
     settle();
 }
 
-void UiStyleTest::sendWheel(QQuickItem* it, int angleY)
+int UiStyleTest::sendWheel(QQuickItem* it, int angleY)
 {
-    const QPointF pos = sceneCenter(it);
+    WheelCounter counter;
+    it->installEventFilter(&counter);
+    sendWheelAt(sceneCenter(it), angleY);
+    it->removeEventFilter(&counter);
+    return counter.count;
+}
+
+void UiStyleTest::typeInto(QQuickItem* spin, const QString& text)
+{
+    spin->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+    for (const QChar ch : text) // keyClicks() exists for QWidget only
+        QTest::keyClick(m_window, ch.toLatin1());
+    settle();
+}
+
+void UiStyleTest::sendWheelAt(const QPointF& pos, int angleY)
+{
     QWheelEvent ev(pos, m_window->mapToGlobal(pos), QPoint(), QPoint(0, angleY), Qt::NoButton,
                    Qt::NoModifier, Qt::NoScrollPhase, false);
+    // An advancing timestamp, on the clock QTest stamps its mouse events
+    // with: Flickable derives a velocity from the time since the previous
+    // wheel event OR mouse press it saw, and drops a notch whose timestamp
+    // did not advance past it. A hand-made event's timestamp is 0 (only the
+    // first notch of the run would ever scroll a view), and a private clock
+    // would fall behind QTest's after the first mouseClick.
+    QTest::lastMouseTimestamp += 50;
+    ev.setTimestamp(quint64(QTest::lastMouseTimestamp));
     QCoreApplication::sendEvent(m_window, &ev);
     settle();
+}
+
+QQuickItem* UiStyleTest::flickableOf(const QString& objectName) const
+{
+    QQuickItem* view = item(objectName);
+    return view ? qobject_cast<QQuickItem*>(view->property("contentItem").value<QObject*>()) : nullptr;
+}
+
+bool UiStyleTest::scrollToTop(const QString& scrollViewName)
+{
+    QQuickItem* flick = flickableOf(scrollViewName);
+    if (!flick)
+        return false;
+    // A wheel notch may still be moving the view (animated on some setups).
+    QMetaObject::invokeMethod(flick, "cancelFlick");
+    if (!QTest::qWaitFor([flick] { return !flick->property("moving").toBool(); }, 3000))
+        return false;
+    flick->setProperty("contentY", 0);
+    settle();
+    return qFuzzyIsNull(flick->property("contentY").toReal());
 }
 
 int UiStyleTest::inkPixels(const QImage& shot, QQuickItem* it, const QColor& ink, int tolerance) const
@@ -998,14 +1075,7 @@ void UiStyleTest::spinBoxKeyboardCommits()
     QQuickItem* readButton = item(QStringLiteral("probe_readButton"));
     QVERIFY(spin && readButton);
     const QString dp = QLocale().decimalPoint();
-    const auto type = [&](const QString& text) {
-        spin->forceActiveFocus(Qt::TabFocusReason);
-        settle();
-        QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
-        for (const QChar ch : text) // keyClicks() exists for QWidget only
-            QTest::keyClick(m_window, ch.toLatin1());
-        settle();
-    };
+    const auto type = [&](const QString& text) { typeInto(spin, text); };
     const auto value = [&] { return spin->property("value").toInt(); };
 
     m_window->setProperty("mappedBacking", 200);
@@ -1078,27 +1148,88 @@ void UiStyleTest::spinBoxKeyboardCommits()
     QCOMPARE(value(), 35);
     QCOMPARE(modified.count(), 1);
 
-    // Type, then turn the WHEEL over a combo whose handler acts on what was
-    // typed. The wheel changes the combo without a click, so the combo must
-    // take focus on the wheel (focusPolicy: Qt.WheelFocus in the style) for
-    // the typed value to be committed before its onActivated runs. Without
-    // it, one notch over the app's Template combo loaded another template
-    // and the half-typed size was then applied to the NEW template.
+    // Type, then pick another entry of a combo whose handler acts on what
+    // was typed (the app's Template and Editing combos). The press on the
+    // combo takes focus, which commits, so onActivated — run by the click on
+    // the list row — sees the typed value, not the one before it.
     QQuickItem* wheelCombo = item(QStringLiteral("probe_comboObjects"));
     QVERIFY(wheelCombo);
+    QObject* comboPopup = wheelCombo->property("popup").value<QObject*>();
+    QVERIFY(comboPopup);
+    m_window->setProperty("mappedBacking", 265);
+    settle();
+    QCOMPARE(value(), 265);
+    modified.clear();
+    type(QStringLiteral("2") + dp + QStringLiteral("5"));
+    QCOMPARE(value(), 265);
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(wheelCombo).toPoint());
+    QTRY_VERIFY(comboPopup->property("opened").toBool());
+    QCOMPARE(value(), 25);
+    QCOMPARE(modified.count(), 1);
+    QCOMPARE(wheelCombo->property("seenOnActivate").toInt(), -1); // nothing picked yet
+    {
+        QObject* rows = comboPopup->property("contentItem").value<QObject*>();
+        QVERIFY(rows);
+        QQuickItem* secondRow = nullptr;
+        QVERIFY(QMetaObject::invokeMethod(rows, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, secondRow), Q_ARG(int, 1)));
+        QVERIFY(secondRow);
+        QTest::mouseMove(m_window, sceneCenter(secondRow).toPoint());
+        settle();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(secondRow).toPoint());
+        QTRY_VERIFY(!comboPopup->property("visible").toBool());
+    }
+    QCOMPARE(wheelCombo->property("currentIndex").toInt(), 1);
+    QCOMPARE(wheelCombo->property("seenOnActivate").toInt(), 25);
+    QCOMPARE(modified.count(), 1);
+    wheelCombo->setProperty("currentIndex", 0);
+    moveMouseAway();
+
+    // Type, then turn the WHEEL over other controls — that same combo, another
+    // SpinBox, a Slider, the box being typed into. The wheel never changes a
+    // control and never takes focus, so nothing happens at all: no entry
+    // change, no handler, no commit, the typed text still there. (When the
+    // wheel cycled combos, one notch over the app's Template combo loaded
+    // another template and the half-typed size was applied to the NEW one.)
+    QQuickItem* otherSpin = item(QStringLiteral("ratchet_SpinBox"));
+    QQuickItem* slider = item(QStringLiteral("ratchet_Slider"));
+    QVERIFY(wheelCombo && otherSpin && slider);
+    QObject* typedField = spin->property("contentItem").value<QObject*>();
+    QVERIFY(typedField);
     m_window->setProperty("mappedBacking", 270);
     settle();
     QCOMPARE(value(), 270);
     modified.clear();
-    type(QStringLiteral("4") + dp + QStringLiteral("5"));
+    const QString typed = QStringLiteral("4") + dp + QStringLiteral("5");
+    type(typed);
     QCOMPARE(value(), 270);
-    sendWheel(wheelCombo, -120);
+    QQuickItem* focusBefore = m_window->activeFocusItem();
+    QCOMPARE(static_cast<QObject*>(focusBefore), typedField);
+    const int activationsBefore = wheelCombo->property("seenOnActivate").toInt();
+    const int otherSpinBefore = otherSpin->property("value").toInt();
+    const double sliderBefore = slider->property("value").toDouble();
+    for (QQuickItem* target : { wheelCombo, otherSpin, slider, spin }) {
+        for (int notch : { -120, 120 }) {
+            const QByteArray where = target->objectName().toUtf8() + (notch < 0 ? " down" : " up");
+            // The notch did land on the control (it was offered the event).
+            QVERIFY2(sendWheel(target, notch) == 1, where.constData());
+            QVERIFY2(m_window->activeFocusItem() == focusBefore, where.constData());
+            QVERIFY2(value() == 270 && modified.count() == 0,
+                     qPrintable(QStringLiteral("%1: value %2, %3 valueModified")
+                                    .arg(QLatin1String(where)).arg(value()).arg(modified.count())));
+            QVERIFY2(typedField->property("text").toString() == typed, where.constData());
+            // After EVERY notch: an up notch would undo a down notch.
+            QVERIFY2(wheelCombo->property("currentIndex").toInt() == 0, where.constData());
+            QVERIFY2(wheelCombo->property("seenOnActivate").toInt() == activationsBefore, where.constData());
+            QVERIFY2(otherSpin->property("value").toInt() == otherSpinBefore, where.constData());
+            QVERIFY2(slider->property("value").toDouble() == sliderBefore, where.constData());
+        }
+    }
+    // The typed text is still pending: Tab commits it, once.
+    QTest::keyClick(m_window, Qt::Key_Tab);
     settle();
-    QCOMPARE(wheelCombo->property("currentIndex").toInt(), 1);
-    QCOMPARE(wheelCombo->property("seenOnActivate").toInt(), 45);
     QCOMPARE(value(), 45);
     QCOMPARE(modified.count(), 1);
-    wheelCombo->setProperty("currentIndex", 0);
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
 
     m_window->setProperty("mappedBacking", 200);
     moveMouseAway();
@@ -1117,13 +1248,20 @@ void UiStyleTest::spinBoxDefaultsAndSiteOverrides()
         const int policy = control->property("focusPolicy").toInt();
         QVERIFY2((policy & int(Qt::StrongFocus)) == int(Qt::StrongFocus), name);
     }
-    // ...and the combo takes focus on the wheel as well: a wheel notch
-    // changes its entry without a click, and its handlers are the ones that
-    // can change what the editor applies to (template, editing scope).
+    // ...and none of them takes focus on the WHEEL (the bit Qt::WheelFocus
+    // adds to Qt::StrongFocus): the wheel scrolls the panel a control sits
+    // in, and scrolling must not move focus (which would commit a half-typed
+    // value) just because the pointer was over a control.
     // SpinBox keeps Qt's own policy on purpose: its text field takes click
     // focus by itself, and the Video Offset block in TimelineView relies on
     // arrow clicks NOT moving focus.
-    QCOMPARE(item(QStringLiteral("ratchet_ComboBox"))->property("focusPolicy").toInt(), int(Qt::WheelFocus));
+    const int wheelBit = int(Qt::WheelFocus) & ~int(Qt::StrongFocus);
+    for (const char* name : { "ratchet_Button", "ratchet_ToolButton", "ratchet_ComboBox", "ratchet_CheckBox",
+                              "ratchet_RadioButton", "ratchet_Slider", "ratchet_SpinBox" }) {
+        const int policy = item(QLatin1String(name))->property("focusPolicy").toInt();
+        QVERIFY2((policy & wheelBit) == 0, name);
+    }
+    QCOMPARE(item(QStringLiteral("ratchet_ComboBox"))->property("focusPolicy").toInt(), int(Qt::StrongFocus));
 
     QQuickItem* plain = item(QStringLiteral("ratchet_SpinBox"));
     QQuickItem* notEditable = item(QStringLiteral("probe_spinNotEditable"));
@@ -1142,11 +1280,11 @@ void UiStyleTest::spinBoxDefaultsAndSiteOverrides()
     QVERIFY(propertyAt(plain, { "up" }, "pressed").isValid());
     QVERIFY(propertyAt(plain, { "down" }, "pressed").isValid());
 
-    // Style defaults: editable (the gallery's box does not say so), wheel,
-    // no live commits.
+    // Style defaults: editable (the gallery's box does not say so), no
+    // wheel stepping, no live commits.
     QCOMPARE(plain->property("editable").toBool(), true);
     QCOMPARE(field->property("readOnly").toBool(), false);
-    QCOMPARE(plain->property("wheelEnabled").toBool(), true);
+    QCOMPARE(plain->property("wheelEnabled").toBool(), false);
     QCOMPARE(plain->property("live").toBool(), false);
     // ...and site values win.
     QCOMPARE(notEditable->property("editable").toBool(), false);
@@ -1170,38 +1308,160 @@ void UiStyleTest::spinBoxDefaultsAndSiteOverrides()
              "SpinBox.qml sets live: true");
 }
 
-// One 120-unit wheel notch = one step, as with the KDE desktop style
-// (SpinBox: stepSize; Slider: stepSize, or 0.1 when it is 0 — the amount
-// increase() moves); ComboBox cycles to the next entry.
-void UiStyleTest::wheelSteps()
+// The mouse wheel never changes a ComboBox, SpinBox or Slider (the KDE
+// desktop style did, and one notch over the app's Template combo loaded
+// another template): over one of them it scrolls the view they sit in, like
+// anywhere else on an editor panel. A site that sets wheelEnabled: true still
+// gets wheel stepping, and an open combo list still scrolls.
+void UiStyleTest::wheelScrollsNeverSteps()
 {
+    moveMouseAway();
+    clearFocus();
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+    QQuickItem* const focusBefore = m_window->activeFocusItem();
+
+    // 1. Style default, both directions: nothing changes, focus included.
+    // (Each control is offered its notch; at this window size the page has
+    // nothing to scroll, so the notch then simply goes unused.)
     QQuickItem* spin = item(QStringLiteral("ratchet_SpinBox"));
     QQuickItem* slider = item(QStringLiteral("ratchet_Slider"));
     QQuickItem* combo = item(QStringLiteral("probe_comboObjects"));
     QVERIFY(spin && slider && combo);
-
+    for (QQuickItem* control : { spin, slider, combo })
+        QVERIFY2(!control->property("wheelEnabled").toBool(), qPrintable(control->objectName()));
+    const double sliderBefore = slider->property("value").toDouble();
+    const int activatedBefore = combo->property("seenOnActivate").toInt();
     QCOMPARE(spin->property("value").toInt(), 42);
-    sendWheel(spin, 120);
-    QCOMPARE(spin->property("value").toInt(), 43);
-    sendWheel(spin, -120);
-    QCOMPARE(spin->property("value").toInt(), 42);
-
-    QCOMPARE(slider->property("wheelEnabled").toBool(), true);
-    const double before = slider->property("value").toDouble();
-    sendWheel(slider, 120);
-    QVERIFY2(qAbs(slider->property("value").toDouble() - (before + 0.1)) < 1e-9,
-             qPrintable(QString::number(slider->property("value").toDouble())));
-    slider->setProperty("value", before);
-
-    QCOMPARE(combo->property("wheelEnabled").toBool(), true);
     QCOMPARE(combo->property("currentIndex").toInt(), 0);
     // A model of objects shows its textRole field.
     QCOMPARE(combo->property("displayText").toString(), QStringLiteral("Unabara"));
-    sendWheel(combo, -120);
-    QCOMPARE(combo->property("currentIndex").toInt(), 1);
-    QCOMPARE(combo->property("displayText").toString(), QStringLiteral("Deep Blue"));
-    combo->setProperty("currentIndex", 0);
+    for (int notch : { 120, -120, -120 }) {
+        QCOMPARE(sendWheel(spin, notch), 1);
+        QCOMPARE(sendWheel(slider, notch), 1);
+        QCOMPARE(sendWheel(combo, notch), 1);
+        QVERIFY(m_window->activeFocusItem() == focusBefore);
+        QCOMPARE(spin->property("value").toInt(), 42);
+        QCOMPARE(slider->property("value").toDouble(), sliderBefore);
+        QCOMPARE(combo->property("currentIndex").toInt(), 0);
+        QCOMPARE(combo->property("seenOnActivate").toInt(), activatedBefore);
+    }
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+
+    // 2. Inside a scroll view (the app's editor panels): the notch scrolls
+    // the view, and still changes nothing.
+    QQuickItem* flick = flickableOf(QStringLiteral("probe_wheelScroll"));
+    QVERIFY(flick);
+    QVERIFY2(flick->property("contentHeight").toReal() > flick->height() + 40,
+             "probe_wheelScroll has nothing to scroll");
+    QQuickItem* innerCombo = item(QStringLiteral("probe_wheelCombo"));
+    QQuickItem* innerSpin = item(QStringLiteral("probe_wheelSpin"));
+    QQuickItem* innerSlider = item(QStringLiteral("probe_wheelSlider"));
+    QVERIFY(innerCombo && innerSpin && innerSlider);
+    const double innerSliderBefore = innerSlider->property("value").toDouble();
+    for (QQuickItem* control : { innerCombo, innerSpin, innerSlider }) {
+        const QByteArray name = control->objectName().toUtf8();
+        QVERIFY2(scrollToTop(QStringLiteral("probe_wheelScroll")), name.constData());
+        // The control is in view: the notch lands on it, not beside it.
+        const QPointF at = sceneCenter(control);
+        const QRectF viewRect = flick->mapRectToScene(QRectF(0, 0, flick->width(), flick->height()));
+        QVERIFY2(viewRect.contains(at), name.constData());
+        sendWheelAt(at, -120);
+        QTRY_VERIFY2(flick->property("contentY").toReal() > 0, name.constData());
+        QVERIFY2(m_window->activeFocusItem() == focusBefore, name.constData());
+    }
+    QCOMPARE(innerCombo->property("currentIndex").toInt(), 0);
+    QCOMPARE(innerCombo->property("activations").toInt(), 0);
+    QCOMPARE(innerSpin->property("value").toInt(), 10);
+    QCOMPARE(innerSlider->property("value").toDouble(), innerSliderBefore);
+    QVERIFY(scrollToTop(QStringLiteral("probe_wheelScroll")));
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+
+    // 3. A site that asks for the wheel gets it (style default, site wins):
+    // one 120-unit notch = one step (SpinBox: stepSize; Slider: stepSize, or
+    // 0.1 when it is 0 — the amount increase() moves); ComboBox cycles.
+    QQuickItem* siteCombo = item(QStringLiteral("probe_wheelComboSite"));
+    QQuickItem* siteSpin = item(QStringLiteral("probe_wheelSpinSite"));
+    QQuickItem* siteSlider = item(QStringLiteral("probe_wheelSliderSite"));
+    QVERIFY(siteCombo && siteSpin && siteSlider);
+    QCOMPARE(siteSpin->property("value").toInt(), 10);
+    sendWheel(siteSpin, 120);
+    QCOMPARE(siteSpin->property("value").toInt(), 11);
+    sendWheel(siteSpin, -120);
+    QCOMPARE(siteSpin->property("value").toInt(), 10);
+    const double siteSliderBefore = siteSlider->property("value").toDouble();
+    sendWheel(siteSlider, 120);
+    QVERIFY2(qAbs(siteSlider->property("value").toDouble() - (siteSliderBefore + 0.1)) < 1e-9,
+             qPrintable(QString::number(siteSlider->property("value").toDouble())));
+    siteSlider->setProperty("value", siteSliderBefore);
+    // A combo that opts in must take focus on the wheel too (the recipe in
+    // ComboBox.qml, which the probe follows): the notch changes the entry
+    // without any click, so a value half-typed in a SpinBox has to be
+    // committed BEFORE the combo's onActivated runs — otherwise the handler
+    // acts on the old value and the typed one lands on the new target.
+    QVERIFY(requireActiveWindow());
+    QQuickItem* mapped = item(QStringLiteral("probe_spinMapped"));
+    QVERIFY(mapped);
+    QCOMPARE(siteCombo->property("focusPolicy").toInt(), int(Qt::WheelFocus));
+    m_window->setProperty("mappedBacking", 280);
+    settle();
+    QCOMPARE(mapped->property("value").toInt(), 280);
+    typeInto(mapped, QStringLiteral("4") + QLocale().decimalPoint() + QStringLiteral("5"));
+    QCOMPARE(mapped->property("value").toInt(), 280);
+    QCOMPARE(siteCombo->property("currentIndex").toInt(), 0);
+    QCOMPARE(sendWheel(siteCombo, -120), 1);
+    QCOMPARE(siteCombo->property("currentIndex").toInt(), 1);
+    QCOMPARE(siteCombo->property("seenOnActivate").toInt(), 45);
+    QCOMPARE(mapped->property("value").toInt(), 45);
+    siteCombo->setProperty("currentIndex", 0);
+    m_window->setProperty("mappedBacking", 200);
     clearFocus();
+
+    // 4. An OPEN combo list still scrolls with the wheel (it is a list view,
+    // not the combo), without changing the entry.
+    QQuickItem* longCombo = item(QStringLiteral("probe_comboLong"));
+    QVERIFY(longCombo);
+    QObject* popup = longCombo->property("popup").value<QObject*>();
+    QVERIFY(popup);
+    const int longIndex = longCombo->property("currentIndex").toInt();
+    QMetaObject::invokeMethod(popup, "open");
+    QTRY_VERIFY(popup->property("opened").toBool());
+    auto* list = qobject_cast<QQuickItem*>(popup->property("contentItem").value<QObject*>());
+    QVERIFY(list);
+    settle();
+    const double listBefore = list->property("contentY").toReal();
+    sendWheel(list, -120);
+    QTRY_VERIFY(list->property("contentY").toReal() > listBefore);
+    QCOMPARE(longCombo->property("currentIndex").toInt(), longIndex);
+    QMetaObject::invokeMethod(popup, "close");
+    QTRY_VERIFY(!popup->property("visible").toBool());
+
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+    moveMouseAway();
+    clearFocus();
+}
+
+// The decision "the wheel never changes a control" is carried by the style's
+// defaults, and a site can override a default: no app file may turn the wheel
+// back on (or take focus on the wheel) without being listed here on purpose.
+void UiStyleTest::appSitesLeaveTheWheelOff()
+{
+    // "<File.qml>": a site meant to opt in goes here, with the reason.
+    const QSet<QString> allowed = {};
+    const QDir appQml(QStringLiteral(STYLE_SOURCE_DIR) + QStringLiteral("/../qml"));
+    const QStringList files = appQml.entryList({ QStringLiteral("*.qml") }, QDir::Files);
+    QVERIFY2(files.size() >= 15, qPrintable(appQml.absolutePath()));
+    const QRegularExpression optIn(QStringLiteral("\\bwheelEnabled\\s*:\\s*true\\b|\\bWheelFocus\\b"));
+    for (const QString& name : files) {
+        QFile f(appQml.filePath(name));
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(name));
+        const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'));
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString code = lines.at(i).section(QStringLiteral("//"), 0, 0);
+            if (code.contains(optIn) && !allowed.contains(name))
+                QFAIL(qPrintable(QStringLiteral("%1:%2 turns the mouse wheel back on: %3")
+                                     .arg(name).arg(i + 1).arg(lines.at(i).trimmed())));
+        }
+    }
 }
 
 // icon.name is drawn by OUR icon set, tinted with the state's text colour

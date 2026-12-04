@@ -116,6 +116,11 @@ ApplicationWindow {
 
         // ── controls, three columns ──────────────────────────────────────
         ScrollView {
+            // Named for ui_style_test: a wheel notch a control ignores
+            // goes to the view the control sits in — this one, should the
+            // page ever outgrow the window (it does not at 1680 x 1080) —
+            // so the test puts it back to the top after its wheel checks.
+            objectName: "probe_pageScroll"
             SplitView.fillWidth: true
             contentWidth: availableWidth
 
@@ -230,10 +235,11 @@ ApplicationWindow {
                                 objectName: "probe_comboObjects"
                                 Layout.fillWidth: true
                                 textRole: "name"
-                                // Reads the mapped SpinBox when the entry changes:
-                                // a wheel notch over this combo must first commit
-                                // text half-typed there (the app's Template and
-                                // Editing combos act on the editor's scope).
+                                // Reads the mapped SpinBox when the entry changes
+                                // (the app's Template and Editing combos act on
+                                // the editor's scope): picking an entry by click
+                                // must first commit text half-typed there, and a
+                                // wheel notch over this combo must change nothing.
                                 property int seenOnActivate: -1
                                 onActivated: seenOnActivate = spinMapped.value
                                 model: [{ name: "Unabara", id: "unabara" }, { name: "Deep Blue", id: "deepblue" },
@@ -541,6 +547,63 @@ ApplicationWindow {
                             TextField { objectName: "probe_rowField"; Layout.preferredWidth: 72; text: "#3498" }
                             ComboBox { objectName: "probe_rowCombo"; model: ["Offset", "Outline"] }
                             SpinBox { objectName: "probe_rowSpin"; from: 1; to: 96; value: 24 }
+                        }
+                    }
+
+                    // The wheel never changes a ComboBox, SpinBox or Slider
+                    // (style default): over one of them it scrolls the view
+                    // they sit in, like the app's editor panels. A site that
+                    // asks for it (wheelEnabled: true) still gets it.
+                    Section {
+                        title: "Mouse wheel: scrolls the view (left); site opt-in (right)"
+                        RowLayout {
+                            anchors.fill: parent
+                            spacing: 12
+                            ScrollView {
+                                objectName: "probe_wheelScroll"
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                // The three controls are in view at the top;
+                                // the lines below them are what scrolls in.
+                                Layout.preferredHeight: 3 * Theme.ctlHeight + 24
+                                clip: true
+                                contentWidth: availableWidth
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 6
+                                    ComboBox {
+                                        objectName: "probe_wheelCombo"
+                                        Layout.fillWidth: true
+                                        property int activations: 0
+                                        onActivated: activations += 1
+                                        model: ["Wheel: no change", "Second", "Third"]
+                                    }
+                                    SpinBox { objectName: "probe_wheelSpin"; from: 0; to: 100; value: 10 }
+                                    Slider { objectName: "probe_wheelSlider"; Layout.fillWidth: true; value: 0.5 }
+                                    Label { text: "More content than fits,\nso the view can scroll.\nLine three\nLine four\nLine five\nLine six" }
+                                }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                Layout.alignment: Qt.AlignTop
+                                spacing: 6
+                                // The full opt-in recipe for a combo (see the
+                                // style's ComboBox.qml): the wheel AND wheel
+                                // focus, so a notch first commits a value
+                                // half-typed in a SpinBox, then runs onActivated.
+                                ComboBox {
+                                    objectName: "probe_wheelComboSite"
+                                    Layout.fillWidth: true
+                                    wheelEnabled: true
+                                    focusPolicy: Qt.WheelFocus
+                                    property int seenOnActivate: -1
+                                    onActivated: seenOnActivate = spinMapped.value
+                                    model: ["Wheel: cycles", "Second", "Third"]
+                                }
+                                SpinBox { objectName: "probe_wheelSpinSite"; wheelEnabled: true; from: 0; to: 100; value: 10 }
+                                Slider { objectName: "probe_wheelSliderSite"; Layout.fillWidth: true; wheelEnabled: true; value: 0.5 }
+                            }
                         }
                     }
                 }

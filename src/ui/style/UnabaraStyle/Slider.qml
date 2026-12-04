@@ -4,9 +4,12 @@ import UnabaraTheme
 
 // Slider (approved mockups): 4 px track, accent fill up to the knob, 14 px
 // accent knob with a 2 px panel ring; keyboard focus = tint halo around the
-// knob. Behaviour as the KDE desktop style: snaps on release, and the wheel
-// steps (one 120-unit notch = one step: stepSize, or 0.1 when stepSize is
-// 0 — Qt's own Slider.wheelEvent, the same amount as increase()).
+// knob. Snaps on release, as the KDE desktop style. The mouse wheel does NOT
+// move the knob (the KDE style's did): a notch over a slider is left to
+// whatever contains it — a panel scrolls, in a toolbar nothing happens. A
+// site may set `wheelEnabled: true` (one 120-unit notch = one step:
+// stepSize, or 0.1 when stepSize is 0); an app file that does must be listed
+// in ui_style_test's appSitesLeaveTheWheelOff.
 T.Slider {
     id: control
 
@@ -22,7 +25,7 @@ T.Slider {
     // clicking this control then takes focus from a SpinBox / field being
     // typed into, which commits the typed value first. See Button.qml.
     focusPolicy: Qt.StrongFocus
-    wheelEnabled: true
+    wheelEnabled: false
     snapMode: T.Slider.SnapOnRelease
     // Room for the focus halo around the knob at either end.
     padding: 4

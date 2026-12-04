@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Bottom-anchored, auto-dismissing toast host.
@@ -76,17 +77,25 @@ Item {
 
     Rectangle {
         id: toastBox
+        objectName: "toastBox"
         visible: root.current !== null
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 24
-        width: Math.min(contentRow.implicitWidth + 24, root.width - 48)
+        // As wide as its content, but never wider than 640 px (a long
+        // message wraps to a second line instead of running window-wide)
+        // nor than the window minus 24 px each side.
+        width: Math.min(contentRow.implicitWidth + 24, root.width - 48, 640)
         height: contentRow.implicitHeight + 16
-        radius: 6
-        color: palette.toolTipBase
-        border.color: palette.mid
+        radius: Theme.radius
+        // Panel ground with a Theme.dim edge: the toast usually sits on the
+        // timeline pane, which is Theme.panel too, so the edge is what
+        // separates it (ctlBorder, the popup family's edge, is too faint
+        // there).
+        color: Theme.panel
+        border.color: Theme.dim
         border.width: 1
-        opacity: visible ? 0.96 : 0
+        opacity: visible ? 1 : 0
 
         Behavior on opacity { NumberAnimation { duration: 150 } }
 
@@ -106,10 +115,12 @@ Item {
             spacing: 12
 
             Label {
+                objectName: "toastText"
                 Layout.fillWidth: true
                 text: root.current ? root.current.text : ""
-                color: palette.toolTipText
-                wrapMode: Text.WordWrap
+                // Wrap, not WordWrap: a long file name has no space to
+                // break at and would run on under the buttons.
+                wrapMode: Text.Wrap
             }
 
             // Both buttons take focus by Tab only, never by a click. The
@@ -119,6 +130,7 @@ Item {
             // keyboard reached the window behind), and, with no dialog,
             // committed a value half-typed in a SpinBox.
             Button {
+                objectName: "toastAction"
                 flat: true
                 focusPolicy: Qt.TabFocus
                 visible: root.current !== null && root.current.actionText !== ""
@@ -133,7 +145,9 @@ Item {
             }
 
             ToolButton {
-                text: "✕"
+                objectName: "toastClose"
+                icon.name: "close"
+                Accessible.name: qsTr("Dismiss")
                 focusPolicy: Qt.TabFocus
                 onClicked: root.dismiss()
             }

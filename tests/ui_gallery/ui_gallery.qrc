@@ -43,6 +43,7 @@
         <file alias="UnabaraTheme/UIcon.qml">../../src/ui/style/UnabaraTheme/UIcon.qml</file>
         <file alias="UnabaraTheme/UIconText.qml">../../src/ui/style/UnabaraTheme/UIconText.qml</file>
         <file alias="UnabaraTheme/FocusRing.qml">../../src/ui/style/UnabaraTheme/FocusRing.qml</file>
+        <file alias="UnabaraTheme/Wordmark.qml">../../src/ui/style/UnabaraTheme/Wordmark.qml</file>
         <file alias="fonts/DejaVuSans.ttf">../../resources/fonts/DejaVuSans.ttf</file>
         <file alias="fonts/DejaVuSans-Bold.ttf">../../resources/fonts/DejaVuSans-Bold.ttf</file>
         <file alias="fonts/Orbitron.ttf">../../resources/fonts/Orbitron.ttf</file>

@@ -67,6 +67,7 @@
         <file alias="UnabaraTheme/UIcon.qml">src/ui/style/UnabaraTheme/UIcon.qml</file>
         <file alias="UnabaraTheme/UIconText.qml">src/ui/style/UnabaraTheme/UIconText.qml</file>
         <file alias="UnabaraTheme/FocusRing.qml">src/ui/style/UnabaraTheme/FocusRing.qml</file>
+        <file alias="UnabaraTheme/Wordmark.qml">src/ui/style/UnabaraTheme/Wordmark.qml</file>
         <file alias="whatsnew.json">resources/whatsnew.json</file>
         <file>resources/styles/style.qss</file>
         <file alias="color_presets/Tropical_Blue_Shallow.ucp">resources/color_presets/Tropical_Blue_Shallow.ucp</file>

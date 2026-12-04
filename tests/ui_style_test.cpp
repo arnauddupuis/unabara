@@ -172,46 +172,63 @@ struct Expect {
     const char* headFamily;
     const char* numFamily;
     bool headCaps;
+    // The timeline's time readout (chunk 4): size, weight, and whether it
+    // is drawn in the accent (else in text).
+    int clockPx;
+    int clockWeight;
+    bool clockAccent;
 };
 
 Expect expectedFor(const QString& look, const QString& scheme)
 {
     const bool dark = scheme == QLatin1String("dark");
     if (look == QLatin1String("neutral"))
-        return dark ? Expect{ "#1f2124", "#e3e5e8", "#7fb2dc", "#10161b", "DejaVu Sans", "DejaVu Sans", false }
-                    : Expect{ "#eef0f1", "#1d2024", "#2b6a99", "#ffffff", "DejaVu Sans", "DejaVu Sans", false };
+        return dark ? Expect{ "#1f2124", "#e3e5e8", "#7fb2dc", "#10161b", "DejaVu Sans", "DejaVu Sans", false,
+                              13, 700, false }
+                    : Expect{ "#eef0f1", "#1d2024", "#2b6a99", "#ffffff", "DejaVu Sans", "DejaVu Sans", false,
+                              13, 700, false };
     const bool brandType = look == QLatin1String("unabara");
     const char* head = brandType ? "Orbitron" : "DejaVu Sans";
     const char* num = brandType ? "Share Tech Mono" : "DejaVu Sans";
-    return dark ? Expect{ "#071c2c", "#e6f1f9", "#3498db", "#04141f", head, num, brandType }
-                : Expect{ "#e6f1f9", "#0a2f4b", "#1b6aa3", "#ffffff", head, num, brandType };
+    const int clockPx = brandType ? 16 : 13;
+    const int clockWeight = brandType ? 400 : 700;
+    return dark ? Expect{ "#071c2c", "#e6f1f9", "#3498db", "#04141f", head, num, brandType,
+                          clockPx, clockWeight, brandType }
+                : Expect{ "#e6f1f9", "#0a2f4b", "#1b6aa3", "#ffffff", head, num, brandType,
+                          clockPx, clockWeight, brandType };
 }
 
 // All palette tokens as literals (the first twelve from the approved
 // mockups, the control-state five added with the chunk-2 controls, the two
-// popup scrims added with chunk 3; tint and the scrims are translucent, alpha
-// included), so a wrong hex in Theme.qml's own table fails instead of
-// agreeing with itself.
-constexpr int kPaletteTokenCount = 19;
+// popup scrims added with chunk 3, the timeline chart's area fill added with
+// chunk 4; tint, the scrims and chartFill are translucent, alpha included),
+// so a wrong hex in Theme.qml's own table fails instead of agreeing with
+// itself.
+constexpr int kPaletteTokenCount = 20;
 const char* const kPaletteTokenNames[kPaletteTokenCount] = {
     "bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border", "text", "dim", "off", "accent",
-    "textOnAccent", "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint", "scrim", "scrimModeless"
+    "textOnAccent", "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint", "scrim", "scrimModeless",
+    "chartFill"
 };
 
 QHash<QString, QString> expectedPalette(const QString& look, const QString& scheme)
 {
     static const char* const neutralDark[kPaletteTokenCount] = {
         "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#4a4e55", "#3a3d42", "#e3e5e8", "#a0a5ac",
-        "#62666d", "#7fb2dc", "#10161b", "#3b3f45", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc", "#80000000", "#1f000000" };
+        "#62666d", "#7fb2dc", "#10161b", "#3b3f45", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc", "#80000000", "#1f000000",
+        "#477fb2dc" };
     static const char* const neutralLight[kPaletteTokenCount] = {
         "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#bcc1c7", "#d4d8dc", "#1d2024", "#596069",
-        "#a6abb1", "#2b6a99", "#ffffff", "#f3f5f6", "#e6e9eb", "#357ab0", "#22577e", "#1f2b6a99", "#80000000", "#1f000000" };
+        "#a6abb1", "#2b6a99", "#ffffff", "#f3f5f6", "#e6e9eb", "#357ab0", "#22577e", "#1f2b6a99", "#80000000", "#1f000000",
+        "#382b6a99" };
     static const char* const blueDark[kPaletteTokenCount] = {
         "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#1e5f8b", "#14405f", "#e6f1f9", "#8fb8d6",
-        "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2a80bb", "#2e3498db", "#80000000", "#1f000000" };
+        "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2a80bb", "#2e3498db", "#80000000", "#1f000000",
+        "#4c3498db" };
     static const char* const blueLight[kPaletteTokenCount] = {
         "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#9cc0da", "#c3dbea", "#0a2f4b", "#3c6c8d",
-        "#9db6c7", "#1b6aa3", "#ffffff", "#f0f7fc", "#dfedf7", "#2279ba", "#155685", "#1f1b6aa3", "#80000000", "#1f000000" };
+        "#9db6c7", "#1b6aa3", "#ffffff", "#f0f7fc", "#dfedf7", "#2279ba", "#155685", "#1f1b6aa3", "#80000000", "#1f000000",
+        "#3d1b6aa3" };
     const bool dark = scheme == QLatin1String("dark");
     const char* const* values = look == QLatin1String("neutral") ? (dark ? neutralDark : neutralLight)
                                                                  : (dark ? blueDark : blueLight);
@@ -631,8 +648,10 @@ void UiStyleTest::liveSwitch()
         { QStringLiteral("warnText"), dark ? QStringLiteral("#e0a030") : QStringLiteral("#8a5a00") },
         { QStringLiteral("okText"), dark ? QStringLiteral("#3cb371") : QStringLiteral("#1c7a48") },
         { QStringLiteral("badText"), dark ? QStringLiteral("#e05050") : QStringLiteral("#c03030") },
+        { QStringLiteral("videoText"), dark ? QStringLiteral("#ff8c00") : QStringLiteral("#a85400") },
         { QStringLiteral("tabOn"), look == QLatin1String("neutral") ? QLatin1String(e.text)
                                                                      : QLatin1String(e.accent) },
+        { QStringLiteral("clockColor"), e.clockAccent ? QLatin1String(e.accent) : QLatin1String(e.text) },
     };
     for (auto it = meaning.cbegin(); it != meaning.cend(); ++it)
         QCOMPARE(hex(theme(it.key().toLatin1().constData())), it.value());
@@ -678,6 +697,9 @@ void UiStyleTest::liveSwitch()
     const QFont head = headProbe->property("font").value<QFont>();
     QCOMPARE(head.capitalization() == QFont::AllUppercase, e.headCaps);
     QCOMPARE(head.letterSpacing() > 0, e.headCaps);
+    // The timeline clock's type roles (chunk 4), against literals.
+    QCOMPARE(theme("clockPx").toInt(), e.clockPx);
+    QCOMPARE(theme("clockWeight").toInt(), e.clockWeight);
 }
 
 void UiStyleTest::openPopupsFollowSwitch()

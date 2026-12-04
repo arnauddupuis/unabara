@@ -7,6 +7,7 @@
 #include <QStandardPaths>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QKeySequence>
 #include <QDebug>
 
 MainWindow::MainWindow(QObject *parent)
@@ -72,6 +73,13 @@ void MainWindow::showPreferencesDialog()
 void MainWindow::exitApplication()
 {
     QCoreApplication::quit();
+}
+
+QString MainWindow::standardShortcutText(int standardKey) const
+{
+    const QList<QKeySequence> bindings =
+        QKeySequence::keyBindings(static_cast<QKeySequence::StandardKey>(standardKey));
+    return bindings.isEmpty() ? QString() : bindings.first().toString(QKeySequence::NativeText);
 }
 
 QString MainWindow::urlToLocalFile(const QString &urlString)

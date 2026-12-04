@@ -174,7 +174,9 @@ add_dependencies(ui_style_test ui_gallery)
 add_test(NAME ui_style_test COMMAND ui_style_test)
 # Software scene graph: deterministic and available on every headless
 # runner (no GPU / GL context needed under offscreen).
-set(UI_STYLE_TEST_ENV "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+# QML_DISABLE_DISK_CACHE: the binaries must not leave .qmlc files in the
+# user's cache directory.
+set(UI_STYLE_TEST_ENV "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
 if(WIN32)
     # On Windows the offscreen plugin uses the FreeType font database, which
     # warns "Cannot find font directory .../lib/fonts" when the Qt install
@@ -184,6 +186,28 @@ if(WIN32)
     list(APPEND UI_STYLE_TEST_ENV "QT_QPA_FONTDIR=${CMAKE_SOURCE_DIR}/resources/fonts")
 endif()
 set_tests_properties(ui_style_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}")
+
+# The app's own chrome QML (unified UI, chunk 4): source scans of the files
+# migrated onto Theme tokens, the Theme-token existence check over
+# src/ui/qml, the toolbar wordmark in every look, and the real
+# TimelineView.qml / ToastNotification.qml loaded by source path. Same set-up
+# and the same environment as ui_style_test (gallery window, our style, the
+# Theme from ui_gallery.qrc). TimelineView needs the C++ Timeline and
+# ClipListModel: unabara_testlib + timeline.cpp (provider symbols stubbed in
+# the test, as in timeline_facade_test). Config is linked but never
+# constructed — the view's `config` is a stub object.
+add_executable(app_chrome_test app_chrome_test.cpp ${UI_GALLERY_SHARED}
+    ${CMAKE_SOURCE_DIR}/include/ui/timeline.h
+    ${CMAKE_SOURCE_DIR}/src/ui/timeline.cpp)
+target_include_directories(app_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(app_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(app_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME app_chrome_test COMMAND app_chrome_test)
+# TIMEOUT: one slot guards an endless paint loop (a 0 m dive); if that
+# guard goes the binary hangs instead of failing.
+set_tests_properties(app_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
 
 # Golden-render regression test: every bundled template rendered through
 # render_utp and SHA-256-compared against tests/golden/renders.sha256.

@@ -82,14 +82,8 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 8
 
-            Label {
-                text: "UNABARA"
-                font.family: Theme.brandFamily
-                font.pixelSize: 15
-                font.weight: 700
-                font.letterSpacing: 2
-                color: Theme.brand
-            }
+            // The app's toolbar wordmark (UnabaraTheme/Wordmark.qml).
+            Wordmark { objectName: "probe_wordmark" }
             Label { text: "control gallery" }
             ToolSeparator { objectName: "ratchet_ToolSeparator" }
             Label { text: "Style" }
@@ -793,10 +787,11 @@ ApplicationWindow {
                     rowSpacing: 3
                     Repeater {
                         model: ["bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border",
-                                "text", "dim", "off", "accent", "textOnAccent", "tabOn",
+                                "text", "dim", "off", "accent", "textOnAccent", "tabOn", "clockColor",
                                 "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint",
-                                "scrim", "scrimModeless",
-                                "video", "warn", "warnText", "ok", "okText", "bad", "badText", "brand"]
+                                "scrim", "scrimModeless", "chartFill",
+                                "video", "videoText", "warn", "warnText", "ok", "okText", "bad", "badText",
+                                "brand"]
                         delegate: RowLayout {
                             id: tokenRow
                             required property string modelData

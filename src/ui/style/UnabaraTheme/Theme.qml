@@ -49,38 +49,45 @@ QtObject {
                         accent: "#7fb2dc", textOnAccent: "#10161b",
                         ctlHover: "#3b3f45", ctlPressed: "#2a2d31", tint: "#297fb2dc",
                         accentHover: "#92bfe3", accentPressed: "#6a9cc6",
-                        scrim: "#80000000", scrimModeless: "#1f000000" },
+                        scrim: "#80000000", scrimModeless: "#1f000000",
+                        chartFill: "#477fb2dc" },
         neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
                         ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
                         text: "#1d2024", dim: "#596069", off: "#a6abb1",
                         accent: "#2b6a99", textOnAccent: "#ffffff",
                         ctlHover: "#f3f5f6", ctlPressed: "#e6e9eb", tint: "#1f2b6a99",
                         accentHover: "#357ab0", accentPressed: "#22577e",
-                        scrim: "#80000000", scrimModeless: "#1f000000" },
+                        scrim: "#80000000", scrimModeless: "#1f000000",
+                        chartFill: "#382b6a99" },
         blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
                         ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
                         text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
                         accent: "#3498db", textOnAccent: "#04141f",
                         ctlHover: "#154268", ctlPressed: "#0c2b44", tint: "#2e3498db",
                         accentHover: "#4aa5e2", accentPressed: "#2a80bb",
-                        scrim: "#80000000", scrimModeless: "#1f000000" },
+                        scrim: "#80000000", scrimModeless: "#1f000000",
+                        chartFill: "#4c3498db" },
         blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
                         ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
                         text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
                         accent: "#1b6aa3", textOnAccent: "#ffffff",
                         ctlHover: "#f0f7fc", ctlPressed: "#dfedf7", tint: "#1f1b6aa3",
                         accentHover: "#2279ba", accentPressed: "#155685",
-                        scrim: "#80000000", scrimModeless: "#1f000000" }
+                        scrim: "#80000000", scrimModeless: "#1f000000",
+                        chartFill: "#3d1b6aa3" }
     })
     // Unabara shares Deep Blue's colours and differs only in type.
     readonly property var paletteOf: ({ unabara: "blue", deepblue: "blue", neutral: "neutral" })
     readonly property var typeRoles: ({
         neutral:  { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
-                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: false },
+                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: false,
+                    clockPx: 13, clockWeight: 700, clockAccent: false },
         deepblue: { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
-                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: true },
+                    headWeightOn: 700, caps: false, spacing: 0, tabAccent: true,
+                    clockPx: 13, clockWeight: 700, clockAccent: false },
         unabara:  { head: "Orbitron", num: "Share Tech Mono", headPx: 11, headWeight: 600,
-                    headWeightOn: 600, caps: true, spacing: 1.1, tabAccent: true }
+                    headWeightOn: 600, caps: true, spacing: 1.1, tabAccent: true,
+                    clockPx: 16, clockWeight: 400, clockAccent: true }
     })
 
     readonly property var p: palettes[paletteOf[lookId] + (dark ? "Dark" : "Light")]
@@ -121,8 +128,14 @@ QtObject {
     // their alpha too.
     readonly property color scrim: p.scrim
     readonly property color scrimModeless: p.scrimModeless
+    // The area under the timeline chart's depth curve: the accent at a
+    // per-palette alpha (the mockups' --chart-fill).
+    readonly property color chartFill: p.chartFill
     // Selected-tab text: the accent in the brand looks, plain text in Neutral.
     readonly property color tabOn: t.tabAccent ? accent : text
+    // The timeline's time readout (with clockPx / clockWeight below): the
+    // accent in the Unabara look, plain text in the two others.
+    readonly property color clockColor: t.clockAccent ? accent : text
 
     // ── meaning colours (the app's existing semantic colours) ────────────
     // Identical in every look. The *Text variants are for text and thin
@@ -136,6 +149,7 @@ QtObject {
     readonly property color warnText: dark ? warn : "#8a5a00"
     readonly property color okText: dark ? ok : "#1c7a48"
     readonly property color badText: dark ? bad : "#c03030"
+    readonly property color videoText: dark ? video : "#a85400"
 
     // ── type ─────────────────────────────────────────────────────────────
     readonly property string uiFamily: "DejaVu Sans"
@@ -147,6 +161,9 @@ QtObject {
     readonly property int headWeightOn: t.headWeightOn
     readonly property bool headCaps: t.caps
     readonly property real headSpacing: t.spacing
+    // The timeline's time readout, in numFamily (colour: clockColor).
+    readonly property int clockPx: t.clockPx
+    readonly property int clockWeight: t.clockWeight
     // The UNABARA wordmark is the logo: always Orbitron, in every look.
     readonly property string brandFamily: "Orbitron"
 

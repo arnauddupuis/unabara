@@ -12,6 +12,12 @@ ApplicationWindow {
     id: window
     width: 1280
     height: 1024
+    // Below ~946 px the tab-0 canvas strip clips (in the Unabara look, the
+    // widest), below 557 the last tab is cut. Enforced by the window
+    // system only: offscreen runs (tests, boot smoke) and a bare X server
+    // allow smaller sizes, so the layout must still survive them.
+    minimumWidth: 960
+    minimumHeight: 600
     visible: true
     title: qsTr("Unabara - Dive Telemetry Overlay")
     
@@ -521,16 +527,25 @@ ApplicationWindow {
 
     // Main UI layout
     header: ToolBar {
+        // The approved mock: Import, Export | Undo Redo, the dive name
+        // centred in the room left, the wordmark at the right end.
         RowLayout {
             anchors.fill: parent
+            spacing: 4
             ToolButton {
                 id: importButton
                 text: qsTr("Import")
                 icon.name: "document-open"
-                onClicked: importMenu.open()
-                
+                // The button toggles its menu: with the press-outside-PARENT
+                // policy below, a press on the button no longer closes the
+                // menu (whose release would re-open it), so this decides.
+                onClicked: importMenu.visible ? importMenu.close() : importMenu.open()
+
                 Menu {
                     id: importMenu
+                    // Under the button, left-aligned (not on top of it).
+                    y: parent.height
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                     MenuItem {
                         text: qsTr("Import Dive Log")
                         onTriggered: importDiveLogFileDialog.open()
@@ -609,24 +624,31 @@ ApplicationWindow {
                 }
             }
             
-            ToolButton {
-                text: qsTr("Edit")
-                icon.name: "edit-undo"
-                onClicked: editMenu.open()
+            ToolSeparator {}
 
-                Menu {
-                    id: editMenu
-                    MenuItem {
-                        text: qsTr("Undo")
-                        enabled: undoManager.canUndo
-                        onTriggered: undoManager.undo()
-                    }
-                    MenuItem {
-                        text: qsTr("Redo")
-                        enabled: undoManager.canRedo
-                        onTriggered: undoManager.redo()
-                    }
-                }
+            // Template-editor undo / redo, icon-only as in the mock. Same
+            // guard as the Shortcuts above: never mid-export.
+            ToolButton {
+                icon.name: "edit-undo"
+                display: AbstractButton.IconOnly
+                horizontalPadding: 10
+                enabled: undoManager.canUndo && !imageExporter.busy && !videoExporter.busy
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Undo (%1)").arg(mainWindow.standardShortcutText(StandardKey.Undo))
+                Accessible.name: qsTr("Undo")
+                onClicked: undoManager.undo()
+            }
+            ToolButton {
+                icon.name: "edit-redo"
+                display: AbstractButton.IconOnly
+                horizontalPadding: 10
+                enabled: undoManager.canRedo && !imageExporter.busy && !videoExporter.busy
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Redo (%1)").arg(mainWindow.standardShortcutText(StandardKey.Redo))
+                Accessible.name: qsTr("Redo")
+                onClicked: undoManager.redo()
             }
 
             ToolButton {
@@ -643,16 +665,25 @@ ApplicationWindow {
                 }
             }
 
-            Item { Layout.fillWidth: true }
-            
+            // Centred in the room between the buttons and the wordmark;
+            // the margins keep an elided long name off both neighbours.
+            // A log without a dive number has an empty diveName (the
+            // Subsurface parser names a dive by its number only): the slot
+            // must not look empty with a dive loaded.
             Label {
-                text: mainWindow.hasActiveDive ? mainWindow.currentDive.diveName : qsTr("No dive loaded")
+                text: !mainWindow.hasActiveDive ? qsTr("No dive loaded")
+                      : mainWindow.currentDive.diveName !== "" ? mainWindow.currentDive.diveName
+                      : qsTr("Unnamed dive")
+                color: mainWindow.hasActiveDive ? Theme.text : Theme.dim
+                font.bold: mainWindow.hasActiveDive
                 elide: Text.ElideRight
                 horizontalAlignment: Qt.AlignHCenter
                 Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
             }
-            
-            Item { Layout.fillWidth: true }
+
+            Wordmark {}
         }
     }
     
@@ -715,8 +746,8 @@ ApplicationWindow {
                             SplitView.preferredWidth: 420
                             SplitView.minimumWidth: collapsed ? collapsedWidth : 300
                             SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: palette.window
-                            border.color: palette.mid
+                            color: Theme.bg
+                            border.color: Theme.border
                             border.width: 1
 
                             property bool collapsed: false
@@ -747,7 +778,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 32
                                     radius: 4
-                                    color: overlayEditorHeaderMouse.containsMouse ? palette.midlight : palette.mid
+                                    color: overlayEditorHeaderMouse.containsMouse ? Theme.panel : Theme.border
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -847,7 +878,7 @@ ApplicationWindow {
                                 width: parent.width * 0.95
                                 height: parent.height * 0.95
                                 color: "transparent"
-                                border.color: palette.mid
+                                border.color: Theme.border
                                 border.width: 1
                                 visible: mainWindow.hasActiveDive
 
@@ -998,7 +1029,7 @@ ApplicationWindow {
                                 visible: !mainWindow.hasActiveDive
                                 text: qsTr("Import a dive log to see the profile")
                                 font.pixelSize: 16
-                                color: palette.placeholderText
+                                color: Theme.dim
                             }
                         }
 
@@ -1009,8 +1040,8 @@ ApplicationWindow {
                             SplitView.preferredWidth: 400
                             SplitView.minimumWidth: collapsed ? collapsedWidth : 280
                             SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: palette.window
-                            border.color: palette.mid
+                            color: Theme.bg
+                            border.color: Theme.border
                             border.width: 1
 
                             property bool collapsed: false
@@ -1036,7 +1067,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 32
                                     radius: 4
-                                    color: profileEditorHeaderMouse.containsMouse ? palette.midlight : palette.mid
+                                    color: profileEditorHeaderMouse.containsMouse ? Theme.panel : Theme.border
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1145,8 +1176,8 @@ ApplicationWindow {
                             SplitView.minimumWidth: collapsed ? collapsedWidth : 280
                             SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
                             visible: mainWindow.hasActiveDive
-                            color: palette.window
-                            border.color: palette.mid
+                            color: Theme.bg
+                            border.color: Theme.border
                             border.width: 1
 
                             property bool collapsed: false
@@ -1174,7 +1205,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 32
                                     radius: 4
-                                    color: videoInspectorHeaderMouse.containsMouse ? palette.midlight : palette.mid
+                                    color: videoInspectorHeaderMouse.containsMouse ? Theme.panel : Theme.border
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1271,9 +1302,9 @@ ApplicationWindow {
             SplitView.preferredHeight: 200
             SplitView.minimumHeight: timelineView.collapsed ? collapsedHeight : 150
             SplitView.maximumHeight: timelineView.collapsed ? collapsedHeight : Infinity
-            color: palette.mid
+            color: Theme.panel
 
-            readonly property int collapsedHeight: 32
+            readonly property int collapsedHeight: timelineView.barHeight
             property real expandedHeight: 200
 
             Connections {
@@ -1304,7 +1335,7 @@ ApplicationWindow {
                 text: qsTr("Import a dive log to view timeline data")
                 visible: !mainWindow.hasActiveDive
                 font.pixelSize: 16
-                color: palette.placeholderText
+                color: Theme.dim
             }
         }
     }
@@ -1880,7 +1911,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             text: {
                                 if (exportModeComposited.checked && exportImagesDialog.compositeCapable)
                                     return qsTr("The overlays are burned into your footage at their preview positions — one ready-to-share video file.")
@@ -1903,7 +1934,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.topMargin: 4
                             implicitHeight: 1
-                            color: palette.mid
+                            color: Theme.border
                         }
 
                         CheckBox {
@@ -1923,7 +1954,7 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(exportEveryClipCheckbox)
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             text: exportImagesDialog.enabledClipCount === 0
                                   ? qsTr("No clips are enabled — enable at least one clip to export a batch.")
                                   : qsTr("Each of the %n enabled clip(s) exports its whole range as its own file, with its own sync offset and overlay layout.",
@@ -2005,7 +2036,7 @@ ApplicationWindow {
                             topPadding: -4
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip || clip.durationSeconds <= 0)
@@ -2041,7 +2072,7 @@ ApplicationWindow {
                             topPadding: -4
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip || clip.durationSeconds <= 0)
@@ -2108,7 +2139,7 @@ ApplicationWindow {
                             topPadding: -4
                             wrapMode: Text.Wrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip)
@@ -2227,7 +2258,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             // Batch mode exports many clips, each at its own
                             // geometry — the active clip's numbers would lie.
                             text: {
@@ -2383,7 +2414,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                             // Keyed on the dialog's visibility like the grade
                             // row below: the invokable reads the clip's probed
                             // audio fields, which carry no dependency of their
@@ -2474,7 +2505,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                         }
 
                         // Batch mode exports each clip with its OWN grade (the
@@ -2488,7 +2519,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 11
-                            color: palette.placeholderText
+                            color: Theme.dim
                         }
 
                         // Resolution options (overlay-only exports; composites
@@ -2570,7 +2601,7 @@ ApplicationWindow {
                         
                         Rectangle {
                             anchors.fill: parent
-                            color: parent.hovered ? palette.midlight : (listView.currentIndex === index ? palette.highlight : "transparent")
+                            color: parent.hovered ? Theme.panel : (listView.currentIndex === index ? Theme.accent : "transparent")
                             radius: 4
                             
                             ColumnLayout {
@@ -2602,7 +2633,6 @@ ApplicationWindow {
                                         }
                                         return info
                                     }
-                                    color: palette.windowText
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                 }
@@ -2626,7 +2656,7 @@ ApplicationWindow {
             Label {
                 text: qsTr("Double-click a dive to select it, or select and click OK.")
                 Layout.fillWidth: true
-                color: palette.placeholderText
+                color: Theme.dim
                 font.italic: true
             }
         }

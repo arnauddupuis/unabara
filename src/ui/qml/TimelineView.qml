@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Unabara.UI 1.0
+import UnabaraTheme
 
 Item {
     id: root
@@ -17,10 +18,9 @@ Item {
     property alias videoDuration: timeline.videoDuration
     property alias videoOffset: timeline.videoOffset
 
-    // Palette-bound colors for canvas drawing
-    property color canvasBackground: palette.base
-    property color canvasGridColor: palette.mid
-    property color canvasTextColor: palette.windowText
+    // Height of the header bar — also the pane's height when collapsed
+    // (main.qml's timelineArea reads it: one source for both).
+    readonly property int barHeight: 38
 
     // True while the Video tab is active with a video loaded. In this
     // mode the red cursor is driven by video playback (cursorTime = videoPos +
@@ -36,13 +36,18 @@ Item {
     // the header chevron collapses it.
     property bool collapsed: false
 
-    // Slim, icon-only header buttons that fit the 32px header row.
+    // Slim, icon-only header buttons (28 x 26, dim glyph: the mock's .ibtn).
     component TimelineButton: ToolButton {
         padding: 4
+        implicitHeight: 26
         icon.width: 16
         icon.height: 16
+        icon.color: Theme.dim
         ToolTip.visible: hovered
         ToolTip.delay: 500
+        // Icon-only: the tooltip text is the button's name for assistive
+        // technology.
+        Accessible.name: ToolTip.text
     }
 
     // Reference to C++ Timeline object. Its videoPath/videoOffset/
@@ -58,23 +63,23 @@ Item {
         anchors.fill: parent
         spacing: 0
         
-        // Toolbar for timeline controls
-        Rectangle {
+        // Header bar for the timeline controls. No fill of its own: the
+        // pane's Theme.panel shows through (the mock's .tl-bar). No top rule
+        // either — the SplitView handle above the pane is that rule.
+        Item {
+            objectName: "timelineBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
-            color: palette.mid
+            Layout.preferredHeight: root.barHeight
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 4
-                anchors.rightMargin: 6
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
                 spacing: 2
 
-                // Same chevron glyphs as CollapsibleSection so the timeline
-                // reads as collapsible the way inspector sections do.
+                // Collapse chevron, from the same icon set as the buttons.
                 TimelineButton {
-                    text: root.collapsed ? "▸" : "▾"
-                    font.bold: true
+                    icon.name: root.collapsed ? "chevron-right" : "chevron-down"
                     ToolTip.text: root.collapsed ? qsTr("Show the timeline")
                                                  : qsTr("Hide the timeline")
                     onClicked: root.collapsed = !root.collapsed
@@ -124,10 +129,25 @@ Item {
 
                 Item { Layout.fillWidth: true }
 
+                // The clock: a dim caption, 8 px, then the readout in the
+                // number face (size, weight and colour are Theme's clock*
+                // tokens), both on one baseline.
                 Label {
-                    text: qsTr("Time: ") + formatTime(timeline.currentTime)
-                    color: palette.windowText
-                    font.bold: true
+                    text: qsTr("Time")
+                    color: Theme.dim
+                    font.pixelSize: 12
+                    Layout.alignment: Qt.AlignBaseline
+                    Layout.rightMargin: 6   // + the row's 2 px spacing = 8
+                }
+
+                Label {
+                    objectName: "timelineClock"
+                    text: formatTime(timeline.currentTime)
+                    color: Theme.clockColor
+                    font.family: Theme.numFamily
+                    font.pixelSize: Theme.clockPx
+                    font.weight: Theme.clockWeight
+                    Layout.alignment: Qt.AlignBaseline
 
                     function formatTime(seconds) {
                         let mins = Math.floor(seconds / 60)
@@ -138,14 +158,21 @@ Item {
 
                 // Explicit sync-mode hint: the only prior signal was the
                 // resize cursor over the video band, which is easy to miss.
+                // It gives way first when the window narrows: fillWidth with
+                // a zero minimum lets it shrink and elide, and the maximum
+                // (its own width, at most 360) keeps it from taking room off
+                // the two spacers, so the clock does not move.
                 Label {
                     visible: root.videoSyncMode
                     text: qsTr("cursor follows video — drag the orange band to sync")
-                    color: "#ff8c00"
+                    color: Theme.videoText
                     font.italic: true
                     elide: Text.ElideRight
-                    Layout.maximumWidth: 360
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.maximumWidth: Math.min(360, Math.ceil(implicitWidth))
                     Layout.leftMargin: 12
+                    Layout.alignment: Qt.AlignBaseline
                 }
 
                 Item { Layout.fillWidth: true }
@@ -156,8 +183,8 @@ Item {
                     visible: timeline.videoPath !== ""
                     
                     Label {
-                        text: qsTr("Video Offset:")
-                        color: palette.windowText
+                        text: qsTr("Video Offset")
+                        color: Theme.dim
                     }
                     
                     // Whole-second view of the active clip's syncOffset (a
@@ -329,24 +356,35 @@ Item {
                     
                     Label {
                         text: qsTr("sec")
+                        color: Theme.dim
                     }
                 }
             }
         }
         
-        // Main timeline view
-        Item {
-            id: timelineView
+        // The chart: a framed sunken well, 20 px in from the pane's sides,
+        // directly under the bar (the mock's .chart). The Canvas sits 1 px
+        // inside the frame; everything drawn AND hit-tested is in the
+        // Canvas's own coordinates (bandRangesPx reads depthCanvas.width).
+        Rectangle {
+            id: chartFrame
+            objectName: "timelineChart"
             visible: !root.collapsed
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            color: Theme.sunken
+            border.width: 1
+            border.color: Theme.border
 
             // Draw the depth profile
             Canvas {
                 id: depthCanvas
+                objectName: "timelineCanvas"
                 anchors.fill: parent
-                anchors.margins: 10
-                
+                anchors.margins: 1
+
                 property var timelineData: []
 
                 // Per-clip timeline bands (clipList.bandData()), refreshed
@@ -418,59 +456,64 @@ Item {
                     return ranges
                 }
 
-                // Rounded-rect path for a band (fill, clip and stroke share it).
-                function bandPath(ctx, x0, x1, height) {
-                    var cornerRadius = 5
+                // A band's rectangle: square corners, 1 px in from the
+                // chart's top and bottom (the mock). Fill, hatch clip and
+                // stroke share it; `inset` pulls it in by half the stroke
+                // width so the stroke stays inside the band.
+                function bandPath(ctx, x0, x1, height, inset) {
                     ctx.beginPath()
-                    ctx.moveTo(x0 + cornerRadius, 0)
-                    ctx.lineTo(x1 - cornerRadius, 0)
-                    ctx.quadraticCurveTo(x1, 0, x1, cornerRadius)
-                    ctx.lineTo(x1, height - cornerRadius)
-                    ctx.quadraticCurveTo(x1, height, x1 - cornerRadius, height)
-                    ctx.lineTo(x0 + cornerRadius, height)
-                    ctx.quadraticCurveTo(x0, height, x0, height - cornerRadius)
-                    ctx.lineTo(x0, cornerRadius)
-                    ctx.quadraticCurveTo(x0, 0, x0 + cornerRadius, 0)
-                    ctx.closePath()
+                    ctx.rect(x0 + inset, 1 + inset, x1 - x0 - 2 * inset, height - 2 - 2 * inset)
                 }
 
-                // One rounded clip band. Active keeps the historical orange;
-                // inactive bands are the same hue dimmed; disabled is grey.
+                // One clip band, in the video colour: the active band at a
+                // stronger fill and a 2 px edge, inactive ones lighter with
+                // a 1 px edge; a disabled clip is drawn in Theme.off.
+                // The edge and the hatch are Theme.videoText, not the
+                // mock's Theme.video: the same orange in dark schemes, a
+                // darker one in light ones, where #ff8c00 on the white
+                // ground is 2.3:1. The label is 11 px in the UI face (the
+                // mock: 10 px number face) — a clip name is free text, and
+                // U+26A0 exists only in DejaVu.
                 // A STACKED band (clip fully outside the dive, drawn at a
-                // placeholder slot — not a real sync) is dimmed further,
-                // diagonally hatched, dash-outlined and labelled
+                // placeholder slot — not a real sync) has half the fill and
+                // is diagonally hatched, dash-outlined and labelled
                 // "UNPLACED", so it can never pass for a synced position.
                 // A band only PARTLY outside keeps its real look plus a ⚠
                 // label prefix.
-                function drawBand(ctx, x0, x1, height, band) {
+                //
+                // labelMinX: the right edge of the depth-label column. A
+                // band label never starts left of it — a stacked slot always
+                // begins at x = 0, exactly where the depth labels are, and
+                // the two texts would overprint each other.
+                function drawBand(ctx, x0, x1, height, band, labelMinX) {
+                    // Whole pixels: a 1 px edge on a pixel boundary stays one
+                    // crisp pixel (hit-testing keeps the unrounded edges,
+                    // half a pixel away at most).
+                    x0 = Math.round(x0)
+                    x1 = Math.max(x0 + 1, Math.round(x1))
                     var fill, stroke, labelColor, hatch
                     if (!band.enabled) {
-                        fill = "rgba(128, 128, 128, 0.15)"
-                        stroke = "rgba(128, 128, 128, 0.5)"
-                        labelColor = "rgba(160, 160, 160, 0.8)"
-                        hatch = "rgba(160, 160, 160, 0.35)"
-                    } else if (band.active) {
-                        fill = band.stacked ? "rgba(255, 165, 0, 0.12)"
-                                            : "rgba(255, 165, 0, 0.3)"
-                        stroke = "rgba(255, 140, 0, 0.8)"
-                        labelColor = "rgba(255, 140, 0, 0.9)"
-                        hatch = "rgba(255, 140, 0, 0.45)"
+                        fill = Qt.alpha(Theme.off, 0.15)
+                        stroke = Theme.off
+                        labelColor = Theme.dim
+                        hatch = Qt.alpha(Theme.off, 0.35)
                     } else {
-                        fill = band.stacked ? "rgba(255, 165, 0, 0.05)"
-                                            : "rgba(255, 165, 0, 0.12)"
-                        stroke = "rgba(255, 140, 0, 0.35)"
-                        labelColor = "rgba(255, 140, 0, 0.5)"
-                        hatch = "rgba(255, 140, 0, 0.25)"
+                        var fillAlpha = band.active ? 0.26 : 0.14
+                        fill = Qt.alpha(Theme.video, band.stacked ? fillAlpha / 2 : fillAlpha)
+                        stroke = Theme.videoText
+                        labelColor = Theme.text
+                        hatch = Qt.alpha(Theme.videoText, band.active ? 0.45 : 0.25)
                     }
+                    var lineWidth = band.active ? 2 : 1
 
-                    depthCanvas.bandPath(ctx, x0, x1, height)
+                    depthCanvas.bandPath(ctx, x0, x1, height, 0)
                     ctx.fillStyle = fill
                     ctx.fill()
 
                     if (band.stacked) {
                         // Diagonal hatching clipped to the band.
                         ctx.save()
-                        depthCanvas.bandPath(ctx, x0, x1, height)
+                        depthCanvas.bandPath(ctx, x0, x1, height, 0)
                         ctx.clip()
                         ctx.strokeStyle = hatch
                         ctx.lineWidth = 1.5
@@ -484,16 +527,18 @@ Item {
                         ctx.restore()
                     }
 
-                    depthCanvas.bandPath(ctx, x0, x1, height)
+                    depthCanvas.bandPath(ctx, x0, x1, height, lineWidth / 2)
                     ctx.strokeStyle = stroke
-                    ctx.lineWidth = 2
+                    ctx.lineWidth = lineWidth
+                    ctx.lineJoin = "miter"   // square corners (the curve leaves it "round")
                     if (band.stacked)
                         ctx.setLineDash([6, 4])
                     ctx.stroke()
                     if (band.stacked)
                         ctx.setLineDash([])
 
-                    if (x1 - x0 > 80) {
+                    var labelX = Math.max(x0 + 6, labelMinX)
+                    if (x1 - x0 > 80 && x1 - labelX > 40) {
                         var label = band.name
                         if (band.duration >= 0) {
                             var durationMins = Math.floor(band.duration / 60)
@@ -504,22 +549,31 @@ Item {
                         // Marker FIRST: a stacked slot is often narrow and
                         // the label is clipped to the band.
                         if (band.stacked)
-                            label = "\u26A0 " + qsTr("UNPLACED") + " · " + label
+                            label = "⚠ " + qsTr("UNPLACED") + " · " + label
                         else if (band.outOfDive)
-                            label = "\u26A0 " + label
+                            label = "⚠ " + label
                         ctx.fillStyle = labelColor
-                        ctx.font = "bold 12px sans-serif"
+                        // The UI face: U+26A0 exists only in DejaVu, not in
+                        // the number faces.
+                        ctx.font = "11px '" + Theme.uiFamily + "'"
                         // Clip the label to the band so a narrow stacked
                         // slot never spills its text over its neighbours.
                         ctx.save()
                         ctx.beginPath()
                         ctx.rect(x0, 0, x1 - x0 - 4, height)
                         ctx.clip()
-                        ctx.fillText(label, x0 + 10, band.active ? 20 : 34)
+                        // Near the TOP of the chart (the time labels run
+                        // along its bottom): the active band on the first
+                        // row, inactive ones on a second row, so overlapping
+                        // bands keep both labels readable.
+                        ctx.fillText(label, labelX, band.active ? 14 : 28)
                         ctx.restore()
                     }
                 }
 
+                // Every colour and font here is a Theme token read at paint
+                // time; the Connections on Theme below repaints on every
+                // look or scheme switch.
                 onPaint: {
                     var ctx = getContext("2d");
                     ctx.reset();
@@ -528,51 +582,94 @@ Item {
                     
                     var width = depthCanvas.width;
                     var height = depthCanvas.height;
+                    // Depths are plotted on [0, plotHeight]: the strip below
+                    // it holds the time labels, so the curve (which reaches
+                    // maxDepth by definition) never runs through them. Grid
+                    // columns, bands and the cursor use the full height.
+                    var timeLabelStrip = 14;
+                    var plotHeight = Math.max(1, height - timeLabelStrip);
+                    // ONE depth -> y mapping for every layer (grid, area,
+                    // deco zone, curve). A dive that never leaves the
+                    // surface has maxDepth 0: everything then sits at y = 0
+                    // (no 0 / 0) and there is no depth grid.
+                    var maxDepth = timeline.maxDepth;
+                    var depthScale = maxDepth > 0 ? plotHeight / maxDepth : 0;
                     
                     // Draw background
-                    ctx.fillStyle = root.canvasBackground;
+                    ctx.fillStyle = Theme.sunken;
                     ctx.fillRect(0, 0, width, height);
 
-                    // Draw grid lines
-                    ctx.strokeStyle = root.canvasGridColor;
+                    // Grid lines (labels are drawn later, on top of the
+                    // fills). 1 px lines on the half pixel: one crisp pixel
+                    // instead of two at half strength.
+                    ctx.strokeStyle = Qt.alpha(Theme.dim, 0.13);
                     ctx.lineWidth = 1;
+                    ctx.beginPath();
                     
-                    // Draw time grid lines
+                    // Time grid lines
                     var timeRange = timeline.endTime - timeline.startTime;
                     var timeStep = Math.ceil(timeRange / 10); // Aim for about 10 vertical grid lines
+                    var timeLabels = [];
                     
                     for (var t = Math.ceil(timeline.startTime / timeStep) * timeStep; t <= timeline.endTime; t += timeStep) {
-                        var x = ((t - timeline.startTime) / timeRange) * width;
-                        ctx.beginPath();
-                        ctx.moveTo(x, 0);
-                        ctx.lineTo(x, height);
-                        ctx.stroke();
-                        
-                        // Draw time labels
-                        ctx.fillStyle = root.canvasTextColor;
-                        ctx.font = "10px sans-serif";
+                        var x = Math.round(((t - timeline.startTime) / timeRange) * width);
+                        ctx.moveTo(x + 0.5, 0);
+                        ctx.lineTo(x + 0.5, height);
                         var mins = Math.floor(t / 60);
                         var secs = Math.floor(t % 60);
-                        var timeText = mins + ":" + (secs < 10 ? "0" : "") + secs;
-                        ctx.fillText(timeText, x + 2, 10);
+                        timeLabels.push({ x: x, text: mins + ":" + (secs < 10 ? "0" : "") + secs });
                     }
                     
-                    // Draw depth grid lines
-                    var maxDepth = timeline.maxDepth;
+                    // Depth grid lines
                     var depthStep = Math.ceil(maxDepth / 5); // Aim for about 5 horizontal grid lines
+                    var depthLabels = [];
                     
-                    for (var d = depthStep; d <= maxDepth; d += depthStep) {
-                        var y = (d / maxDepth) * height;
-                        ctx.beginPath();
-                        ctx.moveTo(0, y);
-                        ctx.lineTo(width, y);
-                        ctx.stroke();
-                        
-                        // Draw depth labels
-                        ctx.fillStyle = root.canvasTextColor;
-                        ctx.font = "10px sans-serif";
-                        ctx.fillText(d + "m", 2, y - 2);
+                    // A COUNTED loop: with maxDepth 0 the step is 0, and a
+                    // loop stepping by it never ended (frozen window).
+                    var depthLines = depthStep > 0 ? Math.floor(maxDepth / depthStep) : 0;
+                    for (var dn = 1; dn <= depthLines; dn++) {
+                        var d = dn * depthStep;
+                        var y = Math.round(d * depthScale);
+                        ctx.moveTo(0, y + 0.5);
+                        ctx.lineTo(width, y + 0.5);
+                        depthLabels.push({ y: y, text: d + " m" });
                     }
+                    ctx.stroke();
+
+                    // Axis labels are in the UI face, not the number face:
+                    // at 10 px Share Tech Mono's dotted zero is one pixel
+                    // away from its eight ("0:00" read as "8:88").
+                    // Right edge of the depth-label column (see drawBand).
+                    ctx.font = "10px '" + Theme.uiFamily + "'";
+                    var depthLabelsRight = 0;
+                    for (var dm = 0; dm < depthLabels.length; dm++)
+                        depthLabelsRight = Math.max(depthLabelsRight,
+                                                    4 + ctx.measureText(depthLabels[dm].text).width + 6);
+
+                    // The depth profile in canvas pixels.
+                    var points = [];
+                    for (var i = 0; i < timelineData.length; i++) {
+                        var point = timelineData[i];
+                        points.push({
+                            x: ((point.timestamp - timeline.startTime) / timeRange) * width,
+                            y: point.depth * depthScale
+                        });
+                    }
+
+                    // Area fill. The path follows the curve and closes along
+                    // y = areaBaseY. 0 fills SURFACE-TO-CURVE (the mock: the
+                    // water above the diver is tinted); `height` would fill
+                    // curve-to-floor, as before chunk 4. This is the one
+                    // place that decides it.
+                    var areaBaseY = 0;
+                    ctx.beginPath();
+                    ctx.moveTo(points[0].x, areaBaseY);
+                    for (var ai = 0; ai < points.length; ai++)
+                        ctx.lineTo(points[ai].x, points[ai].y);
+                    ctx.lineTo(points[points.length - 1].x, areaBaseY);
+                    ctx.closePath();
+                    ctx.fillStyle = Theme.chartFill;
+                    ctx.fill();
                     
                     // Draw deco zone: filled polygons from surface (y=0) down to
                     // the ceiling at each timestamp, for each consecutive run of
@@ -600,7 +697,7 @@ Item {
                                         runStartX = dx;
                                         inRun = true;
                                     }
-                                    var dy = (dp.ceiling / maxDepth) * height;
+                                    var dy = dp.ceiling * depthScale;
                                     ctx.lineTo(dx, dy);
                                 } else if (inRun) {
                                     // Close: walk back along y=0 to runStartX
@@ -622,32 +719,18 @@ Item {
                         }
                     }
 
-                    // Draw depth profile
+                    // Depth curve
                     ctx.beginPath();
-                    ctx.moveTo(0, 0);
-
-                    for (var i = 0; i < timelineData.length; i++) {
-                        var point = timelineData[i];
-                        var x = ((point.timestamp - timeline.startTime) / timeRange) * width;
-                        var y = (point.depth / maxDepth) * height;
-
-                        if (i === 0) {
-                            ctx.moveTo(x, y);
-                        } else {
-                            ctx.lineTo(x, y);
-                        }
+                    for (var ci = 0; ci < points.length; ci++) {
+                        if (ci === 0)
+                            ctx.moveTo(points[ci].x, points[ci].y);
+                        else
+                            ctx.lineTo(points[ci].x, points[ci].y);
                     }
-                    
-                    ctx.strokeStyle = "#0066cc";
+                    ctx.strokeStyle = Theme.accent;
                     ctx.lineWidth = 2;
+                    ctx.lineJoin = "round";
                     ctx.stroke();
-                    
-                    // Fill area under the curve
-                    ctx.lineTo(width, height);
-                    ctx.lineTo(0, height);
-                    ctx.closePath();
-                    ctx.fillStyle = "rgba(0, 102, 204, 0.2)";
-                    ctx.fill();
                     
                     // Draw every clip as a band (PR A4). Inactive bands first
                     // so the active one paints on top where they overlap.
@@ -659,16 +742,25 @@ Item {
                             if (band.endX < 0 || band.startX > width) continue;
                             var bx0 = Math.max(0, band.startX);
                             var bx1 = Math.min(width, band.endX);
-                            depthCanvas.drawBand(ctx, bx0, bx1, height, band);
+                            depthCanvas.drawBand(ctx, bx0, bx1, height, band, depthLabelsRight);
                         }
                     }
 
-                    // Draw current time indicator
-                    var currentX = ((timeline.currentTime - timeline.startTime) / timeRange) * width;
+                    // Axis labels, on top of the fills: times along the
+                    // bottom edge, depths just above their grid line.
+                    ctx.fillStyle = Theme.dim;
+                    ctx.font = "10px '" + Theme.uiFamily + "'";
+                    for (var tl = 0; tl < timeLabels.length; tl++)
+                        ctx.fillText(timeLabels[tl].text, timeLabels[tl].x + 4, height - 4);
+                    for (var dl = 0; dl < depthLabels.length; dl++)
+                        ctx.fillText(depthLabels[dl].text, 4, depthLabels[dl].y - 4);
+
+                    // Draw current time indicator (2 px on whole pixels: crisp)
+                    var currentX = Math.round(((timeline.currentTime - timeline.startTime) / timeRange) * width);
                     ctx.beginPath();
                     ctx.moveTo(currentX, 0);
                     ctx.lineTo(currentX, height);
-                    ctx.strokeStyle = "#ff0000";
+                    ctx.strokeStyle = Theme.bad;
                     ctx.lineWidth = 2;
                     ctx.stroke();
                 }
@@ -700,12 +792,19 @@ Item {
                     function onActiveIndexChanged() { depthCanvas.refreshBands() }
                 }
 
-                // Repaint when palette colors change
+                // Repaint on every look or scheme switch. A Canvas does not
+                // repaint by itself when a token read in onPaint changes,
+                // and every token is a function of these two: lookId (which
+                // palette: deepblue <-> neutral changes every ink within one
+                // scheme) and dark. unabara <-> deepblue changes nothing
+                // painted here today (same palette, UI-face labels); the
+                // repaint then costs one frame. A misspelt handler name
+                // warns at load with file:line, which app_boot_smoke
+                // catches.
                 Connections {
-                    target: root
-                    function onCanvasBackgroundChanged() { depthCanvas.requestPaint() }
-                    function onCanvasGridColorChanged() { depthCanvas.requestPaint() }
-                    function onCanvasTextColorChanged() { depthCanvas.requestPaint() }
+                    target: Theme
+                    function onLookIdChanged() { depthCanvas.requestPaint() }
+                    function onDarkChanged() { depthCanvas.requestPaint() }
                 }
 
                 // Repaint when deco zone styling changes in the profile editor.
@@ -890,106 +989,145 @@ Item {
                     }
                 }
             }
-            // Data panel to show details at current time
-            Rectangle {
-                id: dataPanel
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    bottom: parent.bottom
-                }
-                height: 30
-                color: "#000000cc"
-                
-                Label {
-                    id: detailsText
-                    anchors.fill: parent
-                    anchors.margins: 5
-                    color: "#ffffff"
-                    font.pixelSize: 12
-                    horizontalAlignment: Text.AlignLeft
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    
-                    function updateDetailsText() {
-                        var dataPoint = timeline.getCurrentDataPoint();
-                        if (!dataPoint || dataPoint.depth === undefined) return;
-                        
-                        var infoText = "";
-                        
-                        // Add depth
-                        infoText += "Depth: " + dataPoint.depth.toFixed(1) + "m  ";
-                        
-                        // Add temperature if available
-                        if (dataPoint.temperature > 0) {
-                            infoText += "Temp: " + dataPoint.temperature.toFixed(1) + "°C  ";
-                        }
-                        
-                        // Add NDL or TTS based on decompression status.
-                        // ndl < 0 means the computer never reported NDL — show neither.
-                        if (dataPoint.ndl === 0) {
-                            infoText += "TTS: " + Math.round(dataPoint.tts) + "min (DECO)  ";
-                        } else if (dataPoint.ndl > 0) {
-                            infoText += "NDL: " + Math.round(dataPoint.ndl) + "min  ";
-                        }
+        }
 
-                        // Add CNS if the dive computer reported it
-                        if (dataPoint.cns >= 0) {
-                            infoText += "CNS: " + Math.round(dataPoint.cns) + "%  ";
-                        }
-                        
-                        // Add tank pressures
-                        var tankCount = dataPoint.tankCount;
-                        if (tankCount > 0) {
-                            // Check if pressures array exists
-                            if (dataPoint.pressures) {
-                                // Use the pressures array
-                                for (var i = 0; i < tankCount; i++) {
-                                    if (i < dataPoint.pressures.length) {
-                                        var pressure = dataPoint.pressures[i];
-                                        infoText += "Tank " + (i+1) + ": " + Math.round(pressure) + "bar  ";
-                                    }
-                                }
-                            } else {
-                                // Fallback: use getPressure method or individual pressure properties
-                                for (var i = 0; i < tankCount; i++) {
-                                    // Try different ways to get the pressure value
-                                    var pressure;
-                                    if (typeof dataPoint.getPressure === 'function') {
-                                        pressure = dataPoint.getPressure(i);
-                                    } else if (i === 0 && dataPoint.pressure !== undefined) {
-                                        pressure = dataPoint.pressure;
-                                    } else {
-                                        // Try using indexed properties
-                                        var propName = "pressure" + i;
-                                        pressure = dataPoint[propName];
-                                    }
-                                    
-                                    if (pressure !== undefined) {
-                                        infoText += "Tank " + (i+1) + ": " + Math.round(pressure) + "bar  ";
-                                    }
-                                }
+        // Status line: the values at the current time, in their own row
+        // under the chart (the mock's .status; 34 px here instead of the
+        // mock's 45, so the chart keeps more of the pane).
+        Item {
+            id: statusRow
+            objectName: "timelineStatus"
+            visible: !root.collapsed
+            Layout.fillWidth: true
+            Layout.preferredHeight: 34
+
+            // What to show, as {label, value} entries ({label, warn: true}
+            // for the DECO marker). Rebuilt by updateDetails() on the same
+            // triggers as before; the Text's `text` is a BINDING over this
+            // data and the colour tokens, so a look or scheme switch
+            // recolours the line at once.
+            property var entries: []
+
+            // Body size, not the mock's 12 px: below 13 px the number
+            // face's dotted zero is too close to its eight ("0.0 m").
+            FontMetrics {
+                id: statusMetrics
+                font.family: Theme.numFamily
+                font.pixelSize: Theme.uiPx
+            }
+            // Non-breaking spaces for a ~22 px gap between two entries in
+            // the current number face (StyledText collapses plain spaces).
+            // The font read makes the binding follow a look switch.
+            readonly property int gapSpaces: statusMetrics.font.family.length > 0
+                                             ? Math.max(1, Math.round(22 / statusMetrics.advanceWidth(" ")))
+                                             : 1
+
+            function markup(entries, labelColor, valueColor, decoColor, gapSpaces) {
+                function ink(colour, s) {
+                    return "<font color=\"" + colour + "\">" + s + "</font>"
+                }
+                var parts = []
+                for (var i = 0; i < entries.length; i++) {
+                    var e = entries[i]
+                    parts.push(e.warn ? ink(decoColor, e.label)
+                                      : ink(labelColor, e.label) + " " + ink(valueColor, e.value))
+                }
+                return parts.join("&nbsp;".repeat(gapSpaces))
+            }
+
+            function updateDetails() {
+                var dataPoint = timeline.getCurrentDataPoint();
+                if (!dataPoint || dataPoint.depth === undefined) return;
+                
+                var list = [];
+                
+                // Add depth
+                list.push({ label: "Depth", value: dataPoint.depth.toFixed(1) + " m" });
+                
+                // Add temperature if available
+                if (dataPoint.temperature > 0) {
+                    list.push({ label: "Temp", value: dataPoint.temperature.toFixed(1) + " °C" });
+                }
+                
+                // Add NDL or TTS based on decompression status.
+                // ndl < 0 means the computer never reported NDL — show neither.
+                if (dataPoint.ndl === 0) {
+                    list.push({ label: "TTS", value: Math.round(dataPoint.tts) + " min" });
+                    list.push({ label: "DECO", warn: true });
+                } else if (dataPoint.ndl > 0) {
+                    list.push({ label: "NDL", value: Math.round(dataPoint.ndl) + " min" });
+                }
+
+                // Add CNS if the dive computer reported it
+                if (dataPoint.cns >= 0) {
+                    list.push({ label: "CNS", value: Math.round(dataPoint.cns) + " %" });
+                }
+                
+                // Add tank pressures
+                var tankCount = dataPoint.tankCount;
+                if (tankCount > 0) {
+                    // Check if pressures array exists
+                    if (dataPoint.pressures) {
+                        // Use the pressures array
+                        for (var i = 0; i < tankCount; i++) {
+                            if (i < dataPoint.pressures.length) {
+                                var pressure = dataPoint.pressures[i];
+                                list.push({ label: "Tank " + (i+1), value: Math.round(pressure) + " bar" });
                             }
                         }
-                        
-                        detailsText.text = infoText;
-                    }
-                    
-                    // Then set up the connections to call it
-                    Connections {
-                        target: timeline
-                        function onCurrentTimeChanged() {
-                            detailsText.updateDetailsText();
+                    } else {
+                        // Fallback: use getPressure method or individual pressure properties
+                        for (var i = 0; i < tankCount; i++) {
+                            // Try different ways to get the pressure value
+                            var pressure;
+                            if (typeof dataPoint.getPressure === 'function') {
+                                pressure = dataPoint.getPressure(i);
+                            } else if (i === 0 && dataPoint.pressure !== undefined) {
+                                pressure = dataPoint.pressure;
+                            } else {
+                                // Try using indexed properties
+                                var propName = "pressure" + i;
+                                pressure = dataPoint[propName];
+                            }
+                            
+                            if (pressure !== undefined) {
+                                list.push({ label: "Tank " + (i+1), value: Math.round(pressure) + " bar" });
+                            }
                         }
-                        function onDiveDataChanged() {
-                            detailsText.updateDetailsText();
-                        }
-                    }
-                    
-                    Component.onCompleted: {
-                        updateDetailsText();  // This should work since it's in the same scope
                     }
                 }
+                
+                entries = list;
+            }
+
+            Text {
+                id: detailsText
+                objectName: "timelineStatusText"
+                anchors.fill: parent
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.StyledText
+                elide: Text.ElideRight
+                color: Theme.dim   // the elide mark
+                font.family: Theme.numFamily
+                font.pixelSize: Theme.uiPx
+                text: statusRow.markup(statusRow.entries, Theme.dim, Theme.text, Theme.warnText,
+                                       statusRow.gapSpaces)
+            }
+
+            Connections {
+                target: timeline
+                function onCurrentTimeChanged() {
+                    statusRow.updateDetails();
+                }
+                function onDiveDataChanged() {
+                    statusRow.updateDetails();
+                }
+            }
+            
+            Component.onCompleted: {
+                updateDetails();
             }
         }
     }

@@ -672,13 +672,16 @@ ApplicationWindow {
                 anchors.fill: parent
                 spacing: 0
 
+                // Content-width tabs packed left, as in the approved
+                // mockups (without a width, TabBar gives each tab an equal
+                // share and the longest title elides in a narrow window).
                 TabBar {
                     id: contentTabs
                     Layout.fillWidth: true
-                    TabButton { text: qsTr("Dive Computer Overlay") }
-                    TabButton { text: qsTr("Dive Profile") }
-                    TabButton { text: qsTr("Video") }
-                    TabButton { text: qsTr("Settings") }
+                    TabButton { text: qsTr("Dive Computer Overlay"); width: implicitWidth }
+                    TabButton { text: qsTr("Dive Profile"); width: implicitWidth }
+                    TabButton { text: qsTr("Video"); width: implicitWidth }
+                    TabButton { text: qsTr("Settings"); width: implicitWidth }
                 }
 
                 StackLayout {
@@ -2667,8 +2670,12 @@ ApplicationWindow {
         closePolicy: Popup.NoAutoClose
         standardButtons: Dialog.Cancel
         width: 500
-        height: 280
-        
+        // No explicit height: the dialog sizes to its content, as
+        // templateColorsDialog does. A fixed one was either too short (280:
+        // the note ran under the button row, and the batch line would have
+        // reached the Cancel button) or left an empty band when a single
+        // clip is exported and the batch line is absent.
+
         property int value: 0
         property string statusText: qsTr("Preparing...")
         
@@ -2690,7 +2697,7 @@ ApplicationWindow {
         }
 
         ColumnLayout {
-            anchors.fill: parent
+            width: parent.width
             spacing: 20
 
             // Batch position line (PR A6). The bar/percentage below stay
@@ -2761,10 +2768,6 @@ ApplicationWindow {
             Label {
                 text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
                 Layout.alignment: Qt.AlignHCenter
-            }
-
-            Item {
-                Layout.fillHeight: true
             }
 
             Label {

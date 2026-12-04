@@ -3,7 +3,7 @@ import QtQuick.Templates as T
 import UnabaraTheme
 
 // Popup: background and padding only — the panel surface with a control
-// border, like the combo list. Modal / modeless dimming as in Basic.
+// border, like the combo list. Modal / modeless dimming: Theme's scrims.
 T.Popup {
     id: control
 
@@ -24,9 +24,9 @@ T.Popup {
     }
 
     T.Overlay.modal: Rectangle {
-        color: Qt.rgba(0, 0, 0, 0.5)
+        color: Theme.scrim
     }
     T.Overlay.modeless: Rectangle {
-        color: Qt.rgba(0, 0, 0, 0.12)
+        color: Theme.scrimModeless
     }
 }

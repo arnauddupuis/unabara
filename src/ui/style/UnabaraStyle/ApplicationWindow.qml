@@ -3,9 +3,11 @@ import QtQuick.Templates as T
 import UnabaraTheme
 
 // The window is where the theme meets everything that is NOT one of our
-// control files: plain items that read `palette.*`, and the control types
-// this style does not implement yet (they come from the Basic fallback,
-// which draws from the palette). One mapping, here.
+// control files: plain items that read `palette.*`, and anything still drawn
+// by Qt's own controls (the non-native QtQuick.Dialogs fallbacks, which
+// import the Basic style themselves and draw from the palette). Every
+// control type the app uses has its own file here since chunk 3. One
+// mapping, here.
 //
 // Style rules (every file in this directory): root is a QtQuick.Templates
 // type, QtQuick.Controls is never imported, and nothing tests Theme.look —

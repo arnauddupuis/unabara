@@ -48,25 +48,29 @@ QtObject {
                         text: "#e3e5e8", dim: "#a0a5ac", off: "#62666d",
                         accent: "#7fb2dc", textOnAccent: "#10161b",
                         ctlHover: "#3b3f45", ctlPressed: "#2a2d31", tint: "#297fb2dc",
-                        accentHover: "#92bfe3", accentPressed: "#6a9cc6" },
+                        accentHover: "#92bfe3", accentPressed: "#6a9cc6",
+                        scrim: "#80000000", scrimModeless: "#1f000000" },
         neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
                         ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
                         text: "#1d2024", dim: "#596069", off: "#a6abb1",
                         accent: "#2b6a99", textOnAccent: "#ffffff",
                         ctlHover: "#f3f5f6", ctlPressed: "#e6e9eb", tint: "#1f2b6a99",
-                        accentHover: "#357ab0", accentPressed: "#22577e" },
+                        accentHover: "#357ab0", accentPressed: "#22577e",
+                        scrim: "#80000000", scrimModeless: "#1f000000" },
         blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
                         ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
                         text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
                         accent: "#3498db", textOnAccent: "#04141f",
                         ctlHover: "#154268", ctlPressed: "#0c2b44", tint: "#2e3498db",
-                        accentHover: "#4aa5e2", accentPressed: "#2a80bb" },
+                        accentHover: "#4aa5e2", accentPressed: "#2a80bb",
+                        scrim: "#80000000", scrimModeless: "#1f000000" },
         blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
                         ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
                         text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
                         accent: "#1b6aa3", textOnAccent: "#ffffff",
                         ctlHover: "#f0f7fc", ctlPressed: "#dfedf7", tint: "#1f1b6aa3",
-                        accentHover: "#2279ba", accentPressed: "#155685" }
+                        accentHover: "#2279ba", accentPressed: "#155685",
+                        scrim: "#80000000", scrimModeless: "#1f000000" }
     })
     // Unabara shares Deep Blue's colours and differs only in type.
     readonly property var paletteOf: ({ unabara: "blue", deepblue: "blue", neutral: "neutral" })
@@ -110,6 +114,13 @@ QtObject {
     readonly property color accentHover: p.accentHover
     readonly property color accentPressed: p.accentPressed
     readonly property color tint: p.tint
+    // The veil drawn over the window behind a popup: scrim behind a modal
+    // one (a dialog), scrimModeless behind a dimming modeless one. Black at
+    // 50 % / 12 % (Basic's own values), the same in every look and scheme;
+    // they sit in the palette tables so the test's literal table checks
+    // their alpha too.
+    readonly property color scrim: p.scrim
+    readonly property color scrimModeless: p.scrimModeless
     // Selected-tab text: the accent in the brand looks, plain text in Neutral.
     readonly property color tabOn: t.tabAccent ? accent : text
 

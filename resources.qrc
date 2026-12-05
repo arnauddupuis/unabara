@@ -7,6 +7,7 @@
         <file alias="OverlayCanvas.qml">src/ui/qml/OverlayCanvas.qml</file>
         <file alias="CollapsibleSection.qml">src/ui/qml/CollapsibleSection.qml</file>
         <file alias="SidePanel.qml">src/ui/qml/SidePanel.qml</file>
+        <file alias="ShowMeFlash.qml">src/ui/qml/ShowMeFlash.qml</file>
         <file alias="EmptyState.qml">src/ui/qml/EmptyState.qml</file>
         <file alias="RowLabel.qml">src/ui/qml/RowLabel.qml</file>
         <file alias="Swatch.qml">src/ui/qml/Swatch.qml</file>

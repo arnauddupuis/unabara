@@ -2833,7 +2833,9 @@ ApplicationWindow {
                 break
             case "timeline":
                 contentTabs.currentIndex = 0
-                showMeFlash.flash(timelineView)
+                // The pane, not the view: without a dive the view is hidden
+                // (the pane then shows its "import a dive" line).
+                showMeFlash.flash(timelineArea)
                 break
             case "profile":
                 contentTabs.currentIndex = 1
@@ -2855,17 +2857,13 @@ ApplicationWindow {
             case "text_section": {
                 // Inspector targets: the control sits inside a collapsible
                 // section of the overlay editor sidebar. Reveal the whole
-                // chain (tab, sidebar, section), then scroll + flash once
-                // the geometry has settled.
+                // chain (tab, sidebar, section); the flash scrolls the
+                // panel and frames the control once the layout has settled.
                 contentTabs.currentIndex = 0
                 overlayEditorPanel.collapsed = false
                 var item = overlayEditor.showMeTarget(target)
-                if (item) {
-                    Qt.callLater(function() {
-                        overlayEditorPanel.ensureItemVisible(item)
-                        showMeFlash.flash(item)
-                    })
-                }
+                if (item)
+                    showMeFlash.flash(item, overlayEditorPanel)
                 break
             }
             }
@@ -2885,72 +2883,9 @@ ApplicationWindow {
         }
     }
 
-    // "Show me" target highlight: an Unabara-blue border pulsing slowly
-    // twice over ~2 seconds, then gone. Lives in the window overlay layer
-    // (not the content item) so it can also draw over toolbar targets —
-    // the header stacks above regular content children.
-    Rectangle {
+    // "Show me" target highlight (measures its target once the layout has
+    // taken the reveal in; see ShowMeFlash.qml).
+    ShowMeFlash {
         id: showMeFlash
-        parent: Overlay.overlay
-        visible: false
-        opacity: 0
-        color: "transparent"
-        border.color: "#3498db"
-        border.width: 4
-        radius: 4
-        z: 1000
-
-        property Item target: null
-
-        function flash(item) {
-            target = item
-            // Measure only after the tab switch has propagated visibility
-            // and geometry.
-            Qt.callLater(begin)
-        }
-
-        function begin() {
-            if (!target || !target.visible)
-                return
-            // 3 px outside the target, but never outside the window: a
-            // target that reaches the window edge (the sidebar sections do)
-            // would otherwise lose that side of its frame.
-            var pos = target.mapToItem(showMeFlash.parent, 0, 0)
-            var left = Math.max(0, pos.x - 3)
-            var top = Math.max(0, pos.y - 3)
-            var right = Math.min(showMeFlash.parent.width, pos.x + target.width + 3)
-            var bottom = Math.min(showMeFlash.parent.height, pos.y + target.height + 3)
-            // A target wholly outside the window has nothing to frame.
-            if (right <= left || bottom <= top)
-                return
-            x = left
-            y = top
-            width = right - left
-            height = bottom - top
-            visible = true
-            flashAnimation.restart()
-        }
-
-        SequentialAnimation {
-            id: flashAnimation
-            loops: 2
-
-            NumberAnimation {
-                target: showMeFlash
-                property: "opacity"
-                from: 0.0; to: 1.0
-                duration: 500
-                easing.type: Easing.InOutQuad
-            }
-            NumberAnimation {
-                target: showMeFlash
-                property: "opacity"
-                from: 1.0; to: 0.0
-                duration: 500
-                easing.type: Easing.InOutQuad
-            }
-
-            onFinished: showMeFlash.visible = false
-        }
     }
 }

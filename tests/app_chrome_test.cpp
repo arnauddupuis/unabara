@@ -98,6 +98,8 @@ const QStringList kChromeMigrated = {
     QStringLiteral("main.qml"),
     QStringLiteral("TimelineView.qml"),
     QStringLiteral("ToastNotification.qml"),
+    // The What's New "Show me" frame, moved out of main.qml.
+    QStringLiteral("ShowMeFlash.qml"),
     // chunk 5: the Dive Computer Overlay / Dive Profile frames.
     QStringLiteral("OverlayCanvas.qml"),
     QStringLiteral("CollapsibleSection.qml"),
@@ -141,7 +143,7 @@ const Allowed kAllowed[] = {
     { "main.qml", "\"white\"", 1, "chunk 7: drop-target text, on the veil" },
     { "main.qml", "\"#ff8800\"", 3, "chunk 7: export dialog warnings" },
     { "main.qml", "Qt.rgba(1, 1, 1, 0.25)", 1, "chunk 7: export progress pulse" },
-    { "main.qml", "\"#3498db\"", 1, "chunk 7: \"Show me\" flash frame" },
+    { "ShowMeFlash.qml", "\"#3498db\"", 1, "chunk 7: \"Show me\" flash frame" },
     // Template data: what the editor shows / the canvas cell draws while the
     // generator (or the model) gives no colour; the overlay's own defaults.
     { "OverlayEditor.qml", "\"white\"", 2, "template data: label / data colour without a generator" },
@@ -581,6 +583,7 @@ private slots:
     void sidePanelCollapsesAndRestores();
     void emptyStateWithAndWithoutAction();
     void tabsZeroAndOneShareTheSidePanel();
+    void showMeFlashWaitsForTheLayout();
 
     // chunk 5: the Overlay Editor, the Cells list, the edit canvas.
     void overlayEditorResetButtonsHaveNoOwnOpacity();
@@ -3153,7 +3156,13 @@ void AppChromeTest::tabsZeroAndOneShareTheSidePanel()
     // The readers outside the two blocks (What's New "Show me") name
     // members that exist.
     QVERIFY2(main.contains(QLatin1String("overlayEditorPanel.collapsed = false")), "Show me no longer expands the overlay editor");
-    QVERIFY2(main.contains(QLatin1String("overlayEditorPanel.ensureItemVisible(item)")), "Show me no longer scrolls to its target");
+    // The flash scrolls the panel itself, once the layout has settled
+    // (showMeFlashWaitsForTheLayout): main.qml must hand it the panel, and
+    // must not scroll or measure from Qt.callLater again.
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(item, overlayEditorPanel)")), "Show me no longer scrolls to its target");
+    QVERIFY2(!main.contains(QLatin1String("ensureItemVisible")), "main.qml scrolls to a Show me target itself, before the layout");
+    // Without a dive the timeline view is hidden: its pane is the target.
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(timelineArea)")), "Show me no longer flashes the timeline pane");
     QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(profileEditorPanel)")), "Show me no longer flashes the profile editor");
     QVERIFY2(main.contains(QLatin1String("overlayEditor.showMeTarget(target)")), "Show me no longer asks the editor for its target");
     QVERIFY2(!main.contains(QLatin1String("overlayEditorScroll")) && !main.contains(QLatin1String("profileEditorScroll")),
@@ -3358,6 +3367,110 @@ QQuickItem* AppChromeTest::createEditorScene()
             QMetaObject::invokeMethod(it, "expandNow");
     settle();
     return split;
+}
+
+// What's New "Show me" reveals its target (tab, sidebar, section) and frames
+// it in the same breath, so the frame must be placed AFTER the layout has
+// taken the reveal in. Measured too early (Qt.callLater runs before the
+// layout pass): a control in a section that was closed lay beyond the OLD
+// scroll range, so the panel could not reach it and the frame was drawn
+// outside the sidebar; and a panel on a tab that had never been shown was
+// framed at its unlaid-out size, a thin line.
+void AppChromeTest::showMeFlashWaitsForTheLayout()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QScopedPointer<QQuickItem> scene(createScene(QByteArray(
+        "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Layouts\nimport UnabaraTheme\n"
+        "Item {\n"
+        "    width: 1000\n"
+        "    height: 200\n"
+        "    property alias panel: panel\n"
+        "    property alias editor: editor\n"
+        "    property alias secondPanel: secondPanel\n"
+        "    property alias flash: flash\n"
+        "    function showMe(name) {\n"
+        "        var item = editor.showMeTarget(name)\n"
+        "        flash.flash(item, panel)\n"
+        "        return item\n"
+        "    }\n"
+        "    function showSecondTab() {\n"
+        "        tabs.currentIndex = 1\n"
+        "        flash.flash(secondPanel)\n"
+        "    }\n"
+        "    StackLayout {\n"
+        "        id: tabs\n"
+        "        anchors.fill: parent\n"
+        "        SplitView {\n"
+        "            orientation: Qt.Horizontal\n"
+        "            Rectangle { SplitView.fillWidth: true; SplitView.minimumWidth: 300; color: Theme.canvas }\n"
+        "            SidePanel {\n"
+        "                id: panel\n"
+        "                title: \"Overlay Editor\"\n"
+        "                initialWidth: 420\n"
+        "                minimumExpandedWidth: 300\n"
+        "                OverlayEditor {\n"
+        "                    id: editor\n"
+        "                    width: panel.availableWidth\n"
+        "                    generator: ") + kEditorGeneratorStub + "\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "        SplitView {\n"
+        "            orientation: Qt.Horizontal\n"
+        "            Rectangle { SplitView.fillWidth: true; SplitView.minimumWidth: 300; color: Theme.canvas }\n"
+        "            SidePanel { id: secondPanel; title: \"Profile Editor\"; initialWidth: 400; Item { implicitHeight: 100 } }\n"
+        "        }\n"
+        "    }\n"
+        "    ShowMeFlash { id: flash }\n"
+        "}\n", QStringLiteral("app_chrome_test_showme_scene.qml"), editorContext()));
+    QVERIFY(scene);
+    auto* panel = scene->property("panel").value<QQuickItem*>();
+    auto* secondPanel = scene->property("secondPanel").value<QQuickItem*>();
+    auto* flash = scene->property("flash").value<QQuickItem*>();
+    QVERIFY(panel && secondPanel && flash);
+    settle();
+    QQuickItem* scroll = namedItem(panel, QStringLiteral("sidePanelScroll"));
+    QVERIFY(scroll);
+    const auto sceneRect = [](QQuickItem* it) { return it->mapRectToScene(QRectF(0, 0, it->width(), it->height())); };
+    // The frame: the target's rectangle grown by 3 px, cut at the window.
+    const auto frameOf = [&](QQuickItem* target) {
+        return sceneRect(target).adjusted(-3, -3, 3, 3)
+                .intersected(QRectF(0, 0, m_window->width(), m_window->height()));
+    };
+
+    // What the app's event loop does between a click and the next frame:
+    // queued calls (Qt.callLater) run, the layout pass has not. A flash that
+    // measures from a queued call has measured by the end of this.
+    const auto queuedCallsOnly = [] {
+        for (int i = 0; i < 4; ++i)
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    };
+
+    // Every section closed, a short window: the Template selector lies
+    // beyond the scroll range the panel has before its section opens.
+    QVariant shown;
+    QVERIFY(QMetaObject::invokeMethod(scene.data(), "showMe", Q_RETURN_ARG(QVariant, shown),
+                                      Q_ARG(QVariant, QStringLiteral("template_selector"))));
+    auto* selector = shown.value<QQuickItem*>();
+    QVERIFY(selector);
+    queuedCallsOnly();
+    QTRY_VERIFY(flash->isVisible());
+    const QRectF view = sceneRect(scroll);
+    const QRectF target = sceneRect(selector);
+    QVERIFY2(view.contains(target),
+             qPrintable(QStringLiteral("the selector (y %1..%2) is not inside the sidebar's view (y %3..%4)")
+                            .arg(target.top()).arg(target.bottom()).arg(view.top()).arg(view.bottom())));
+    QCOMPARE(sceneRect(flash), frameOf(selector));
+    QTRY_VERIFY_WITH_TIMEOUT(!flash->isVisible(), 4000);
+
+    // A panel on a tab shown for the first time: framed at its laid-out
+    // size (the whole height of the scene), not as a line.
+    QVERIFY(QMetaObject::invokeMethod(scene.data(), "showSecondTab"));
+    queuedCallsOnly();
+    QTRY_VERIFY(flash->isVisible());
+    QCOMPARE(secondPanel->height(), 200.0);
+    QCOMPARE(sceneRect(flash), frameOf(secondPanel));
+    QTRY_VERIFY_WITH_TIMEOUT(!flash->isVisible(), 4000);
 }
 
 // The six reset / clear buttons stacked `opacity: enabled ? 1.0 : 0.3` on

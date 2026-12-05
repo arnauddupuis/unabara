@@ -88,9 +88,17 @@ Item {
         target: colorGrade
         function onPlaybackSampleInvalidated() { root.pushDepthSample() }
     }
+    // Both values computed from the sources (see updateCursor() below):
+    // this runs from onExactDiveTimeChanged, BEFORE the sibling binding
+    // videoPositionSeconds re-evaluates, so reading that binding here
+    // pushed the previous video time — after a paused seek the controller
+    // held the new depth with the OLD video position (an anchor's "Go"
+    // then jumped to the wrong frame).
     function pushDepthSample() {
-        if (depthLinkFeedActive)
-            colorGrade.setCurrentDiveTime(exactDiveTime, videoPositionSeconds)
+        if (depthLinkFeedActive) {
+            const position = syncPlayer.position / 1000.0
+            colorGrade.setCurrentDiveTime(position + root.videoOffset, position)
+        }
     }
 
     // "Go to" on a depth-anchor row seeks the player to the anchor's
@@ -104,9 +112,15 @@ Item {
 
     // Push the red timeline cursor to the current frame's dive-time. No-op unless
     // this tab is active and a video + dive are loaded.
+    //
+    // Computed from the sources, NOT read from `exactDiveTime`: this runs
+    // from onVideoOffsetChanged (and the player's positionChanged), i.e.
+    // BEFORE that binding re-evaluates, so the binding still holds the
+    // previous value here — the cursor and the Time label then trailed
+    // every offset edit by one step until the video position moved.
     function updateCursor() {
         if (tabActive && videoSource != "" && root.dive !== null)
-            root.cursorTimeRequested(exactDiveTime)
+            root.cursorTimeRequested((syncPlayer.position / 1000.0) + root.videoOffset)
     }
 
     // Re-drive the cursor whenever the frame's dive-time can change: the offset is

@@ -99,7 +99,10 @@ ColumnLayout {
         // The clipList guard matters at teardown: context properties die
         // before the QML tree, and the clip model's countChanged fires a
         // last refresh into this function.
-        if (!root.diveAvailable || !clipList)
+        // `root.dive`, not the derived `diveAvailable`: onDiveChanged runs
+        // this BEFORE that binding re-evaluates, so the derived property
+        // still holds the previous dive's answer here.
+        if (root.dive === null || !clipList)
             return result
         var clips = clipList.clipsInDiveOrder(false)
         for (var i = 0; i < clips.length; i++) {
@@ -115,7 +118,7 @@ ColumnLayout {
     // or an earlier profile) — those syncs are overwritten.
     function profileApplicableClips() {
         var result = []
-        if (!root.diveAvailable || !clipList)  // teardown guard, see above
+        if (root.dive === null || !clipList)  // teardown guard, see above
             return result
         var clips = clipList.clipsInDiveOrder(true)
         for (var i = 0; i < clips.length; i++) {
@@ -129,7 +132,7 @@ ColumnLayout {
         unsyncedCount = unsyncedClips().length
         applicableCount = profileApplicableClips().length
         var dated = 0
-        if (root.diveAvailable && clipList) {
+        if (root.dive !== null && clipList) {
             var clips = clipList.clipsInDiveOrder(false)
             for (var i = 0; i < clips.length; i++) {
                 if (clips[i].creationTimeSecs >= 0)

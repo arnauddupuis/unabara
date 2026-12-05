@@ -71,6 +71,11 @@ ColumnLayout {
     function toggleSelection(cellId) {
         if (!panel.generator)
             return
+        // Focus first: the rows are MouseAreas and would not take focus, so
+        // a half-typed SpinBox in the editor (Size, Shadow size) would later
+        // commit onto the row selected here. This commits it, synchronously,
+        // to the cell it was typed for.
+        panel.forceActiveFocus()
         panel.generator.selectedCellId =
                 (panel.generator.selectedCellId === cellId) ? "" : cellId
     }

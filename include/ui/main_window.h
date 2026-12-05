@@ -39,6 +39,12 @@ public:
     // drive letter as a host.
     Q_INVOKABLE QUrl localFileToUrl(const QString &path);
     Q_INVOKABLE void revealInFileManager(const QString &path);
+    // The platform's text for a standard shortcut (QKeySequence::StandardKey,
+    // StandardKey.* in QML), e.g. "Ctrl+Z" — for tooltips. A QML Shortcut's
+    // nativeText is empty when it binds `sequences` (all of a key's
+    // bindings), and `sequence:` warns for keys with several bindings.
+    // The first (preferred) binding; "" when the platform has none.
+    Q_INVOKABLE QString standardShortcutText(int standardKey) const;
 
     
 public slots:

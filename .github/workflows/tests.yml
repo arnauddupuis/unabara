@@ -17,7 +17,9 @@ env:
 jobs:
   # Static QML lint. .qmllint.ini (repo root) disables the categories this
   # architecture can never satisfy (context properties, C++-registered
-  # Unabara.* types); everything else gates at zero warnings.
+  # Unabara.* types); everything else gates at zero warnings. The style and
+  # theme modules (src/ui/style) are plain, fully resolvable QML and lint
+  # under their own .qmllint.ini at DEFAULT (strict) settings.
   qmllint:
     name: QML lint
     runs-on: ubuntu-latest
@@ -30,8 +32,14 @@ jobs:
         version: ${{ env.QT_VERSION }}
         cache: true
 
+    # Two invocations on purpose: qmllint 6.8 resolves .qmllint.ini ONCE per
+    # run (from the first file), so a single command listing src/ui/qml
+    # first lints the style files under the root ini's waivers — a misspelt
+    # Theme token then passes. -I src/ui/style resolves `import UnabaraTheme`.
     - name: Run qmllint
-      run: qmllint --max-warnings 0 src/ui/qml/*.qml
+      run: |
+        qmllint --max-warnings 0 -I src/ui/style src/ui/qml/*.qml
+        qmllint --max-warnings 0 -I src/ui/style src/ui/style/*/*.qml
 
   build-and-test:
     name: Build & unit tests (Linux, Qt 6.8)

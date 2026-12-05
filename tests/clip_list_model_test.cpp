@@ -131,6 +131,9 @@ private slots:
     void overlayLayoutRestoreSeedsDeterministically();
     void lastUsedLayoutIsRectsOnly();
     void configOverlayLayoutBlobCompat();
+    // Appearance settings (unified UI): default, unknown stored id kept,
+    // eager persistNow round trip.
+    void configUiAppearanceSettings();
 
     // Per-template placement memory ("Overlay Positions", Loïc's request)
     void placementParseClamp();
@@ -218,6 +221,11 @@ void ClipListModelTest::initTestCase()
                        QJsonObject::fromVariantMap(layoutAt(0.34).toVariantMap()));
         seed.setValue("video/overlayLayouts",
                       QString::fromUtf8(QJsonDocument(layouts).toJson(QJsonDocument::Compact)));
+        // configUiAppearanceSettings: an id this build does not know (a
+        // look from a newer build) is stored for ui/look; ui/colorScheme is
+        // left absent so its default is observable.
+        seed.setValue("ui/look", QStringLiteral("instrument"));
+        seed.remove("ui/colorScheme");
         seed.setValue("video/lastOverlayLayout",
                       QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(
                           layoutAt(0.56).toVariantMap())).toJson(QJsonDocument::Compact)));
@@ -1928,6 +1936,68 @@ void ClipListModelTest::lastUsedLayoutIsRectsOnly()
     // The bucket this first joiner seeded carries the same thing.
     QCOMPARE(m_store.layouts.value(m_model->overlayBucketKey(clip)),
              layoutAt(0.44).toVariantMap());
+}
+
+void ClipListModelTest::configUiAppearanceSettings()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+    Config* config = Config::instance(); // seeds from initTestCase are loaded once
+
+    // Unknown stored id: kept verbatim (never rewritten to the default —
+    // a newer build's look survives a run of this one); its consumers fall
+    // back (Theme -> "unabara", the OS hint -> "system").
+    QCOMPARE(config->uiLook(), QStringLiteral("instrument"));
+    // Absent key: the default.
+    QCOMPARE(config->uiColorScheme(), QStringLiteral("system"));
+
+    const QString confPath = QDir(QString::fromLocal8Bit(qgetenv("XDG_CONFIG_HOME")))
+                                 .filePath(QStringLiteral("UnabaraProject/Unabara.conf"));
+    // Reads the FILE's text: QSettings objects on one file share a
+    // process-wide cache, so only the bytes on disk prove a sync happened.
+    const auto onDisk = [&confPath](const QString& section, const QString& key) {
+        QFile f(confPath);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QStringLiteral("<no file>");
+        QString current;
+        while (!f.atEnd()) {
+            const QString line = QString::fromUtf8(f.readLine()).trimmed();
+            if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']')))
+                current = line.mid(1, line.size() - 2);
+            else if (current == section && line.startsWith(key + QLatin1Char('=')))
+                return line.mid(key.size() + 1);
+        }
+        return QStringLiteral("<absent>");
+    };
+
+    // persistNow, not a full saveConfig(): an exit-hook-only setting
+    // changed first must NOT reach the disk along with the eager key.
+    const QString showDepthBefore = onDisk(QStringLiteral("overlay"), QStringLiteral("showDepth"));
+    config->setShowDepth(!config->showDepth());
+
+    QSignalSpy lookSpy(config, &Config::uiLookChanged);
+    QSignalSpy schemeSpy(config, &Config::uiColorSchemeChanged);
+    config->setUiLook(QStringLiteral("neutral"));
+    config->setUiColorScheme(QStringLiteral("dark"));
+    QCOMPARE(lookSpy.count(), 1);
+    QCOMPARE(schemeSpy.count(), 1);
+    QCOMPARE(config->uiLook(), QStringLiteral("neutral"));
+    QCOMPARE(config->uiColorScheme(), QStringLiteral("dark"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("look")), QStringLiteral("neutral"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("colorScheme")), QStringLiteral("dark"));
+    QCOMPARE(onDisk(QStringLiteral("overlay"), QStringLiteral("showDepth")), showDepthBefore);
+
+    // Same value again: no signal, nothing to write.
+    config->setUiLook(QStringLiteral("neutral"));
+    QCOMPARE(lookSpy.count(), 1);
+
+    // Restore: leave the singleton as other slots expect it.
+    config->setShowDepth(!config->showDepth());
+    config->setUiLook(QStringLiteral("unabara"));
+    config->setUiColorScheme(QStringLiteral("system"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("look")), QStringLiteral("unabara"));
+#endif
 }
 
 void ClipListModelTest::configOverlayLayoutBlobCompat()

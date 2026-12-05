@@ -16,6 +16,18 @@ Item {
     property bool hasSelection: root.generator ? root.generator.selectedCellId !== "" : false
     property string selectedCellId: root.generator ? root.generator.selectedCellId : ""
 
+    // Drop text typed into `box` but not committed, and show its value.
+    // The explicit assignment is needed because displayText mirrors typed
+    // text while the user is typing: re-binding alone would keep it when
+    // `value` did not change (see TimelineView's showOffset()).
+    function showCommittedValue(box) {
+        var field = box.contentItem as TextInput
+        if (!field)
+            return
+        field.text = box.textFromValue(box.value, box.locale)
+        field.text = Qt.binding(function() { return box.displayText })
+    }
+
     // A template picked in the Template combo failed to load (corrupt or
     // unreadable .utp). main.qml owns the error dialog.
     signal templateLoadFailed(string path)
@@ -228,6 +240,17 @@ Item {
     // Update reactive properties when selection or cells change
     onSelectedCellIdChanged: {
         updateCurrentProperties()
+        // Catch-all for the editing scope. Typed SpinBox text commits on
+        // Enter or focus loss; the click handlers that change the
+        // selection take focus first, so the pending value lands on the
+        // cell it was typed for. Any route that does NOT (a template load,
+        // a hidden cell dropping the selection, a platform where the click
+        // moves no focus) ends up here: the typed-but-uncommitted text is
+        // discarded and the boxes show the new scope's values, so it can
+        // never be applied to the wrong cell. Runs after
+        // updateCurrentProperties() so the boxes already hold the new values.
+        showCommittedValue(fontSizeSpinBox)
+        showCommittedValue(shadowSizeSpinBox)
     }
 
     Connections {
@@ -376,6 +399,11 @@ Item {
                     Component.onCompleted: rebuild()
 
                     onActivated: {
+                        // Focus first, explicitly (for any style or platform
+                        // where the click itself moves no focus): a half-typed
+                        // Size / Shadow size must commit to the old scope
+                        // before it changes.
+                        scopeCombo.forceActiveFocus()
                         if (root.generator)
                             root.generator.selectedCellId =
                                     currentIndex <= 0 ? "" : ids[currentIndex - 1]
@@ -890,6 +918,11 @@ Item {
                         }
 
                         onActivated: function(index) {
+                            // Focus first (see scopeCombo): text half-typed
+                            // into Size / Shadow size commits to the template
+                            // it was typed for, which the load then replaces —
+                            // never onto the template being loaded.
+                            templateSelector.forceActiveFocus()
                             if (!root.generator)
                                 return
                             var path = root.generator.getTemplatePath(index)

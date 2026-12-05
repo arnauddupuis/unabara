@@ -43,6 +43,8 @@ Config::Config(QObject *parent)
     , m_videoCodec("vp9")
     , m_videoQuality("standard")
     , m_videoFrameRate(30.0)
+    , m_uiLook("unabara")
+    , m_uiColorScheme("system")
     , m_showPO2Cell1(false)
     , m_showPO2Cell2(false)
     , m_showPO2Cell3(false)
@@ -483,6 +485,35 @@ void Config::setCheckUpdatesOnStartup(bool check)
     }
 }
 
+// Appearance (Settings tab): eager, like the other Settings-tab keys.
+QString Config::uiLook() const
+{
+    return m_uiLook;
+}
+
+void Config::setUiLook(const QString &look)
+{
+    if (m_uiLook != look) {
+        m_uiLook = look;
+        persistNow("ui/look", m_uiLook);
+        emit uiLookChanged();
+    }
+}
+
+QString Config::uiColorScheme() const
+{
+    return m_uiColorScheme;
+}
+
+void Config::setUiColorScheme(const QString &scheme)
+{
+    if (m_uiColorScheme != scheme) {
+        m_uiColorScheme = scheme;
+        persistNow("ui/colorScheme", m_uiColorScheme);
+        emit uiColorSchemeChanged();
+    }
+}
+
 QString Config::whatsNewSeenVersion() const
 {
     return m_whatsNewSeenVersion;
@@ -889,6 +920,8 @@ void Config::loadConfig()
     // section name in ini files ("%General") and the value doesn't round-trip.
     m_checkUpdatesOnStartup = m_settings.value("app/checkUpdatesOnStartup", true).toBool();
     m_whatsNewSeenVersion = m_settings.value("app/whatsNewSeenVersion", QString()).toString();
+    m_uiLook = m_settings.value("ui/look", "unabara").toString();
+    m_uiColorScheme = m_settings.value("ui/colorScheme", "system").toString();
 
     // Load per-video overlay layouts
     {
@@ -1067,6 +1100,8 @@ void Config::saveConfig()
     m_settings.setValue("profile/gridShowLabels", m_profileGridShowLabels);
     m_settings.setValue("profile/colorSchemePolicy", m_profileColorSchemePolicy);
     m_settings.setValue("app/checkUpdatesOnStartup", m_checkUpdatesOnStartup);
+    m_settings.setValue("ui/look", m_uiLook);
+    m_settings.setValue("ui/colorScheme", m_uiColorScheme);
     m_settings.setValue("app/whatsNewSeenVersion", m_whatsNewSeenVersion);
 
     // Save per-video overlay layouts

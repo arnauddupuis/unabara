@@ -139,7 +139,10 @@ jobs:
         }
         cd package
         $env:PATH = "$env:Qt6_DIR\bin;$env:PATH"
-        windeployqt unabara.exe --release --no-translations --qmldir=../../src/ui/qml
+        # Two QML trees to scan: the app's screens and our own controls
+        # style (src/ui/style), whose icons need QtQuick.Shapes. --qmldir
+        # may repeat (windeployqt collects every value).
+        windeployqt unabara.exe --release --no-translations --qmldir=../../src/ui/qml --qmldir=../../src/ui/style
         cd ..
         mv package unabara-windows-${{ needs.determine-version.outputs.version }}
 
@@ -325,7 +328,10 @@ jobs:
         cd ${{github.workspace}}/build-universal
 
         # Use macdeployqt to create the DMG with all dependencies
-        macdeployqt bin/unabara.app -dmg -verbose=3 -qmldir=${{github.workspace}}/src/ui/qml
+        # Two QML trees to scan: the app's screens and our own controls
+        # style (src/ui/style), whose icons need QtQuick.Shapes. -qmldir=
+        # may repeat (macdeployqt collects every occurrence).
+        macdeployqt bin/unabara.app -dmg -verbose=3 -qmldir=${{github.workspace}}/src/ui/qml -qmldir=${{github.workspace}}/src/ui/style
 
         # Rename DMG to include version
         mv bin/unabara.dmg unabara-macos-universal-${{ needs.determine-version.outputs.version }}.dmg

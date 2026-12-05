@@ -63,6 +63,10 @@ Item {
     // visible; otherwise we just mark it dirty and regenerate on switch.
     property bool renderDirty: true
 
+    // Space left round the template art on BOTH pages (Edit and Render show
+    // it in the same box, so a mode switch moves nothing).
+    readonly property int artMargin: 10
+
     function refreshRender() {
         if (root.mode === 1 && root.tabActive && root.dive) {
             renderTimer.restart()
@@ -324,6 +328,7 @@ Item {
                 // Edit page: interactive cell editor
                 InteractiveOverlayPreview {
                     id: interactivePreview
+                    artMargin: root.artMargin
                     generator: root.generator
                     dive: root.dive
                     timePoint: root.timeline ? root.timeline.currentTime : 0.0
@@ -375,8 +380,9 @@ Item {
 
                     Image {
                         id: renderImage
+                        objectName: "renderArt"
                         anchors.fill: parent
-                        anchors.margins: 10
+                        anchors.margins: root.artMargin
                         fillMode: Image.PreserveAspectFit
                         cache: false
                         asynchronous: true

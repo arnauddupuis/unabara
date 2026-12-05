@@ -577,6 +577,7 @@ private slots:
     void segmentedSwitchFollowsTheTheme();
     void overlayCanvasModeStripAndGround();
     void overlayCanvasRefreshesOnlyWhileShown();
+    void overlayCanvasShowsTheArtAtOneSizeInBothModes();
     void sidePanelCollapsesAndRestores();
     void emptyStateWithAndWithoutAction();
     void tabsZeroAndOneShareTheSidePanel();
@@ -2750,6 +2751,52 @@ void AppChromeTest::overlayCanvasRefreshesOnlyWhileShown()
     generator->setProperty("selectedCellId", QString());
     canvas->setProperty("dive", QVariant());
     settle();
+}
+
+// Edit and Render show the same template art: both pages give it the same
+// box (the canvas minus one margin), so it has one size and one place and a
+// mode switch moves nothing. Render used to inset it by 10 px, Edit by 0:
+// the art jumped by about 2.4 % on every switch.
+void AppChromeTest::overlayCanvasShowsTheArtAtOneSizeInBothModes()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QQmlContext context(m_engine->rootContext());
+    QScopedPointer<QObject> config(create("import QtQuick\nQtObject {\n"
+                                          "    property int unitSystem: 0\n"
+                                          "    function sectionExpanded(k, d) { return d }\n"
+                                          "    function setSectionExpanded(k, e) {}\n}\n"));
+    QVERIFY(config);
+    context.setContextProperty(QStringLiteral("config"), config.data());
+    QScopedPointer<QQuickItem> canvas(createScene(QByteArray("import QtQuick\n"
+        "OverlayCanvas {\n"
+        "    width: 900\n"
+        "    height: 500\n"
+        "    tabActive: true\n"
+        "    timeline: QtObject { property real currentTime: 0 }\n"
+        "    cellModel: ListModel { function updateFromGenerator(g, d, t) {} }\n"
+        "    generator: ") + kGeneratorStub + "\n}\n",
+        QStringLiteral("app_chrome_test_canvas_art_scene.qml"), &context));
+    QVERIFY(canvas);
+    QObject dive;
+    canvas->setProperty("dive", QVariant::fromValue<QObject*>(&dive));
+    settle();
+    QQuickItem* editArt = namedItem(canvas.data(), QStringLiteral("editArt"));
+    QQuickItem* renderArt = namedItem(canvas.data(), QStringLiteral("renderArt"));
+    QVERIFY(editArt && renderArt);
+    const auto box = [&](QQuickItem* art) {
+        return art->mapRectToItem(canvas.data(), QRectF(0, 0, art->width(), art->height()));
+    };
+    const QRectF edit = box(editArt);
+    canvas->setProperty("mode", 1);
+    settle();
+    const QRectF render = box(renderArt);
+    QVERIFY2(edit.width() > 100 && edit.height() > 100, "the Edit page has no size");
+    QCOMPARE(render, edit);
+    // Both are PreserveAspectFit pictures of the same file in that box.
+    QCOMPARE(editArt->property("fillMode").toInt(), renderArt->property("fillMode").toInt());
+    // The box: the canvas area under the 42 px strip, 10 px in on each side
+    // (room for the resize handles of a cell at the art's edge).
+    QCOMPARE(edit, QRectF(10, 52, 880, 438));
 }
 
 // SidePanel inside a SplitView, as main.qml uses it on tabs 0 and 1: the

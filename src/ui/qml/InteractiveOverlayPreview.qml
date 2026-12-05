@@ -19,6 +19,11 @@ Item {
     property var overlappingCells: ({})  // Map of cellId -> bool (true if overlapping)
     property alias cellRepeater: cellRepeater  // Expose repeater for property access
     property int detectOverlapsCount: 0
+    // Space left round the template art, in px. The host sets it to the
+    // Render page's margin (OverlayCanvas.artMargin): both pages must show
+    // the art in the same box, or it jumps on every mode switch. It also
+    // keeps the resize handles of a cell at the art's edge on the canvas.
+    property real artMargin: 0
 
     // Alignment guides properties
     property var alignmentGuides: []  // Array of alignment guide objects
@@ -187,7 +192,9 @@ Item {
 
         Image {
             id: backgroundImage
+            objectName: "editArt"
             anchors.fill: parent
+            anchors.margins: interactivePreview.artMargin
             source: {
                 if (!generator) return ""
                 var path = generator.templatePath

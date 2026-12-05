@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import UnabaraTheme
 
 /**
  * Individual overlay cell component
@@ -19,7 +20,7 @@ Rectangle {
     property int cellType: 0
     property point cellPosition: Qt.point(0, 0)  // Normalized position (0.0-1.0)
     property bool cellVisible: true
-    property font cellFont: Qt.font({family: "DejaVu Sans", pointSize: 12})
+    property font cellFont: Qt.font({family: Theme.uiFamily, pointSize: 12})
     property color cellLabelColor: "white"
     property color cellValueColor: "white"
     property string displayText: ""

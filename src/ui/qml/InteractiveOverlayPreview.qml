@@ -1,4 +1,5 @@
 import QtQuick
+import UnabaraTheme
 
 /**
  * Interactive overlay preview component
@@ -182,7 +183,7 @@ Item {
     // Background image
     Rectangle {
         anchors.fill: parent
-        color: palette.dark
+        color: Theme.canvas
 
         Image {
             id: backgroundImage
@@ -287,7 +288,7 @@ Item {
                         }
 
                         // Draw grid lines
-                        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)"
+                        ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.3)
                         ctx.lineWidth = 1
 
                         // Vertical lines
@@ -337,9 +338,9 @@ Item {
 
                             // Choose color based on alignment type
                             if (guide.type.includes("center")) {
-                                ctx.strokeStyle = "rgba(255, 215, 0, 0.9)"  // Gold for center alignment
+                                ctx.strokeStyle = Qt.rgba(1, 215 / 255, 0, 0.9)  // Gold for center alignment
                             } else {
-                                ctx.strokeStyle = "rgba(0, 255, 255, 0.9)"  // Cyan for edge alignment
+                                ctx.strokeStyle = Qt.rgba(0, 1, 1, 0.9)  // Cyan for edge alignment
                             }
                             ctx.lineWidth = 2
 
@@ -547,7 +548,7 @@ Item {
     Text {
         anchors.centerIn: parent
         text: dive ? "" : "Load a dive to preview overlay"
-        color: palette.windowText
+        color: Theme.text
         font.pointSize: 14
         visible: !dive
     }

@@ -42,6 +42,8 @@ ApplicationWindow {
     // Off by default so the --shots sheets are byte-identical from run to
     // run; ui_style_test switches it on, and back off, around its checks.
     property bool animate: false
+    // The value the gallery's SegmentedSwitch shows (0 = Edit, 1 = Render).
+    property int segmentedMode: 0
     // A long combo list, like the app's font combo (Qt.fontFamilies()).
     readonly property var longList: {
         const families = []
@@ -455,6 +457,45 @@ ApplicationWindow {
                                 }
                             }
 
+                            // UnabaraTheme's SegmentedSwitch (the Edit / Render
+                            // control above the overlay canvas: a controlled
+                            // component, the page owns the value) and the two
+                            // heading sizes of chunk 5's sidebar frame.
+                            Section {
+                                title: "SegmentedSwitch, sidebar / section titles"
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: 16
+                                    SegmentedSwitch {
+                                        objectName: "probe_segmentedSwitch"
+                                        model: [ { text: "Edit", toolTip: "Interactive editor" },
+                                                 { text: "Render", toolTip: "Exact render" } ]
+                                        currentIndex: win.segmentedMode
+                                        onActivated: (index) => win.segmentedMode = index
+                                    }
+                                    Text {
+                                        objectName: "probe_titleFont"
+                                        text: "Overlay Editor"
+                                        color: Theme.text
+                                        font.family: Theme.headFamily
+                                        font.pixelSize: Theme.titlePx
+                                        font.weight: Theme.headWeightOn
+                                        font.capitalization: Theme.headCaps ? Font.AllUppercase : Font.MixedCase
+                                        font.letterSpacing: Theme.headSpacing
+                                    }
+                                    Text {
+                                        objectName: "probe_sectionFont"
+                                        text: "Text"
+                                        color: Theme.sectionHead
+                                        font.family: Theme.headFamily
+                                        font.pixelSize: Theme.sectionPx
+                                        font.weight: Theme.headWeightOn
+                                        font.capitalization: Theme.headCaps ? Font.AllUppercase : Font.MixedCase
+                                        font.letterSpacing: Theme.headSpacing
+                                    }
+                                }
+                            }
+
                             Section {
                                 title: "Frame, Label, ItemDelegate"
                                 Frame {
@@ -787,7 +828,7 @@ ApplicationWindow {
                     rowSpacing: 3
                     Repeater {
                         model: ["bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border",
-                                "text", "dim", "off", "accent", "textOnAccent", "tabOn", "clockColor",
+                                "text", "dim", "off", "accent", "textOnAccent", "tabOn", "clockColor", "sectionHead",
                                 "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint",
                                 "scrim", "scrimModeless", "chartFill",
                                 "video", "videoText", "warn", "warnText", "ok", "okText", "bad", "badText",

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Cells list ("layers panel") for the overlay inspector.
@@ -10,7 +11,13 @@ import QtQuick.Layouts
  * canvas owns that wiring), the field name (click to select the cell on the
  * canvas), and override badges showing per-cell font/color/shadow
  * customizations. Badge colors match the corner dots drawn on the canvas
- * cells (cyan/magenta/orange).
+ * cells (cyan/magenta/orange), with a 1 px Theme.dim ring so they stay
+ * visible on a light panel.
+ *
+ * Selected row: Theme.tint ground and a 3 px Theme.accent bar at its left
+ * edge, the name in Theme.text (the ticked eye box keeps its accent fill,
+ * readable against the tint); hovered row: Theme.ctlHover; a hidden cell's
+ * name in Theme.dim.
  *
  * Tank pressure is special: one master checkbox drives all tank cells
  * (their number depends on the dive), with one selectable row per existing
@@ -83,6 +90,7 @@ ColumnLayout {
     // One list row: [eye] Name  ●●● (override badges)
     component FieldRow: Rectangle {
         id: row
+        objectName: "cellRow"
 
         property string cellId: ""
         property string flagName: ""      // "" = row has no visibility flag of its own
@@ -99,11 +107,23 @@ ColumnLayout {
         }
 
         Layout.fillWidth: true
-        implicitHeight: 28
-        radius: 4
-        color: isSelected ? palette.highlight
+        implicitHeight: Theme.ctlHeight
+        radius: Theme.radius
+        color: isSelected ? Theme.tint
                           : (rowMouse.containsMouse && selectable && fieldVisible
-                             ? palette.midlight : "transparent")
+                             ? Theme.ctlHover : "transparent")
+
+        // The selection bar.
+        Rectangle {
+            objectName: "cellRowBar"
+            visible: row.isSelected
+            x: 0
+            y: 4
+            width: 3
+            height: parent.height - 8
+            radius: 1.5
+            color: Theme.accent
+        }
 
         MouseArea {
             id: rowMouse
@@ -117,14 +137,14 @@ ColumnLayout {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 4
-            // Generous right margin: the sidebar ScrollView's scrollbar
-            // overlays the content, and the badges must stay clear of it.
-            anchors.rightMargin: 20
+            // Clear of the selection bar; the badges end at the row's edge
+            // (the scroll bar lies over the section body's padding).
+            anchors.leftMargin: 8
             spacing: 6
 
             CheckBox {
                 id: eye
+                objectName: "cellRowEye"
                 visible: row.flagName !== ""
                 Layout.preferredWidth: visible ? implicitWidth : 0
                 ToolTip.visible: hovered
@@ -147,11 +167,11 @@ ColumnLayout {
             }
 
             Label {
+                objectName: "cellRowName"
                 text: row.displayName
                 elide: Text.ElideRight
                 Layout.fillWidth: true
-                opacity: row.fieldVisible ? 1.0 : 0.45
-                color: row.isSelected ? palette.highlightedText : palette.windowText
+                color: row.fieldVisible ? Theme.text : Theme.dim
             }
 
             // Override badges — same colors as the canvas corner dots
@@ -166,10 +186,13 @@ ColumnLayout {
                       has: function(g, id) { return g.getCellHasCustomShadow(id) } }
                 ]
                 delegate: Rectangle {
+                    objectName: "cellRowBadge"
                     width: 8
                     height: 8
                     radius: 4
                     color: modelData.color
+                    border.width: 1
+                    border.color: Theme.dim
                     visible: {
                         panel.rev
                         return panel.generator && row.cellId !== ""
@@ -188,11 +211,12 @@ ColumnLayout {
     }
 
     component GroupHeader: Label {
+        objectName: "cellGroupCaption"
         Layout.fillWidth: true
         Layout.topMargin: 6
         font.pixelSize: 11
         font.bold: true
-        opacity: 0.6
+        color: Theme.dim
     }
 
     GroupHeader { text: qsTr("STANDARD") }

@@ -738,125 +738,28 @@ ApplicationWindow {
                         }
 
                         // Overlay Editor Panel. Collapsible from its own
-                        // header (replaces the old toolbar-wide toggle);
-                        // collapsed it shrinks to a slim strip so the expand
-                        // chevron stays discoverable.
-                        Rectangle {
+                        // title bar; collapsed it shrinks to a slim strip so
+                        // the expand chevron stays discoverable.
+                        SidePanel {
                             id: overlayEditorPanel
-                            SplitView.preferredWidth: 420
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 300
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: Theme.bg
-                            border.color: Theme.border
-                            border.width: 1
+                            title: qsTr("Overlay Editor")
+                            showTip: qsTr("Show the overlay editor")
+                            hideTip: qsTr("Hide the overlay editor")
+                            initialWidth: 420
+                            minimumExpandedWidth: 300
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 420
-                            onCollapsedChanged: {
-                                // SplitView writes preferredWidth when the user
-                                // drags the handle, so restore it imperatively.
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    overlayEditorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    overlayEditorPanel.SplitView.preferredWidth = expandedWidth
+                            OverlayEditor {
+                                id: overlayEditor
+                                width: overlayEditorPanel.availableWidth
+                                generator: overlayGenerator
+                                onTemplateLoadFailed: function(path) {
+                                    messageDialog.title = qsTr("Template Error")
+                                    messageDialog.message = qsTr("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable. The previous template is still active.").arg(path)
+                                    messageDialog.open()
                                 }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — same affordance as the
-                                // inspector's collapsible sections (visible bar,
-                                // hover highlight, full-row hit area). The beta
-                                // panel found the bare chevron button invisible
-                                // while the section idiom was understood by all.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: overlayEditorHeaderMouse.containsMouse ? Theme.panel : Theme.border
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: overlayEditorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Overlay Editor")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !overlayEditorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: overlayEditorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: overlayEditorPanel.collapsed = !overlayEditorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: overlayEditorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: overlayEditorPanel.collapsed
-                                                  ? qsTr("Show the overlay editor")
-                                                  : qsTr("Hide the overlay editor")
-                                }
-
-                                ScrollView {
-                                    id: overlayEditorScroll
-                                    visible: !overlayEditorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: overlayEditor.implicitHeight
-
-                                    // Scroll an inspector control into view (What's
-                                    // New "Show me" targets can sit below the fold).
-                                    function ensureItemVisible(item) {
-                                        var flickable = contentItem as Flickable
-                                        if (!flickable)
-                                            return
-                                        var y = item.mapToItem(overlayEditor, 0, 0).y
-                                        flickable.contentY = Math.max(0, Math.min(
-                                            y - 8, flickable.contentHeight - flickable.height))
-                                    }
-
-                                    OverlayEditor {
-                                        id: overlayEditor
-                                        width: overlayEditorScroll.availableWidth
-                                        generator: overlayGenerator
-                                        onTemplateLoadFailed: function(path) {
-                                            messageDialog.title = qsTr("Template Error")
-                                            messageDialog.message = qsTr("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable. The previous template is still active.").arg(path)
-                                            messageDialog.open()
-                                        }
-                                        timeline: timelineView.timeline
-                                        dive: mainWindow.currentDive
-                                        cellModel: overlayCellModel
-                                    }
-                                }
-
-                                // Keeps the header pinned to the top while the
-                                // ScrollView is hidden (a lone layout child
-                                // gets vertically centered otherwise).
-                                Item {
-                                    visible: overlayEditorPanel.collapsed
-                                    Layout.fillHeight: true
-                                }
+                                timeline: timelineView.timeline
+                                dive: mainWindow.currentDive
+                                cellModel: overlayCellModel
                             }
                         }
                     } // end Tab 1 SplitView (mainContentArea)
@@ -866,20 +769,22 @@ ApplicationWindow {
                         id: profileTab
                         orientation: Qt.Horizontal
 
-                        // Preview area
-                        Item {
+                        // Preview area, on the canvas ground (no strip).
+                        Rectangle {
                             id: profilePreviewArea
                             SplitView.fillWidth: true
                             SplitView.minimumWidth: 400
+                            color: Theme.canvas
 
+                            // The picture's bounds: 95 % of the area. No frame
+                            // of its own: the 1 px frame hugs the PAINTED
+                            // picture (profileImageFrame below).
                             Rectangle {
                                 id: profilePreviewFrame
                                 anchors.centerIn: parent
                                 width: parent.width * 0.95
                                 height: parent.height * 0.95
                                 color: "transparent"
-                                border.color: Theme.border
-                                border.width: 1
                                 visible: mainWindow.hasActiveDive
 
                                 // Double-buffered preview: two Image elements share the
@@ -1053,107 +958,65 @@ ApplicationWindow {
                                 }
                             }
 
+                            // A 1 px frame just outside the picture the visible
+                            // buffer paints, on whole pixels; only with a dive
+                            // and once something is painted. PreserveAspectFit
+                            // centres the picture in the buffer's box at an
+                            // offset TRUNCATED to a whole number (measured on Qt
+                            // 6.8.3 and 6.10.3), so the frame follows that: near
+                            // edge = box + trunc(slack / 2), far edge = near +
+                            // painted size. Assuming an untruncated centre left
+                            // one or two pixels of canvas between picture and
+                            // frame on the right and bottom.
+                            Rectangle {
+                                id: profileImageFrame
+                                objectName: "profileImageFrame"
+                                readonly property Image shown: profilePreviewImage.useA ? bufferA : bufferB
+                                readonly property real boxX: profilePreviewFrame.x + profilePreviewImage.x
+                                readonly property real boxY: profilePreviewFrame.y + profilePreviewImage.y
+                                readonly property real nearX: boxX + Math.trunc((profilePreviewImage.width - shown.paintedWidth) / 2)
+                                readonly property real nearY: boxY + Math.trunc((profilePreviewImage.height - shown.paintedHeight) / 2)
+                                readonly property real x0: Math.ceil(nearX - 0.5) - 1
+                                readonly property real y0: Math.ceil(nearY - 0.5) - 1
+                                readonly property real x1: Math.ceil(nearX + shown.paintedWidth - 0.5) + 1
+                                readonly property real y1: Math.ceil(nearY + shown.paintedHeight - 0.5) + 1
+                                // profilePreviewFrame.visible, not mainWindow.hasActiveDive
+                                // again: one binding on the context property less to
+                                // complain at teardown.
+                                visible: profilePreviewFrame.visible && shown.paintedWidth > 0 && shown.paintedHeight > 0
+                                x: x0
+                                y: y0
+                                width: x1 - x0
+                                height: y1 - y0
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Theme.dim
+                            }
+
                             // Placeholder when no dive is loaded
-                            Label {
-                                anchors.centerIn: parent
+                            EmptyState {
+                                objectName: "noDiveProfileState"
+                                anchors.fill: parent
                                 visible: !mainWindow.hasActiveDive
-                                text: qsTr("Import a dive log to see the profile")
-                                font.pixelSize: 16
-                                color: Theme.dim
+                                title: qsTr("No Dive Data Loaded")
+                                hint: qsTr("Import a dive log to see the profile")
                             }
                         }
 
-                        // Editor sidebar — same collapse behavior as the
+                        // Editor sidebar — the same component as the
                         // overlay editor panel on tab 0.
-                        Rectangle {
+                        SidePanel {
                             id: profileEditorPanel
-                            SplitView.preferredWidth: 400
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 280
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: Theme.bg
-                            border.color: Theme.border
-                            border.width: 1
+                            title: qsTr("Profile Editor")
+                            showTip: qsTr("Show the profile editor")
+                            hideTip: qsTr("Hide the profile editor")
+                            initialWidth: 400
+                            minimumExpandedWidth: 280
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 400
-                            onCollapsedChanged: {
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    profileEditorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    profileEditorPanel.SplitView.preferredWidth = expandedWidth
-                                }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — see the overlay editor
-                                // panel header above for the rationale.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: profileEditorHeaderMouse.containsMouse ? Theme.panel : Theme.border
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: profileEditorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Profile Editor")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !profileEditorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: profileEditorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: profileEditorPanel.collapsed = !profileEditorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: profileEditorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: profileEditorPanel.collapsed
-                                                  ? qsTr("Show the profile editor")
-                                                  : qsTr("Hide the profile editor")
-                                }
-
-                                ScrollView {
-                                    id: profileEditorScroll
-                                    visible: !profileEditorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: profileEditor.implicitHeight
-
-                                    ProfileEditor {
-                                        id: profileEditor
-                                        width: profileEditorScroll.availableWidth
-                                        generator: profileGenerator
-                                    }
-                                }
-
-                                Item {
-                                    visible: profileEditorPanel.collapsed
-                                    Layout.fillHeight: true
-                                }
+                            ProfileEditor {
+                                id: profileEditor
+                                width: profileEditorPanel.availableWidth
+                                generator: profileGenerator
                             }
                         }
                     }
@@ -2999,7 +2862,7 @@ ApplicationWindow {
                 var item = overlayEditor.showMeTarget(target)
                 if (item) {
                     Qt.callLater(function() {
-                        overlayEditorScroll.ensureItemVisible(item)
+                        overlayEditorPanel.ensureItemVisible(item)
                         showMeFlash.flash(item)
                     })
                 }
@@ -3049,11 +2912,21 @@ ApplicationWindow {
         function begin() {
             if (!target || !target.visible)
                 return
+            // 3 px outside the target, but never outside the window: a
+            // target that reaches the window edge (the sidebar sections do)
+            // would otherwise lose that side of its frame.
             var pos = target.mapToItem(showMeFlash.parent, 0, 0)
-            x = pos.x - 3
-            y = pos.y - 3
-            width = target.width + 6
-            height = target.height + 6
+            var left = Math.max(0, pos.x - 3)
+            var top = Math.max(0, pos.y - 3)
+            var right = Math.min(showMeFlash.parent.width, pos.x + target.width + 3)
+            var bottom = Math.min(showMeFlash.parent.height, pos.y + target.height + 3)
+            // A target wholly outside the window has nothing to frame.
+            if (right <= left || bottom <= top)
+                return
+            x = left
+            y = top
+            width = right - left
+            height = bottom - top
             visible = true
             flashAnimation.restart()
         }

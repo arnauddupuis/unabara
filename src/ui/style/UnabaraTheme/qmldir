@@ -5,3 +5,4 @@ UIcon 1.0 UIcon.qml
 UIconText 1.0 UIconText.qml
 FocusRing 1.0 FocusRing.qml
 Wordmark 1.0 Wordmark.qml
+SegmentedSwitch 1.0 SegmentedSwitch.qml

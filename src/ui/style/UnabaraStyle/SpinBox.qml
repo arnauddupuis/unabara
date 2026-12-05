@@ -42,6 +42,9 @@ T.SpinBox {
     hoverEnabled: true
     inputMethodHints: Qt.ImhFormattedNumbersOnly
     font.family: Theme.numFamily
+    // The number size of the look (Share Tech Mono runs small: 14 px in the
+    // Unabara look, 13 elsewhere). A site's own font.* still wins.
+    font.pixelSize: Theme.numPx
 
     verticalPadding: 0
     leftPadding: control.mirrored ? control.arrowsWidth + 6 : 8

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Unified canvas for the Dive Computer Overlay tab.
@@ -30,8 +31,9 @@ Item {
     // re-render this canvas while it is hidden.
     property bool tabActive: false
 
-    // 0 = Edit, 1 = Render
-    readonly property alias mode: modeTabs.currentIndex
+    // 0 = Edit, 1 = Render. The single source of truth: the mode switch
+    // only shows it and asks for a change (a controlled component).
+    property int mode: 0
 
     // Emitted by the no-dive placeholder's Import button.
     signal importRequested()
@@ -221,69 +223,68 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Mode strip: Edit/Render toggle + Edit-mode canvas tools
+        // Mode strip (approved mock, mock.css .sub): 42 px including its 1 px
+        // rule, on the window ground; the Edit / Render switch, then the
+        // Edit-mode canvas tools (Snap to grid + its spacing as one group).
         Rectangle {
+            id: strip
+            objectName: "modeStrip"
             Layout.fillWidth: true
-            implicitHeight: stripRow.implicitHeight + 8
-            color: palette.window
+            implicitHeight: 42
+            color: Theme.bg
 
             RowLayout {
                 id: stripRow
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
-                spacing: 8
+                anchors.leftMargin: 12
+                anchors.rightMargin: 12
+                // A 28 px row on whole pixels: 7 above, 6 + the rule below.
+                anchors.topMargin: 7
+                anchors.bottomMargin: 7
+                spacing: 16
 
-                TabBar {
-                    id: modeTabs
-                    Layout.preferredWidth: implicitWidth
+                SegmentedSwitch {
+                    objectName: "modeSwitch"
+                    model: [
+                        { text: qsTr("Edit"),
+                          toolTip: qsTr("Interactive editor: drag cells to position them") },
+                        { text: qsTr("Render"),
+                          toolTip: qsTr("Exact render, as it will be exported. Click a cell to edit it.") }
+                    ]
+                    currentIndex: root.mode
+                    onActivated: (index) => root.mode = index
+                }
 
-                    TabButton {
-                        text: qsTr("Edit")
-                        width: implicitWidth + 16
+                RowLayout {
+                    visible: root.mode === 0
+                    spacing: 8
+
+                    CheckBox {
+                        enabled: root.dive !== null
+                        text: qsTr("Snap to grid")
+                        checked: root.generator ? root.generator.snapToGrid : false
+                        onToggled: {
+                            if (root.generator)
+                                root.generator.snapToGrid = checked
+                        }
+                    }
+
+                    SpinBox {
+                        objectName: "gridSpacingBox"
+                        enabled: root.dive !== null
+                                 && root.generator && root.generator.snapToGrid
+                        from: 5
+                        to: 100
+                        stepSize: 5
+                        value: root.generator ? root.generator.gridSpacing : 10
+                        onValueModified: {
+                            if (root.generator)
+                                root.generator.gridSpacing = value
+                        }
                         ToolTip.visible: hovered
                         ToolTip.delay: 500
-                        ToolTip.text: qsTr("Interactive editor: drag cells to position them")
+                        ToolTip.text: qsTr("Grid spacing (px)")
                     }
-                    TabButton {
-                        text: qsTr("Render")
-                        width: implicitWidth + 16
-                        ToolTip.visible: hovered
-                        ToolTip.delay: 500
-                        ToolTip.text: qsTr("Exact render, as it will be exported. Click a cell to edit it.")
-                    }
-                }
-
-                ToolSeparator {
-                    visible: root.mode === 0
-                }
-
-                CheckBox {
-                    visible: root.mode === 0
-                    enabled: root.dive !== null
-                    text: qsTr("Snap to grid")
-                    checked: root.generator ? root.generator.snapToGrid : false
-                    onToggled: {
-                        if (root.generator)
-                            root.generator.snapToGrid = checked
-                    }
-                }
-
-                SpinBox {
-                    visible: root.mode === 0
-                    enabled: root.dive !== null
-                             && root.generator && root.generator.snapToGrid
-                    from: 5
-                    to: 100
-                    stepSize: 5
-                    value: root.generator ? root.generator.gridSpacing : 10
-                    onValueModified: {
-                        if (root.generator)
-                            root.generator.gridSpacing = value
-                    }
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: qsTr("Grid spacing (px)")
                 }
 
                 CheckBox {
@@ -298,6 +299,15 @@ Item {
                 }
 
                 Item { Layout.fillWidth: true }
+            }
+
+            // The strip's rule.
+            Rectangle {
+                objectName: "modeStripRule"
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 1
+                color: Theme.border
             }
         }
 
@@ -360,7 +370,8 @@ Item {
 
                 // Render page: the C++ generator's exact output
                 Rectangle {
-                    color: palette.dark
+                    objectName: "renderPage"
+                    color: Theme.canvas
 
                     Image {
                         id: renderImage
@@ -374,6 +385,7 @@ Item {
                     // Click a cell to jump back to Edit mode with it selected
                     // (clicking empty space just switches, clearing selection).
                     MouseArea {
+                        objectName: "renderClickArea"
                         anchors.fill: renderImage
                         enabled: root.mode === 1 && root.dive !== null
 
@@ -399,7 +411,7 @@ Item {
                                 }
                             }
                             root.forceActiveFocus()
-                            modeTabs.currentIndex = 0
+                            root.mode = 0
                             if (root.generator)
                                 root.generator.selectedCellId = cellId
                         }
@@ -408,31 +420,13 @@ Item {
             }
 
             // Placeholder when no dive is loaded
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width * 0.6
-                height: Math.min(parent.height * 0.5, placeholderColumn.implicitHeight + 60)
-                color: palette.window
-                radius: 10
+            EmptyState {
+                objectName: "noDiveState"
+                anchors.fill: parent
                 visible: root.dive === null
-
-                ColumnLayout {
-                    id: placeholderColumn
-                    anchors.centerIn: parent
-                    spacing: 20
-
-                    Label {
-                        text: qsTr("No Dive Data Loaded")
-                        font.pixelSize: 24
-                        Layout.alignment: Qt.AlignHCenter
-                    }
-
-                    Button {
-                        text: qsTr("Import Dive Log")
-                        Layout.alignment: Qt.AlignHCenter
-                        onClicked: root.importRequested()
-                    }
-                }
+                title: qsTr("No Dive Data Loaded")
+                actionText: qsTr("Import Dive Log")
+                onAction: root.importRequested()
             }
         }
     }

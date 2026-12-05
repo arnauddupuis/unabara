@@ -81,13 +81,16 @@ QtObject {
     readonly property var typeRoles: ({
         neutral:  { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
                     headWeightOn: 700, caps: false, spacing: 0, tabAccent: false,
-                    clockPx: 13, clockWeight: 700, clockAccent: false },
+                    clockPx: 13, clockWeight: 700, clockAccent: false,
+                    titlePx: 13, sectionPx: 12, sectionAccent: false, numPx: 13 },
         deepblue: { head: "DejaVu Sans", num: "DejaVu Sans", headPx: 13, headWeight: 400,
                     headWeightOn: 700, caps: false, spacing: 0, tabAccent: true,
-                    clockPx: 13, clockWeight: 700, clockAccent: false },
+                    clockPx: 13, clockWeight: 700, clockAccent: false,
+                    titlePx: 13, sectionPx: 12, sectionAccent: false, numPx: 13 },
         unabara:  { head: "Orbitron", num: "Share Tech Mono", headPx: 11, headWeight: 600,
                     headWeightOn: 600, caps: true, spacing: 1.1, tabAccent: true,
-                    clockPx: 16, clockWeight: 400, clockAccent: true }
+                    clockPx: 16, clockWeight: 400, clockAccent: true,
+                    titlePx: 12, sectionPx: 11, sectionAccent: true, numPx: 14 }
     })
 
     readonly property var p: palettes[paletteOf[lookId] + (dark ? "Dark" : "Light")]
@@ -136,6 +139,9 @@ QtObject {
     // The timeline's time readout (with clockPx / clockWeight below): the
     // accent in the Unabara look, plain text in the two others.
     readonly property color clockColor: t.clockAccent ? accent : text
+    // The title of a collapsible section (and its chevron): the accent in
+    // the Unabara look, plain text in the two others (mock.css .sec-h).
+    readonly property color sectionHead: t.sectionAccent ? accent : text
 
     // ── meaning colours (the app's existing semantic colours) ────────────
     // Identical in every look. The *Text variants are for text and thin
@@ -164,6 +170,12 @@ QtObject {
     // The timeline's time readout, in numFamily (colour: clockColor).
     readonly property int clockPx: t.clockPx
     readonly property int clockWeight: t.clockWeight
+    // Heading-role sizes (headFamily, headWeightOn, headCaps, headSpacing):
+    // a sidebar title (mock.css .side-h) and a section title (.sec-h).
+    readonly property int titlePx: t.titlePx
+    readonly property int sectionPx: t.sectionPx
+    // Size of the numbers in a field (SpinBox), in numFamily.
+    readonly property int numPx: t.numPx
     // The UNABARA wordmark is the logo: always Orbitron, in every look.
     readonly property string brandFamily: "Orbitron"
 

@@ -177,6 +177,13 @@ struct Expect {
     int clockPx;
     int clockWeight;
     bool clockAccent;
+    // Chunk 5: heading-role sizes of a sidebar title and of a section
+    // title, whether a section title is drawn in the accent (else in
+    // text), and the size of the numbers in a field.
+    int titlePx;
+    int sectionPx;
+    bool sectionAccent;
+    int numPx;
 };
 
 Expect expectedFor(const QString& look, const QString& scheme)
@@ -184,18 +191,21 @@ Expect expectedFor(const QString& look, const QString& scheme)
     const bool dark = scheme == QLatin1String("dark");
     if (look == QLatin1String("neutral"))
         return dark ? Expect{ "#1f2124", "#e3e5e8", "#7fb2dc", "#10161b", "DejaVu Sans", "DejaVu Sans", false,
-                              13, 700, false }
+                              13, 700, false, 13, 12, false, 13 }
                     : Expect{ "#eef0f1", "#1d2024", "#2b6a99", "#ffffff", "DejaVu Sans", "DejaVu Sans", false,
-                              13, 700, false };
+                              13, 700, false, 13, 12, false, 13 };
     const bool brandType = look == QLatin1String("unabara");
     const char* head = brandType ? "Orbitron" : "DejaVu Sans";
     const char* num = brandType ? "Share Tech Mono" : "DejaVu Sans";
     const int clockPx = brandType ? 16 : 13;
     const int clockWeight = brandType ? 400 : 700;
+    const int titlePx = brandType ? 12 : 13;
+    const int sectionPx = brandType ? 11 : 12;
+    const int numPx = brandType ? 14 : 13;
     return dark ? Expect{ "#071c2c", "#e6f1f9", "#3498db", "#04141f", head, num, brandType,
-                          clockPx, clockWeight, brandType }
+                          clockPx, clockWeight, brandType, titlePx, sectionPx, brandType, numPx }
                 : Expect{ "#e6f1f9", "#0a2f4b", "#1b6aa3", "#ffffff", head, num, brandType,
-                          clockPx, clockWeight, brandType };
+                          clockPx, clockWeight, brandType, titlePx, sectionPx, brandType, numPx };
 }
 
 // All palette tokens as literals (the first twelve from the approved
@@ -652,6 +662,7 @@ void UiStyleTest::liveSwitch()
         { QStringLiteral("tabOn"), look == QLatin1String("neutral") ? QLatin1String(e.text)
                                                                      : QLatin1String(e.accent) },
         { QStringLiteral("clockColor"), e.clockAccent ? QLatin1String(e.accent) : QLatin1String(e.text) },
+        { QStringLiteral("sectionHead"), e.sectionAccent ? QLatin1String(e.accent) : QLatin1String(e.text) },
     };
     for (auto it = meaning.cbegin(); it != meaning.cend(); ++it)
         QCOMPARE(hex(theme(it.key().toLatin1().constData())), it.value());
@@ -700,6 +711,16 @@ void UiStyleTest::liveSwitch()
     // The timeline clock's type roles (chunk 4), against literals.
     QCOMPARE(theme("clockPx").toInt(), e.clockPx);
     QCOMPARE(theme("clockWeight").toInt(), e.clockWeight);
+    // Chunk 5's type roles, against literals; and the SpinBox draws its
+    // numbers at numPx, in the number face.
+    QCOMPARE(theme("titlePx").toInt(), e.titlePx);
+    QCOMPARE(theme("sectionPx").toInt(), e.sectionPx);
+    QCOMPARE(theme("numPx").toInt(), e.numPx);
+    QObject* spin = find(QStringLiteral("ratchet_SpinBox"));
+    QVERIFY(spin);
+    QCOMPARE(spin->property("font").value<QFont>().pixelSize(), e.numPx);
+    QCOMPARE(resolvedFamily(QStringLiteral("ratchet_SpinBox")), QLatin1String(e.numFamily));
+    QCOMPARE(propertyAt(spin, { "contentItem" }, "font").value<QFont>().pixelSize(), e.numPx);
 }
 
 void UiStyleTest::openPopupsFollowSwitch()

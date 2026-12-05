@@ -455,6 +455,7 @@ private slots:
     void wordmarkIsOrbitronInEveryLook();
     void mainToolbarFollowsTheMock();
     void profilePreviewCatchesUpWhenItsTabShows();
+    void overlayCanvasCatchesUpWhenItsTabShows();
 
     void timelineBarAndCollapse();
     void timelineClockUsesTheClockTokens();
@@ -772,6 +773,38 @@ void AppChromeTest::profilePreviewCatchesUpWhenItsTabShows()
     // pulse tick's `running` still holds the previous tab's value here.
     QVERIFY2(!onTab.contains(QLatin1String(".running")),
              "the tab handler reads a Timer's derived `running` instead of its inputs");
+}
+
+// The same hole on the Dive Computer Overlay tab: OverlayCanvas skips every
+// refresh while its tab is hidden (onCurrentTimeChanged tests tabActive), so
+// it must refresh when the tab shows again — in Edit mode (the cell model)
+// and in Render mode alike. Before, onTabActiveChanged only re-rendered when
+// renderDirty was set, and the skipped refresh never set it: after a cursor
+// move on another tab both modes kept showing the old time until the next
+// move. A source pin (the file is not loaded here yet); checked in the real
+// app: rnd/UI_Research/chunk5/bugfix/.
+void AppChromeTest::overlayCanvasCatchesUpWhenItsTabShows()
+{
+    bool readOk = false;
+    QString code;
+    for (const SourceLine& line : readSource(QStringLiteral(APP_QML_DIR "/OverlayCanvas.qml"), &readOk))
+        code += line.code + QLatin1Char('\n');
+    QVERIFY(readOk);
+
+    // The hidden-tab guard is still there...
+    const QString onTime = functionBody(code, QStringLiteral("onCurrentTimeChanged"));
+    QVERIFY2(onTime.contains(QLatin1String("root.tabActive")),
+             "the canvas refreshes on every cursor move again, also while its tab is hidden");
+    // ...and showing the tab refreshes everything, whatever renderDirty says.
+    const qsizetype at = code.indexOf(QLatin1String("onTabActiveChanged:"));
+    QVERIFY2(at > 0, "no onTabActiveChanged handler in OverlayCanvas.qml");
+    const qsizetype open = code.indexOf(QLatin1Char('{'), at);
+    const qsizetype close = code.indexOf(QLatin1Char('}'), open);
+    QVERIFY(open > at && close > open);
+    const QString handler = code.mid(open, close - open + 1);
+    QVERIFY2(handler.contains(QLatin1String("refreshAll()")), qPrintable(handler));
+    QVERIFY2(!handler.contains(QLatin1String("renderDirty")),
+             "the catch-up depends on renderDirty, which a skipped refresh never sets");
 }
 
 void AppChromeTest::mainToolbarFollowsTheMock()

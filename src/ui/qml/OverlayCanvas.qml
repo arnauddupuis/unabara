@@ -79,8 +79,12 @@ Item {
             renderTimer.restart()
     }
     onTabActiveChanged: {
-        if (tabActive && mode === 1 && renderDirty)
-            renderTimer.restart()
+        // Nothing refreshes while the tab is hidden (see onCurrentTimeChanged
+        // below), so catch up when it shows again: the cursor may have moved
+        // on another tab. refreshAll() covers both modes — the cell model for
+        // Edit, and for Render the timer or the dirty flag.
+        if (tabActive)
+            refreshAll()
     }
 
     // Short debounce so bursts of property changes cost one render.

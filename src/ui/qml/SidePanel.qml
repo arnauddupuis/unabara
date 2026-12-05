@@ -65,6 +65,44 @@ Rectangle {
             y - 8, flickable.contentHeight - flickable.height))
     }
 
+    // Keyboard focus that lands on a control outside the view (Tab and
+    // Shift+Tab walk every control of the content, also the ones scrolled
+    // away) scrolls just far enough to show it, 8 px clear of the edge.
+    // Only the keyboard's focus: a click lands on a control that is in view
+    // already, and moving the content under the pointer during a press would
+    // be a fault of its own.
+    function followKeyboardFocus(item) {
+        var flickable = scroll.contentItem as Flickable
+        if (!flickable || panel.collapsed)
+            return
+        // The control holding the focus: the item itself, or the control it
+        // belongs to (the active focus item of a SpinBox is its text field;
+        // the focus reason is the control's).
+        var control = null
+        for (var p = item; p && p !== holder; p = p.parent) {
+            if (!control && p.focusReason !== undefined)
+                control = p
+        }
+        if (!p || !control)
+            return      // not in this panel, or nothing that tells how it got the focus
+        if (control.focusReason !== Qt.TabFocusReason && control.focusReason !== Qt.BacktabFocusReason)
+            return
+        var top = control.mapToItem(holder, 0, 0).y
+        var bottom = top + control.height
+        var last = Math.max(0, flickable.contentHeight - flickable.height)
+        if (top - 8 < flickable.contentY)
+            flickable.contentY = Math.max(0, top - 8)
+        else if (bottom + 8 > flickable.contentY + flickable.height)
+            flickable.contentY = Math.min(last, bottom + 8 - flickable.height)
+    }
+
+    Connections {
+        target: panel.Window.window
+        function onActiveFocusItemChanged() {
+            panel.followKeyboardFocus(panel.Window.window.activeFocusItem)
+        }
+    }
+
     SplitView.preferredWidth: initialWidth
     SplitView.minimumWidth: collapsed ? collapsedWidth : minimumExpandedWidth
     SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity

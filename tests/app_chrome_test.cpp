@@ -581,6 +581,7 @@ private slots:
     void overlayCanvasRefreshesOnlyWhileShown();
     void overlayCanvasShowsTheArtAtOneSizeInBothModes();
     void sidePanelCollapsesAndRestores();
+    void sidePanelFollowsKeyboardFocus();
     void emptyStateWithAndWithoutAction();
     void tabsZeroAndOneShareTheSidePanel();
     void showMeFlashWaitsForTheLayout();
@@ -3367,6 +3368,108 @@ QQuickItem* AppChromeTest::createEditorScene()
             QMetaObject::invokeMethod(it, "expandNow");
     settle();
     return split;
+}
+
+// Tab and Shift+Tab walk every control of the editor, also the ones scrolled
+// out of the sidebar's view: the panel must follow, or the user types into
+// something they cannot see. Only keyboard focus scrolls (a click lands on
+// a control that is in view already; moving the content under the pointer
+// during a press would be a bug of its own).
+void AppChromeTest::sidePanelFollowsKeyboardFocus()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> split(createEditorScene());
+    QVERIFY(split);
+    split->setHeight(420);
+    auto* panel = split->property("panel").value<QQuickItem*>();
+    auto* editor = split->property("editor").value<QQuickItem*>();
+    QVERIFY(panel && editor);
+    editor->property("generator").value<QObject*>()->setProperty("selectedCellId", QStringLiteral("depth"));
+    settle();
+    QQuickItem* scroll = namedItem(panel, QStringLiteral("sidePanelScroll"));
+    QVERIFY(scroll);
+    auto* flickable = scroll->property("contentItem").value<QQuickItem*>();
+    QVERIFY(flickable);
+    QVERIFY2(flickable->property("contentHeight").toReal() > 3 * flickable->height(), "the editor does not overflow the panel");
+    const auto sceneRect = [](QQuickItem* it) { return it->mapRectToScene(QRectF(0, 0, it->width(), it->height())); };
+    // The control that holds the focus: the active focus item, or the
+    // control it belongs to (a SpinBox's text field).
+    const auto focused = [&]() -> QQuickItem* {
+        for (QQuickItem* it = m_window->activeFocusItem(); it; it = it->parentItem()) {
+            if (it == editor)
+                return nullptr;
+            if (it->property("focusReason").isValid())
+                return editor->isAncestorOf(it) ? it : nullptr;
+        }
+        return nullptr;
+    };
+    const auto inView = [&](QQuickItem* control) {
+        return sceneRect(scroll).contains(sceneRect(control));
+    };
+    const auto describe = [&](QQuickItem* control) {
+        const QRectF r = sceneRect(control);
+        const QRectF v = sceneRect(scroll);
+        return QStringLiteral("%1 \"%2\" y %3..%4, view y %5..%6, contentY %7")
+                .arg(QString::fromLatin1(control->metaObject()->className()),
+                     control->property("text").toString())
+                .arg(r.top()).arg(r.bottom()).arg(v.top()).arg(v.bottom())
+                .arg(flickable->property("contentY").toReal());
+    };
+
+    // Start on the first tab stop of the editor, as Tab would reach it.
+    QQuickItem* first = nullptr;
+    for (QQuickItem* it : descendants(editor))
+        if (!first && it->isVisible() && it->activeFocusOnTab() && it->property("focusReason").isValid()
+                && it->isEnabled())
+            first = it;
+    QVERIFY(first);
+    first->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QCOMPARE(focused(), first);
+
+    // Forward through the whole editor.
+    QList<QQuickItem*> stops { first };
+    for (int i = 0; i < 80; ++i) {
+        QTest::keyClick(m_window, Qt::Key_Tab);
+        settle();
+        QQuickItem* control = focused();
+        if (!control)
+            break;                      // left the editor
+        stops << control;
+        QVERIFY2(inView(control), qPrintable(QStringLiteral("Tab %1: not in view: ").arg(i + 1) + describe(control)));
+    }
+    QVERIFY2(stops.size() >= 15, qPrintable(QString::number(stops.size())));
+    QVERIFY2(flickable->property("contentY").toReal() > flickable->height(), "the panel never scrolled");
+
+    // And back: the last stop again, then Shift+Tab up to the first.
+    stops.last()->forceActiveFocus(Qt::BacktabFocusReason);
+    settle();
+    for (int i = stops.size() - 2; i >= 0; --i) {
+        QTest::keyClick(m_window, Qt::Key_Backtab);
+        settle();
+        QQuickItem* control = focused();
+        QVERIFY2(control, qPrintable(QStringLiteral("Shift+Tab left the editor at stop %1").arg(i)));
+        QVERIFY2(inView(control), qPrintable(QStringLiteral("Shift+Tab to stop %1: not in view: ").arg(i) + describe(control)));
+    }
+    QCOMPARE(focused(), first);
+
+    // A control already in view: Tab onto it moves nothing.
+    const qreal before = flickable->property("contentY").toReal();
+    QTest::keyClick(m_window, Qt::Key_Tab);
+    settle();
+    QVERIFY(focused() && inView(focused()));
+    QCOMPARE(flickable->property("contentY").toReal(), before);
+
+    // Focus that is not the keyboard's (a click, a script) scrolls nothing.
+    flickable->setProperty("contentY", 0.0);
+    settle();
+    QVERIFY(!inView(stops.last()));
+    stops.last()->forceActiveFocus(Qt::MouseFocusReason);
+    settle();
+    QCOMPARE(focused(), stops.last());
+    QCOMPARE(flickable->property("contentY").toReal(), 0.0);
 }
 
 // What's New "Show me" reveals its target (tab, sidebar, section) and frames

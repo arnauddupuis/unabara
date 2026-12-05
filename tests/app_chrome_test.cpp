@@ -592,6 +592,7 @@ private slots:
     void cellsListBadgesFollowACellOverride();
     void overlayCellFontFactorIsTheRenderers();
     void overlayCellBordersPaintOverThePlate();
+    void overlayCellPaddingScalesWithTheView();
     void overlayEditorSelectionDeclarationOrder();
     void overlayGeneratorStubsMatchTheRealGenerator();
 
@@ -4209,6 +4210,89 @@ void AppChromeTest::overlayCellBordersPaintOverThePlate()
     // Selected wins over overlapping.
     preview->setProperty("selectedCellId", QStringLiteral("time"));
     QCOMPARE(edge(), QStringLiteral("#00ff00"));      // lime, not #007f00
+}
+
+// The C++ renderer's cell box is the text plus 8 TEMPLATE pixels, the text
+// 4 in (overlay_gen.cpp cellGeometry). The Edit canvas shows the template
+// scaled down, so its boxes take that padding scaled too: with a fixed 8
+// screen pixels every box was too big on a small canvas, and cells that do
+// not touch in the render were flagged as overlapping (960x600 window).
+void AppChromeTest::overlayCellPaddingScalesWithTheView()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    const QString art = QDir(QStringLiteral(APP_QML_DIR "/../../../resources/images/DC_Faces")).absoluteFilePath(QStringLiteral("unabara_round_ocean.png"));
+    QVERIFY(QFile::exists(art));
+    const QByteArray cellFields(", cellType: 0, visible: true,\n"
+        "                       font: { family: Theme.uiFamily, pointSize: 40, bold: false, italic: false },\n"
+        "                       labelColor: \"#ffffff\", valueColor: \"#ffffff\", displayText: \"DEPTH\\n12.3 m\",\n"
+        "                       calculatedSize: { width: 100, height: 40 }, hasCustomFont: false,\n"
+        "                       hasCustomLabelColor: false, hasCustomValueColor: false, shadowEnabled: false,\n"
+        "                       shadowType: 0, shadowColor: \"#000000\", shadowOpacity: 0.7, shadowSize: 2,\n"
+        "                       hasCustomShadow: false, hAlign: 0, vAlign: 0, hasFixedSize: false,\n"
+        "                       fixedSize: { width: 0, height: 0 }, tankIndex: -1");
+    QScopedPointer<QQuickItem> preview(createScene(QByteArray("import QtQuick\nimport UnabaraTheme\n"
+        "InteractiveOverlayPreview {\n"
+        "    width: 800\n"
+        "    height: 400\n"
+        "    dive: QtObject {}\n"
+        "    cellModel: ListModel { id: cells }\n"
+        "    generator: ") + kEditorGeneratorStub + "\n"
+        "    Component.onCompleted: {\n"
+        "        generator.templatePath = \"" + art.toUtf8() + "\"\n"
+        "        cells.append({ cellId: \"depth\"" + cellFields + ", position: { x: 0.2, y: 0.1 } })\n"
+        "    }\n"
+        "    function addBelow(y) { cells.append({ cellId: \"time\"" + cellFields + ", position: { x: 0.2, y: y } }) }\n"
+        "}\n",
+        QStringLiteral("app_chrome_test_padding_scene.qml")));
+    QVERIFY(preview);
+    QObject* repeater = preview->property("cellRepeater").value<QObject*>();
+    QVERIFY(repeater);
+    QQuickItem* depth = nullptr;
+    for (int i = 0; i < 100 && !depth; ++i) {
+        QTest::qWait(20);
+        QMetaObject::invokeMethod(repeater, "itemAt", Q_RETURN_ARG(QQuickItem*, depth), Q_ARG(int, 0));
+        if (depth && depth->parentItem()->width() <= 0)
+            depth = nullptr;
+    }
+    QVERIFY2(depth, "no cell in a sized container (the background art did not load?)");
+    QQuickItem* container = depth->parentItem();
+    QQuickItem* text = namedItem(depth, QStringLiteral("cellText"));
+    QVERIFY(text);
+    QObject* generator = preview->property("generator").value<QObject*>();
+
+    // Scale 1 (the template is as large as the container): the renderer's
+    // own numbers.
+    generator->setProperty("templateWidth", container->width());
+    generator->setProperty("templateHeight", container->height());
+    settle();
+    QCOMPARE(depth->width(), text->width() + 8);
+    QCOMPARE(depth->height(), text->height() + 8);
+    QCOMPARE(text->position(), QPointF(4, 4));
+
+    // Scale 1/4: 2 px of padding, the text 1 px in.
+    generator->setProperty("templateWidth", container->width() * 4);
+    generator->setProperty("templateHeight", container->height() * 4);
+    settle();
+    QCOMPARE(depth->width(), text->width() + 2);
+    QCOMPARE(depth->height(), text->height() + 2);
+    QCOMPARE(text->position(), QPointF(1, 1));
+
+    // A second cell one screen pixel under the first one's box: 4 template
+    // pixels apart in the render, so not overlapping here either.
+    const int runsBefore = preview->property("detectOverlapsCount").toInt();
+    const qreal below = depth->y() + text->height() + 2 + 1;
+    QMetaObject::invokeMethod(preview.data(), "addBelow", Q_ARG(QVariant, below / container->height()));
+    QQuickItem* time = nullptr;
+    for (int i = 0; i < 100 && !time; ++i) {
+        QTest::qWait(20);
+        QMetaObject::invokeMethod(repeater, "itemAt", Q_RETURN_ARG(QQuickItem*, time), Q_ARG(int, 1));
+    }
+    QVERIFY(time);
+    QTRY_VERIFY(preview->property("detectOverlapsCount").toInt() > runsBefore);
+    settle();
+    QVERIFY2(qAbs(time->y() - below) < 0.01, qPrintable(QString::number(time->y())));
+    QVERIFY(!depth->property("overlapping").toBool());
+    QVERIFY(!time->property("overlapping").toBool());
 }
 
 // OverlayEditor's onSelectedCellIdChanged re-runs getters that test the

@@ -35,6 +35,11 @@ Rectangle {
     property color shadowColor: "black"
     property real shadowPx: 2             // pre-scaled by the delegate (size * 1.8 * scaleX)
     property real shadowOpacity: 0.7
+    // The text's inset inside an auto-sized box: 4 TEMPLATE pixels (as in
+    // OverlayGenerator::cellGeometry), pre-scaled by the delegate to the
+    // view like shadowPx. Left unscaled, boxes on a small canvas are larger
+    // than in the render and get flagged as overlapping when they are not.
+    property real textInset: 4
     property bool hasCustomShadow: false
     property bool dragging: mouseArea.drag.active  // Expose drag state
     property var generator: null  // Reference to overlay generator for snap settings
@@ -78,10 +83,11 @@ Rectangle {
 
     // Visual appearance
     visible: cellVisible
-    // Auto: size from the actual text content (+8 padding, like the C++
-    // renderer). Fixed: the template-defined box scaled to the container.
-    width: hasFixedSize ? fixedSizePx.width : cellText.width + 8
-    height: hasFixedSize ? fixedSizePx.height : cellText.height + 8
+    // Auto: size from the actual text content plus the inset on each side
+    // (8 template px of padding, like the C++ renderer). Fixed: the
+    // template-defined box scaled to the container.
+    width: hasFixedSize ? fixedSizePx.width : cellText.width + 2 * textInset
+    height: hasFixedSize ? fixedSizePx.height : cellText.height + 2 * textInset
     // Box position: the model stores the ANCHOR point; alignment decides
     // which box edge/center pins to it (left/top = legacy top-left corner).
     // Mirrors OverlayGenerator::cellGeometry().
@@ -121,10 +127,12 @@ Rectangle {
                    - cellRoot.anchorOffsetY()
         })
         width = Qt.binding(function() {
-            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.width : cellText.width + 8
+            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.width
+                                         : cellText.width + 2 * cellRoot.textInset
         })
         height = Qt.binding(function() {
-            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.height : cellText.height + 8
+            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.height
+                                         : cellText.height + 2 * cellRoot.textInset
         })
     }
 
@@ -166,15 +174,17 @@ Rectangle {
         // Cell content. The text block keeps its measured size (label/value
         // lines stay centered relative to each other); alignment places the
         // block inside the box — same rules as cellGeometry() in C++. For
-        // auto-sized boxes every branch degenerates to the legacy (4,4) inset.
+        // auto-sized boxes every branch degenerates to the legacy (4,4) inset
+        // (template px: textInset on screen).
         Text {
             id: cellText
+            objectName: "cellText"
             x: cellRoot.hAlign === 1 ? (cellRoot.width - width) / 2
-             : cellRoot.hAlign === 2 ? cellRoot.width - 4 - width
-             : 4
+             : cellRoot.hAlign === 2 ? cellRoot.width - cellRoot.textInset - width
+             : cellRoot.textInset
             y: cellRoot.vAlign === 1 ? (cellRoot.height - height) / 2
-             : cellRoot.vAlign === 2 ? cellRoot.height - 4 - height
-             : 4
+             : cellRoot.vAlign === 2 ? cellRoot.height - cellRoot.textInset - height
+             : cellRoot.textInset
             text: cellRoot.styledDisplayText()
             textFormat: Text.StyledText
             font: cellFont

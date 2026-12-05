@@ -416,6 +416,12 @@ Item {
                             return Math.max(1, model.shadowSize * 1.8 * scaleX)
                         }
                         hasCustomShadow: model.hasCustomShadow
+                        textInset: {
+                            var scaleX = interactivePreview.generator && interactivePreview.generator.templateWidth > 0
+                                ? cellContainer.width / interactivePreview.generator.templateWidth : 1.0
+                            // 4 matches the text inset of cellGeometry() in C++
+                            return 4 * scaleX
+                        }
 
                         // v1.2 geometry: anchor alignment + optional fixed size
                         // (normalized in the model, scaled to container px here)

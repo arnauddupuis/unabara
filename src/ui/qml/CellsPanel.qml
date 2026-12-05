@@ -40,6 +40,9 @@ ColumnLayout {
         target: panel.generator
         enabled: panel.generator !== null
         function onCellsChanged() { panel.rev++ }
+        // The per-cell setters (font, colours, visibility, geometry) emit
+        // this one alone.
+        function onCellLayoutChanged() { panel.rev++ }
         function onSelectedCellIdChanged() { panel.rev++ }
     }
 

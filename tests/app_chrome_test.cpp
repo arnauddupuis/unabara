@@ -52,6 +52,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFontInfo>
+#include <QJSValue>
 #include <QMetaMethod>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
@@ -587,6 +588,7 @@ private slots:
     void overlayEditorSwatchesAlwaysOutlined();
     void overlayEditorControlsStillApply();
     void cellsListSelectionKeepsTheEyeBox();
+    void cellsListBadgesFollowACellOverride();
     void overlayCellFontFactorIsTheRenderers();
     void overlayEditorSelectionDeclarationOrder();
     void overlayGeneratorStubsMatchTheRealGenerator();
@@ -3185,6 +3187,10 @@ const char kEditorGeneratorStub[] = R"QML(QtObject {
         property bool showCompositePO2: false; property bool showCircuitMode: false; property bool showPressure: true
         property string selectedCellId: ""
         property string customId: ""
+        // The same answer for a cell named here, but changed IN PLACE (no
+        // notify): the real invokables are plain C++ calls a binding cannot
+        // follow, so only the generator's signals can refresh their readers.
+        property var quiet: ({ customId: "" })
         property bool snapToGrid: true; property int gridSpacing: 10; property bool showGrid: false
         property string templatePath: ""; property real templateWidth: 640; property real templateHeight: 120
         property font font: Qt.font({ pointSize: 12 })
@@ -3208,8 +3214,8 @@ const char kEditorGeneratorStub[] = R"QML(QtObject {
         function getCellFont(id) { return font }
         function getCellLabelColor(id) { return labelColor }
         function getCellValueColor(id) { return valueColor }
-        function getCellHasCustomFont(id) { return id === customId }
-        function getCellHasCustomLabelColor(id) { return id === customId }
+        function getCellHasCustomFont(id) { return id === customId || id === quiet.customId }
+        function getCellHasCustomLabelColor(id) { return id === customId || id === quiet.customId }
         function getCellHasCustomValueColor(id) { return false }
         function getCellShowLabel(id) { return true }
         function getCellHasCustomShowLabel(id) { return false }
@@ -3218,7 +3224,7 @@ const char kEditorGeneratorStub[] = R"QML(QtObject {
         function getCellShadowColor(id) { return shadowColor }
         function getCellShadowSize(id) { return 2 }
         function getCellShadowOpacity(id) { return 0.7 }
-        function getCellHasCustomShadow(id) { return id === customId }
+        function getCellHasCustomShadow(id) { return id === customId || id === quiet.customId }
         function getCellHAlign(id) { return 0 }
         function getCellVAlign(id) { return 0 }
         function getCellHasFixedSize(id) { return false }
@@ -3982,6 +3988,63 @@ void AppChromeTest::cellsListSelectionKeepsTheEyeBox()
     settle();
 }
 
+// A per-cell font or colour override reaches the generator through
+// setCellFont / setCellLabelColor / setCellValueColor, which emit
+// cellLayoutChanged and nothing else: the row's badges must follow that
+// signal (they used to wait for the next cellsChanged or selection change).
+void AppChromeTest::cellsListBadgesFollowACellOverride()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QScopedPointer<QQuickItem> scene(createScene(QByteArray("import QtQuick\nimport QtQuick.Controls\nimport UnabaraTheme\n"
+        "Rectangle {\n"
+        "    width: 420\n"
+        "    height: 900\n"
+        "    color: Theme.panel\n"
+        "    property alias cells: cells\n"
+        "    CellsPanel {\n"
+        "        id: cells\n"
+        "        x: 14\n"
+        "        y: 40\n"
+        "        width: 392\n"
+        "        cellModel: ListModel { ListElement { cellId: \"tank_0\"; visible: true; tankIndex: 0 } }\n"
+        "        generator: ") + kEditorGeneratorStub + "\n"
+        "    }\n"
+        "}\n", QStringLiteral("app_chrome_test_cells_badges_scene.qml")));
+    QVERIFY(scene);
+    auto* cells = scene->property("cells").value<QQuickItem*>();
+    QVERIFY(cells);
+    QObject* generator = cells->property("generator").value<QObject*>();
+    QVERIFY(generator);
+    QQuickItem* depth = nullptr;
+    for (QQuickItem* r : namedItems(cells, QStringLiteral("cellRow")))
+        if (r->property("cellId").toString() == QStringLiteral("depth") && r->isVisible())
+            depth = r;
+    QVERIFY(depth);
+    const auto shown = [&] {
+        int n = 0;
+        for (QQuickItem* badge : namedItems(depth, QStringLiteral("cellRowBadge")))
+            n += badge->isVisible() ? 1 : 0;
+        return n;
+    };
+    settle();
+    QCOMPARE(shown(), 0);
+    // What the real setters do: change the cell silently (`quiet` is changed
+    // in place, so no binding sees it), then emit cellLayoutChanged.
+    QJSValue quiet = generator->property("quiet").value<QJSValue>();
+    QVERIFY(quiet.isObject());
+    quiet.setProperty(QStringLiteral("customId"), QStringLiteral("depth"));
+    settle();
+    QCOMPARE(shown(), 0);
+    QMetaObject::invokeMethod(generator, "cellLayoutChanged");
+    settle();
+    QCOMPARE(shown(), 3);
+    // ... and back (the reset invokables emit cellsChanged).
+    quiet.setProperty(QStringLiteral("customId"), QString());
+    QMetaObject::invokeMethod(generator, "cellsChanged");
+    settle();
+    QCOMPARE(shown(), 0);
+}
+
 // The template font scale shared with the C++ renderer (overlay_gen.cpp
 // getScaledFontSize(font, 1.8)): at scale 1 a 50 pt cell font is drawn at
 // 90 and a size-5 shadow at 9 px — a factor of 1.75 (88) or 1.8 x 1.03 (93)
@@ -4084,7 +4147,8 @@ void AppChromeTest::overlayGeneratorStubsMatchTheRealGenerator()
     };
     // Test-only members: which cell carries overrides, which cell a Render
     // click hits, the calls a test reads back.
-    static const QStringList testOnly = { QStringLiteral("customId"), QStringLiteral("hitId"), QStringLiteral("calls") };
+    static const QStringList testOnly = { QStringLiteral("customId"), QStringLiteral("quiet"), QStringLiteral("hitId"),
+                                          QStringLiteral("calls") };
     static const QRegularExpression propertyRx(QStringLiteral("\\bproperty \\w+ (\\w+)"));
     static const QRegularExpression signalRx(QStringLiteral("\\bsignal (\\w+)\\("));
     static const QRegularExpression functionRx(QStringLiteral("\\bfunction (\\w+)\\("));

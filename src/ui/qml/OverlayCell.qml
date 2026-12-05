@@ -127,8 +127,6 @@ Rectangle {
             return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.height : cellText.height + 8
         })
     }
-    border.color: selected ? "lime" : "transparent"
-    border.width: selected ? 3 : 0
 
     // Content lives in a clipping wrapper: a fixed-size box may be smaller
     // than its text, and the C++ renderer clips to the box. The selection
@@ -203,6 +201,19 @@ Rectangle {
             shadowBlur: Math.min(1.0, cellRoot.shadowPx * 2 / 64)
             autoPaddingEnabled: true
         }
+    }
+
+    // The cell's edit border (selection; overlap, hover and drag through
+    // the states below). An item of its own ABOVE the content: as cellRoot's
+    // own border it lay under the 50 % black plate, and lime read as
+    // #007f00, the overlap red as #7f0000.
+    Rectangle {
+        id: frame
+        objectName: "cellFrame"
+        anchors.fill: parent
+        color: "transparent"
+        border.color: cellRoot.selected ? "lime" : "transparent"
+        border.width: cellRoot.selected ? 3 : 0
     }
 
     // Custom property indicators
@@ -441,16 +452,16 @@ Rectangle {
             name: "overlapping"
             when: overlapping && !selected && !mouseArea.drag.active
             PropertyChanges {
-                cellRoot.border.color: "red"
-                cellRoot.border.width: 3
+                frame.border.color: "red"
+                frame.border.width: 3
             }
         },
         State {
             name: "hovered"
             when: mouseArea.containsMouse && !selected && !overlapping && !mouseArea.drag.active
             PropertyChanges {
-                cellRoot.border.color: "#40FFFFFF"  // Subtle white border on hover
-                cellRoot.border.width: 2
+                frame.border.color: "#40FFFFFF"  // Subtle white border on hover
+                frame.border.width: 2
             }
         },
         State {
@@ -458,8 +469,8 @@ Rectangle {
             when: mouseArea.drag.active
             PropertyChanges {
                 cellRoot.opacity: 0.7
-                cellRoot.border.color: overlapping ? "red" : "cyan"
-                cellRoot.border.width: 3
+                frame.border.color: overlapping ? "red" : "cyan"
+                frame.border.width: 3
             }
         }
     ]

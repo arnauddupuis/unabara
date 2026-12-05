@@ -590,6 +590,7 @@ private slots:
     void cellsListSelectionKeepsTheEyeBox();
     void cellsListBadgesFollowACellOverride();
     void overlayCellFontFactorIsTheRenderers();
+    void overlayCellBordersPaintOverThePlate();
     void overlayEditorSelectionDeclarationOrder();
     void overlayGeneratorStubsMatchTheRealGenerator();
 
@@ -4102,6 +4103,65 @@ void AppChromeTest::overlayCellFontFactorIsTheRenderers()
     settle();
     QCOMPARE(cell->property("cellFont").value<QFont>().pointSize(), 90);
     QCOMPARE(cell->property("shadowPx").toReal(), 9.0);
+}
+
+// The Edit canvas's cell borders (selection, overlap) are edit chrome ON
+// TOP of the cell: drawn as the cell's own border they lay under its 50 %
+// black plate, and lime showed as #007f00, red as #7f0000.
+void AppChromeTest::overlayCellBordersPaintOverThePlate()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    const QString art = QDir(QStringLiteral(APP_QML_DIR "/../../../resources/images/DC_Faces")).absoluteFilePath(QStringLiteral("unabara_round_ocean.png"));
+    QVERIFY(QFile::exists(art));
+    const QByteArray cellFields(", cellType: 0, visible: true,\n"
+        "                       font: { family: Theme.uiFamily, pointSize: 20, bold: false, italic: false },\n"
+        "                       labelColor: \"#ffffff\", valueColor: \"#ffffff\", displayText: \"DEPTH\\n12.3 m\",\n"
+        "                       calculatedSize: { width: 100, height: 40 }, hasCustomFont: false,\n"
+        "                       hasCustomLabelColor: false, hasCustomValueColor: false, shadowEnabled: false,\n"
+        "                       shadowType: 0, shadowColor: \"#000000\", shadowOpacity: 0.7, shadowSize: 2,\n"
+        "                       hasCustomShadow: false, hAlign: 0, vAlign: 0, hasFixedSize: false,\n"
+        "                       fixedSize: { width: 0, height: 0 }, tankIndex: -1");
+    QScopedPointer<QQuickItem> preview(createScene(QByteArray("import QtQuick\nimport UnabaraTheme\n"
+        "InteractiveOverlayPreview {\n"
+        "    width: 800\n"
+        "    height: 400\n"
+        "    dive: QtObject {}\n"
+        "    cellModel: ListModel { id: cells }\n"
+        "    generator: ") + kEditorGeneratorStub + "\n"
+        "    Component.onCompleted: {\n"
+        "        generator.templatePath = \"" + art.toUtf8() + "\"\n"
+        "        cells.append({ cellId: \"depth\"" + cellFields + ", position: { x: 0.2, y: 0.3 } })\n"
+        "        cells.append({ cellId: \"time\"" + cellFields + ", position: { x: 0.2, y: 0.3 } })\n"
+        "    }\n"
+        "}\n",
+        QStringLiteral("app_chrome_test_borders_scene.qml")));
+    QVERIFY(preview);
+    QObject* repeater = preview->property("cellRepeater").value<QObject*>();
+    QVERIFY(repeater);
+    // Two cells on top of each other: both flagged as overlapping, `time`
+    // (the later delegate) on top.
+    QQuickItem* time = nullptr;
+    for (int i = 0; i < 100 && !time; ++i) {
+        QTest::qWait(20);
+        QMetaObject::invokeMethod(repeater, "itemAt", Q_RETURN_ARG(QQuickItem*, time), Q_ARG(int, 1));
+        if (time && time->parentItem()->width() <= 0)
+            time = nullptr;
+    }
+    QVERIFY2(time, "no cells in a sized container (the background art did not load?)");
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, m_window->height() - 4));
+    // On the bottom edge, a quarter along and one pixel in: inside the 3 px
+    // border, under the plate (rounded at the corners only), and clear of
+    // the resize handles a selected cell carries at corners and mid-edges.
+    const auto edge = [&] {
+        QTest::qWait(350);              // the 150 ms border transition
+        const QImage shot = m_window->grabWindow();
+        return hexAt(shot, time, QPointF(time->width() / 4, time->height() - 1.5));
+    };
+    QTRY_VERIFY(time->property("overlapping").toBool());
+    QCOMPARE(edge(), QStringLiteral("#ff0000"));      // red, not #7f0000
+    // Selected wins over overlapping.
+    preview->setProperty("selectedCellId", QStringLiteral("time"));
+    QCOMPARE(edge(), QStringLiteral("#00ff00"));      // lime, not #007f00
 }
 
 // OverlayEditor's onSelectedCellIdChanged re-runs getters that test the

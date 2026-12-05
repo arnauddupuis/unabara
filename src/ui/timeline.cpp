@@ -92,6 +92,21 @@ double Timeline::videoDuration() const
     return (clip && clip->durationSeconds() > 0.0) ? clip->durationSeconds() : 0.0;
 }
 
+namespace {
+
+// The Quick image providers draw every "preview/" request at the time they
+// were last told here (the URL carries none). EVERY write of m_currentTime
+// must go through this, or the previews lag behind the cursor.
+void tellImageProviders(double time)
+{
+    if (g_imageProvider)
+        g_imageProvider->setCurrentTime(time);
+    if (g_profileImageProvider)
+        g_profileImageProvider->setCurrentTime(time);
+}
+
+} // namespace
+
 void Timeline::setDiveData(DiveData* data)
 {
     if (m_diveData != data) {
@@ -109,7 +124,11 @@ void Timeline::setDiveData(DiveData* data)
             m_endTime = 0.0;
             m_zoomFactor = 1.0;
         }
-        
+        // The cursor went back to 0 without passing through setCurrentTime():
+        // the providers would otherwise draw the new dive at the previous
+        // dive's cursor time until the cursor moves.
+        tellImageProviders(m_currentTime);
+
         emit diveDataChanged();
         emit currentTimeChanged();
         emit viewRangeChanged();
@@ -132,15 +151,7 @@ void Timeline::setCurrentTime(double time)
             m_currentTime = time;
             ensureTimeIsVisible(time);
 
-            // Update the image providers with the new time
-            extern OverlayImageProvider* g_imageProvider;
-            if (g_imageProvider) {
-                g_imageProvider->setCurrentTime(time);
-            }
-            extern ProfileImageProvider* g_profileImageProvider;
-            if (g_profileImageProvider) {
-                g_profileImageProvider->setCurrentTime(time);
-            }
+            tellImageProviders(time);
 
             emit currentTimeChanged();
         }

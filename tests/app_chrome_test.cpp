@@ -454,6 +454,7 @@ private slots:
     void appThemeTokensExist();
     void wordmarkIsOrbitronInEveryLook();
     void mainToolbarFollowsTheMock();
+    void profilePreviewCatchesUpWhenItsTabShows();
 
     void timelineBarAndCollapse();
     void timelineClockUsesTheClockTokens();
@@ -731,6 +732,48 @@ void AppChromeTest::wordmarkIsOrbitronInEveryLook()
 // main.qml needs every C++ object main.cpp builds, so the toolbar is pinned
 // at the source (the same technique as ui_style_test's
 // mainTabsAreContentWidth).
+// main.qml cannot be loaded here, so this is a source pin. The Dive Profile
+// preview renders nothing while its tab is hidden (the cursor also moves
+// during video playback), so it has to catch up when the tab becomes the
+// current one — without that, a dive imported on another tab left the
+// preview empty, and a cursor moved elsewhere left it stale, until the next
+// cursor move. Checked in the real app: rnd/UI_Research/chunk5/bugfix/.
+void AppChromeTest::profilePreviewCatchesUpWhenItsTabShows()
+{
+    bool readOk = false;
+    QString source;
+    for (const SourceLine& line : readSource(QStringLiteral(APP_QML_DIR "/main.qml"), &readOk))
+        source += line.code + QLatin1Char('\n');
+    QVERIFY(readOk);
+    const qsizetype start = source.indexOf(QLatin1String("id: profilePreviewImage"));
+    QVERIFY(start > 0);
+    const qsizetype end = source.indexOf(QLatin1String("ProfileEditor {"), start);
+    QVERIFY(end > start);
+    const QString block = source.mid(start, end - start);
+
+    // The hidden-tab guard is still there...
+    const QString onTime = functionBody(block, QStringLiteral("onCurrentTimeChanged"));
+    QVERIFY2(onTime.contains(QLatin1String("contentTabs.currentIndex === 1")),
+             "the preview renders on every cursor move again, also while its tab is hidden");
+    // ...and so is the catch-up it needs.
+    static const QRegularExpression tabConnections(QStringLiteral(
+        "Connections\\s*\\{\\s*target:\\s*contentTabs\\b"));
+    QVERIFY2(block.contains(tabConnections), "the profile preview does not listen to the tab bar");
+    const QString onTab = functionBody(block, QStringLiteral("onCurrentIndexChanged"));
+    QVERIFY2(!onTab.isEmpty(), "no onCurrentIndexChanged() in the profile preview block");
+    QVERIFY2(onTab.contains(QLatin1String("contentTabs.currentIndex")), qPrintable(onTab));
+    QVERIFY2(onTab.contains(QLatin1String("profilePreviewImage.updatePreview()")),
+             "showing the Dive Profile tab does not refresh its preview");
+    // Leaving the tab drops a refresh that is still waiting in the debounce:
+    // it would render with another tab current.
+    QVERIFY2(onTab.contains(QLatin1String("profileUpdateTimer.stop()")),
+             "a refresh pending in the debounce survives leaving the tab");
+    // A change handler runs BEFORE the bindings derived from its source: the
+    // pulse tick's `running` still holds the previous tab's value here.
+    QVERIFY2(!onTab.contains(QLatin1String(".running")),
+             "the tab handler reads a Timer's derived `running` instead of its inputs");
+}
+
 void AppChromeTest::mainToolbarFollowsTheMock()
 {
     bool readOk = false;

@@ -990,6 +990,36 @@ ApplicationWindow {
                                         }
                                     }
 
+                                    // The catch-up the guard above needs: nothing renders
+                                    // while this tab is hidden, so render when it becomes
+                                    // the current one (a dive was imported, or the cursor
+                                    // moved, on another tab). A dive imported while this
+                                    // tab is current already arrives through the handler
+                                    // above: Timeline::setDiveData() emits
+                                    // currentTimeChanged. updatePreview() itself requires a
+                                    // dive. In Pulsing mode the tick below draws the tab
+                                    // within 80 ms and with the right phase, so the
+                                    // un-phased refresh is skipped — decided from the
+                                    // tick's own inputs, not from its `running`: a handler
+                                    // runs before the bindings derived from its source.
+                                    // Leaving drops a refresh still waiting in the debounce
+                                    // (keyboard navigation crosses this tab faster than
+                                    // that); coming back asks again.
+                                    Connections {
+                                        target: contentTabs
+                                        function onCurrentIndexChanged() {
+                                            if (contentTabs.currentIndex !== 1) {
+                                                profileUpdateTimer.stop()
+                                                return
+                                            }
+                                            var pulsing = profileGenerator
+                                                          && profileGenerator.indicatorMode === 1
+                                                          && !videoSyncPlayer.playing
+                                            if (!pulsing)
+                                                profilePreviewImage.updatePreview()
+                                        }
+                                    }
+
                                     // Pulse-mode animation tick. Wall-clock phase passes
                                     // through the URL so each tick produces a distinct
                                     // frame even when the dive cursor is idle. Goes

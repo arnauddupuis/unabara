@@ -592,6 +592,7 @@ private slots:
     void overlayEditorRowsFollowTheMock();
     void overlayEditorSwatchesAlwaysOutlined();
     void overlayEditorControlsStillApply();
+    void overlayEditorColorDialogsOpenOnTheCurrentColor();
     void cellsListSelectionKeepsTheEyeBox();
     void cellsListBadgesFollowACellOverride();
     void overlayCellFontFactorIsTheRenderers();
@@ -4084,15 +4085,95 @@ void AppChromeTest::overlayEditorControlsStillApply()
     bool ok = false;
     const QString code = codeOfFile(QStringLiteral(APP_QML_DIR "/OverlayEditor.qml"), &ok);
     QVERIFY(ok);
-    for (const char* dialog : { "labelColorDialog", "valueColorDialog", "shadowColorDialog", "backgroundImageDialog",
-                                "primaryColorDialog", "secondaryColorDialog", "saveTemplateDialog", "loadTemplateDialog" })
+    for (const char* dialog : { "backgroundImageDialog", "saveTemplateDialog", "loadTemplateDialog" })
         QVERIFY2(code.count(QStringLiteral("onClicked: %1.open()").arg(QLatin1String(dialog))) == 1, dialog);
+    // The colour dialogs open through openColorDialog() alone (which colour
+    // each one opens on: overlayEditorColorDialogsOpenOnTheCurrentColor).
+    for (const char* dialog : { "labelColorDialog", "valueColorDialog", "shadowColorDialog",
+                                "primaryColorDialog", "secondaryColorDialog" }) {
+        QVERIFY2(code.count(QStringLiteral("onClicked: root.openColorDialog(%1,").arg(QLatin1String(dialog))) == 1, dialog);
+        QVERIFY2(!code.contains(QStringLiteral("%1.open()").arg(QLatin1String(dialog))), dialog);
+    }
 
     generator->setProperty("shadowEnabled", false);
     generator->setProperty("customId", QString());
     editor->setProperty("dive", QVariant());
     panel->window()->contentItem()->forceActiveFocus();
     settle();
+}
+
+// A colour dialog opens on the colour it is about to change. The dialog
+// object keeps whatever it was left on: nothing at all for the template's
+// scheme colours (the template is loaded before the editor exists, so no
+// signal ever told the dialog — it opened on white), or the colour of a
+// pick the user cancelled. So every swatch sets the dialog when it opens it.
+void AppChromeTest::overlayEditorColorDialogsOpenOnTheCurrentColor()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QScopedPointer<QQuickItem> split(createEditorScene());
+    QVERIFY(split);
+    auto* editor = split->property("editor").value<QQuickItem*>();
+    QVERIFY(editor);
+    QObject* generator = editor->property("generator").value<QObject*>();
+    QVERIFY(generator);
+    // As after a start: the generator already holds the template's scheme,
+    // and colorSchemeChanged is not emitted again.
+    generator->setProperty("primaryColor", QColor(QStringLiteral("#ffb000")));
+    generator->setProperty("hasPrimaryColor", true);
+    generator->setProperty("secondaryColor", QColor(QStringLiteral("#ffe9a8")));
+    generator->setProperty("hasSecondaryColor", true);
+    generator->setProperty("labelColor", QColor(QStringLiteral("#3182bc")));
+    generator->setProperty("valueColor", QColor(QStringLiteral("#f0f0f0")));
+    generator->setProperty("shadowColor", QColor(QStringLiteral("#202020")));
+    generator->setProperty("shadowEnabled", true);
+    settle();
+
+    struct Row { const char* label; const char* dialog; const char* color; };
+    static const Row rows[] = {
+        { "Primary Color", "primaryColorDialog", "#ffb000" },
+        { "Secondary Color", "secondaryColorDialog", "#ffe9a8" },
+        { "Label color", "labelColorDialog", "#3182bc" },
+        { "Data color", "valueColorDialog", "#f0f0f0" },
+        { "Shadow color", "shadowColorDialog", "#202020" },
+    };
+    for (const Row& row : rows) {
+        const QString tag = QLatin1String(row.label) + QStringLiteral(": ");
+        QQuickItem* button = firstOfClass(rowControl(editor, QLatin1String(row.label)), "QQuickButton");
+        QVERIFY2(button, qPrintable(tag + QStringLiteral("no swatch button")));
+        QObject* dialog = editor->findChild<QObject*>(QLatin1String(row.dialog));
+        QVERIFY2(dialog, qPrintable(tag + QStringLiteral("no dialog")));
+        // First open.
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY2(dialog->property("visible").toBool(), qPrintable(tag + QStringLiteral("the dialog did not open")));
+        QVERIFY2(hex(dialog->property("selectedColor")) == QLatin1String(row.color),
+                 qPrintable(tag + QStringLiteral("first open on ") + hex(dialog->property("selectedColor"))));
+        // Left on another colour (a pick, then Cancel), opened again.
+        dialog->setProperty("selectedColor", QColor(QStringLiteral("#123456")));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY2(hex(dialog->property("selectedColor")) == QLatin1String(row.color),
+                 qPrintable(tag + QStringLiteral("after a cancelled pick it opens on ") + hex(dialog->property("selectedColor"))));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+    // No scheme: the two scheme dialogs open on the template's own text
+    // colours (label for the primary, data for the secondary).
+    generator->setProperty("hasPrimaryColor", false);
+    generator->setProperty("hasSecondaryColor", false);
+    settle();
+    for (const Row& row : { Row{ "Primary Color", "primaryColorDialog", "#3182bc" },
+                            Row{ "Secondary Color", "secondaryColorDialog", "#f0f0f0" } }) {
+        QQuickItem* button = firstOfClass(rowControl(editor, QLatin1String(row.label)), "QQuickButton");
+        QObject* dialog = editor->findChild<QObject*>(QLatin1String(row.dialog));
+        QVERIFY(button && dialog);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QCOMPARE(hex(dialog->property("selectedColor")), QLatin1String(row.color));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
 }
 
 // The Cells list (proto 6 A): on a selected row the ticked eye box stays

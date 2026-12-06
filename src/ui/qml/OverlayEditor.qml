@@ -35,6 +35,16 @@ Item {
         field.text = Qt.binding(function() { return box.displayText })
     }
 
+    // Every colour swatch opens its dialog through this: the dialog shows
+    // the colour it is about to change. A ColorDialog keeps whatever it was
+    // left on — the colour of a pick the user cancelled, or nothing at all
+    // (the template's scheme is loaded before this file exists, so no
+    // signal ever tells a dialog about it) — so it is set at every open.
+    function openColorDialog(dialog, color) {
+        dialog.selectedColor = color
+        dialog.open()
+    }
+
     // A template picked in the Template combo failed to load (corrupt or
     // unreadable .utp). main.qml owns the error dialog.
     signal templateLoadFailed(string path)
@@ -560,7 +570,7 @@ Item {
                         down: labelColorButton.down
                     }
 
-                    onClicked: labelColorDialog.open()
+                    onClicked: root.openColorDialog(labelColorDialog, root.currentLabelColor)
                 }
 
                 Button {
@@ -590,7 +600,7 @@ Item {
                         down: valueColorButton.down
                     }
 
-                    onClicked: valueColorDialog.open()
+                    onClicked: root.openColorDialog(valueColorDialog, root.currentValueColor)
                 }
 
                 Button {
@@ -713,7 +723,7 @@ Item {
                         fillOpacity: shadowColorButton.enabled ? 1.0 : 0.3
                     }
 
-                    onClicked: shadowColorDialog.open()
+                    onClicked: root.openColorDialog(shadowColorDialog, root.currentShadowColor)
                 }
                 Item { Layout.preferredWidth: 40 }
 
@@ -1052,7 +1062,10 @@ Item {
                                   ? generator.primaryColor : Theme.sunken
                         }
 
-                        onClicked: primaryColorDialog.open()
+                        // Not set yet: start from the template's label colour.
+                        onClicked: root.openColorDialog(primaryColorDialog,
+                                                        generator.hasPrimaryColor ? generator.primaryColor
+                                                                                  : generator.labelColor)
                     }
 
                     Label {
@@ -1100,7 +1113,10 @@ Item {
                                   ? generator.secondaryColor : Theme.sunken
                         }
 
-                        onClicked: secondaryColorDialog.open()
+                        // Not set yet: start from the template's data colour.
+                        onClicked: root.openColorDialog(secondaryColorDialog,
+                                                        generator.hasSecondaryColor ? generator.secondaryColor
+                                                                                    : generator.valueColor)
                     }
 
                     Label {
@@ -1186,15 +1202,8 @@ Item {
     
     ColorDialog {
         id: primaryColorDialog
+        objectName: "primaryColorDialog"
         title: qsTr("Select Template Primary Color")
-
-        Connections {
-            target: root.generator
-            function onColorSchemeChanged() {
-                if (root.generator && root.generator.hasPrimaryColor)
-                    primaryColorDialog.selectedColor = root.generator.primaryColor
-            }
-        }
 
         onAccepted: {
             if (generator) generator.primaryColor = selectedColor
@@ -1203,15 +1212,8 @@ Item {
 
     ColorDialog {
         id: secondaryColorDialog
+        objectName: "secondaryColorDialog"
         title: qsTr("Select Template Secondary Color")
-
-        Connections {
-            target: root.generator
-            function onColorSchemeChanged() {
-                if (root.generator && root.generator.hasSecondaryColor)
-                    secondaryColorDialog.selectedColor = root.generator.secondaryColor
-            }
-        }
 
         onAccepted: {
             if (generator) generator.secondaryColor = selectedColor
@@ -1220,15 +1222,8 @@ Item {
 
     ColorDialog {
         id: labelColorDialog
+        objectName: "labelColorDialog"
         title: qsTr("Select Label Color")
-        selectedColor: root.currentLabelColor
-
-        Connections {
-            target: root
-            function onCurrentLabelColorChanged() {
-                labelColorDialog.selectedColor = root.currentLabelColor
-            }
-        }
 
         onAccepted: {
             if (!generator)
@@ -1242,15 +1237,8 @@ Item {
 
     ColorDialog {
         id: valueColorDialog
+        objectName: "valueColorDialog"
         title: qsTr("Select Data Color")
-        selectedColor: root.currentValueColor
-
-        Connections {
-            target: root
-            function onCurrentValueColorChanged() {
-                valueColorDialog.selectedColor = root.currentValueColor
-            }
-        }
 
         onAccepted: {
             if (!generator)
@@ -1264,15 +1252,8 @@ Item {
 
     ColorDialog {
         id: shadowColorDialog
+        objectName: "shadowColorDialog"
         title: qsTr("Select Shadow Color")
-        selectedColor: root.currentShadowColor
-
-        Connections {
-            target: root
-            function onCurrentShadowColorChanged() {
-                shadowColorDialog.selectedColor = root.currentShadowColor
-            }
-        }
 
         onAccepted: {
             root.applyShadow(root.currentShadowEnabled, root.currentShadowType,

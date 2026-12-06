@@ -34,7 +34,9 @@ QVariantList withEntry(const QVariantList& list, const QVariantMap& entry);
 bool sameDive(const QVariantMap& a, const QVariantMap& b);
 
 // The list as the UI shows it: each entry plus `detail` (site, date, file
-// name — whatever is known, joined) and `available` (the file exists now).
+// name — whatever is known, joined), `summary` (site and date only, for a
+// one-line menu item; the file name when there is neither) and `available`
+// (the file exists now).
 QVariantList forDisplay(const QVariantList& list);
 
 } // namespace RecentDives

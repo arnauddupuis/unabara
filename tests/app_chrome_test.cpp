@@ -3876,8 +3876,26 @@ void AppChromeTest::recentDivesAreWiredIn()
     QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive and toast a failure");
     QVERIFY2(main.contains(QLatin1String("readonly property var recentDiveItems: mainWindow.describeRecentDives(config.recentDives)")),
              "the Quick import items no longer follow config.recentDives");
-    // Both cards: tab 0's (through OverlayCanvas) and tab 1's.
-    QCOMPARE(main.count(QLatin1String("window.openRecentDive(window.recentDiveItems[index])")), 2);
+    // Both cards: tab 0's (through OverlayCanvas) and tab 1's. The load is
+    // deferred (Qt.callLater): it changes the list, which destroys the row
+    // whose click handler is still running.
+    QCOMPARE(main.count(QLatin1String("Qt.callLater(window.openRecentDive, window.recentDiveItems[index])")), 2);
+    QVERIFY2(!main.contains(QLatin1String("window.openRecentDive(window.recentDiveItems[index])")), "a recent dive is loaded from inside its own row's handler");
+
+    // The Import menu lists them too, under a separator: one item per
+    // recent dive after the two import commands, disabled when the file is
+    // gone, loading the dive the same deferred way.
+    const qsizetype menuAt = main.indexOf(QLatin1String("id: importMenu"));
+    QVERIFY(menuAt > 0);
+    const QString menu = main.mid(menuAt, main.indexOf(QLatin1String("ToolButton {"), menuAt) - menuAt);
+    QVERIFY2(menu.contains(QLatin1String("model: window.recentDiveItems")), "the Import menu does not list the recent dives");
+    QVERIFY2(menu.contains(QLatin1String("importMenu.insertItem(index + 3, object)")), "the recent dives are not inserted after the separator");
+    QVERIFY2(menu.contains(QLatin1String("importMenu.removeItem(object)")), "stale recent-dive items are never removed from the menu");
+    QVERIFY2(menu.contains(QLatin1String("enabled: modelData.available === true")), "a dive whose file is gone can be chosen in the menu");
+    QVERIFY2(menu.contains(QLatin1String("onTriggered: Qt.callLater(window.openRecentDive, modelData)")), "the menu item does not load its dive (deferred)");
+    QVERIFY2(menu.indexOf(QLatin1String("MenuSeparator")) > menu.indexOf(QLatin1String("importVideoFileDialog.open()")),
+             "no separator between the import commands and the recent dives");
+    QVERIFY2(menu.contains(QLatin1String("visible: window.recentDiveItems.length > 0")), "the separator shows with an empty list");
     QVERIFY(main.contains(QLatin1String("recentDives: window.recentDiveItems")));
     QVERIFY(main.contains(QLatin1String("recentItems: window.recentDiveItems")));
     const QString canvas = codeOfFile(QStringLiteral(APP_QML_DIR "/OverlayCanvas.qml"), &ok);

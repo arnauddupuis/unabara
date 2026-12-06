@@ -581,6 +581,31 @@ ApplicationWindow {
                         enabled: mainWindow.hasActiveDive
                         onTriggered: importVideoFileDialog.open()
                     }
+
+                    // Quick import: the recently opened dives, newest
+                    // first, under a separator (no room taken while the
+                    // list is empty). One item per dive, kept in step with
+                    // the list by the Instantiator; a dive whose file is
+                    // gone is listed but disabled.
+                    MenuSeparator {
+                        visible: window.recentDiveItems.length > 0
+                        height: visible ? implicitHeight : 0
+                    }
+                    Instantiator {
+                        model: window.recentDiveItems
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: (modelData.name ? modelData.name : qsTr("Unnamed dive")) + " — "
+                                  + (modelData.available === true ? modelData.summary : qsTr("file not found"))
+                            enabled: modelData.available === true
+                            // Deferred: loading the dive changes the list,
+                            // which destroys this very item.
+                            onTriggered: Qt.callLater(window.openRecentDive, modelData)
+                        }
+                        // After the two commands and the separator.
+                        onObjectAdded: function(index, object) { importMenu.insertItem(index + 3, object) }
+                        onObjectRemoved: function(index, object) { importMenu.removeItem(object) }
+                    }
                 }
             }
             
@@ -763,7 +788,9 @@ ApplicationWindow {
                             onImportRequested: importDiveLogFileDialog.open()
                             recentDives: window.recentDiveItems
                             onRecentDiveRequested: function(index) {
-                                window.openRecentDive(window.recentDiveItems[index])
+                                // Deferred: the load changes the list, which
+                                // destroys the row this handler runs in.
+                                Qt.callLater(window.openRecentDive, window.recentDiveItems[index])
                             }
                         }
 
@@ -1032,7 +1059,9 @@ ApplicationWindow {
                                 hint: qsTr("Import a dive log to see the profile")
                                 recentItems: window.recentDiveItems
                                 onRecentChosen: function(index) {
-                                    window.openRecentDive(window.recentDiveItems[index])
+                                    // Deferred: the load changes the list, which
+                                    // destroys the row this handler runs in.
+                                    Qt.callLater(window.openRecentDive, window.recentDiveItems[index])
                                 }
                             }
                         }

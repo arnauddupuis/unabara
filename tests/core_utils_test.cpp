@@ -200,9 +200,14 @@ private slots:
         QCOMPARE(first.value(QStringLiteral("detail")).toString(),
                  QStringLiteral("Monastery Beach · ") + QLocale().toString(start, QLocale::ShortFormat)
                      + QStringLiteral(" · ") + QFileInfo(here.fileName()).fileName());
+        // The one-line form (a menu item): site and date, no file name ...
+        QCOMPARE(first.value(QStringLiteral("summary")).toString(),
+                 QStringLiteral("Monastery Beach · ") + QLocale().toString(start, QLocale::ShortFormat));
         const QVariantMap second = shown.at(1).toMap();
         QCOMPARE(second.value(QStringLiteral("available")).toBool(), false);
         QCOMPARE(second.value(QStringLiteral("detail")).toString(), QFileInfo(gone).fileName());
+        // ... unless the file name is all there is.
+        QCOMPARE(second.value(QStringLiteral("summary")).toString(), QFileInfo(gone).fileName());
     }
 };
 

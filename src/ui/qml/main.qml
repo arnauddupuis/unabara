@@ -2582,51 +2582,55 @@ ApplicationWindow {
                 ListView {
                     id: listView
                     model: diveSelectionDialog.diveList
-                    
+                    clip: true
+
                     delegate: ItemDelegate {
+                        id: diveRow
                         width: listView.width
                         height: 60
-                        
-                        Rectangle {
-                            anchors.fill: parent
-                            color: parent.hovered ? Theme.panel : (listView.currentIndex === index ? Theme.accent : "transparent")
-                            radius: 4
-                            
-                            ColumnLayout {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.margins: 10
-                                spacing: 2
-                                
-                                Label {
-                                    text: qsTr("Dive #%1").arg(modelData.diveNumber)
-                                    font.bold: true
-                                    Layout.fillWidth: true
-                                }
-                                
-                                Label {
-                                    text: {
-                                        var info = ""
-                                        if (modelData.startTime && modelData.startTime.toString() !== "") {
-                                            var date = new Date(modelData.startTime)
-                                            info = date.toLocaleDateString() + " " + date.toLocaleTimeString()
-                                        }
-                                        if (modelData.diveSiteName && modelData.diveSiteName !== "") {
-                                            if (info !== "") info += " - "
-                                            info += modelData.diveSiteName
-                                        } else if (modelData.location && modelData.location !== "") {
-                                            if (info !== "") info += " - "
-                                            info += modelData.location
-                                        }
-                                        return info
-                                    }
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                }
+                        // The chosen row is the style's highlighted row
+                        // (accent ground, text on accent). It wins over the
+                        // hover look, so a click shows at once on the row
+                        // under the pointer; the row paints no ground of
+                        // its own.
+                        highlighted: listView.currentIndex === index
+
+                        contentItem: ColumnLayout {
+                            spacing: 2
+
+                            Item { Layout.fillHeight: true }
+
+                            Label {
+                                text: qsTr("Dive #%1").arg(modelData.diveNumber)
+                                font.bold: true
+                                color: diveRow.highlighted ? Theme.textOnAccent : Theme.text
+                                Layout.fillWidth: true
                             }
+
+                            Label {
+                                text: {
+                                    var info = ""
+                                    if (modelData.startTime && modelData.startTime.toString() !== "") {
+                                        var date = new Date(modelData.startTime)
+                                        info = date.toLocaleDateString() + " " + date.toLocaleTimeString()
+                                    }
+                                    if (modelData.diveSiteName && modelData.diveSiteName !== "") {
+                                        if (info !== "") info += " - "
+                                        info += modelData.diveSiteName
+                                    } else if (modelData.location && modelData.location !== "") {
+                                        if (info !== "") info += " - "
+                                        info += modelData.location
+                                    }
+                                    return info
+                                }
+                                color: diveRow.highlighted ? Theme.textOnAccent : Theme.text
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+
+                            Item { Layout.fillHeight: true }
                         }
-                        
+
                         onClicked: {
                             listView.currentIndex = index
                             diveSelectionDialog.selectedDiveIndex = index

@@ -585,6 +585,7 @@ private slots:
     void emptyStateWithAndWithoutAction();
     void emptyStateQuickImportList();
     void recentDivesAreWiredIn();
+    void selectDiveDialogShowsTheSelectedRow();
     void tabsZeroAndOneShareTheSidePanel();
     void showMeFlashWaitsForTheLayout();
     void showMeTargetsOfTheReleaseNotesAreHandled();
@@ -3924,6 +3925,29 @@ void AppChromeTest::recentDivesAreWiredIn()
     QVERIFY(ok);
     QVERIFY(canvas.contains(QLatin1String("recentItems: root.recentDives")));
     QVERIFY(canvas.contains(QLatin1String("onRecentChosen: function(index) { root.recentDiveRequested(index) }")));
+}
+
+// The Select Dive dialog (main.qml: cannot be loaded here, source pins). Its
+// rows painted their own ground, and the hover colour — the dialog's ground —
+// won over the selection: a click on a row showed nothing until the pointer
+// left it. The selected row is now the style's `highlighted` row (accent
+// ground, text on accent), which wins over hover; the rows paint no ground
+// of their own; and the list is clipped to its frame (a long log scrolled
+// over the dialog's text).
+void AppChromeTest::selectDiveDialogShowsTheSelectedRow()
+{
+    bool ok = false;
+    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    const qsizetype at = main.indexOf(QLatin1String("id: diveSelectionDialog"));
+    QVERIFY(at > 0);
+    const QString dialog = main.mid(at, main.indexOf(QLatin1String("id: exportProgressDialog"), at) - at);
+    QVERIFY2(dialog.contains(QLatin1String("highlighted: listView.currentIndex === index")), "the selected row is not the highlighted one");
+    QVERIFY2(!dialog.contains(QLatin1String("hovered ?")), "a row paints its own hover ground again (it hid the selection)");
+    QVERIFY2(!dialog.contains(QLatin1String("Rectangle {")), "a row paints its own ground again");
+    QCOMPARE(dialog.count(QLatin1String("highlighted ? Theme.textOnAccent : Theme.text")), 2);      // both text lines
+    static const QRegularExpression clipped(QStringLiteral("ListView \\{\\s*id: listView\\s*model: diveSelectionDialog\\.diveList\\s*clip: true"));
+    QVERIFY2(dialog.contains(clipped), "the dive list is not clipped to its frame");
 }
 
 // The six reset / clear buttons stacked `opacity: enabled ? 1.0 : 0.3` on

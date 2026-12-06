@@ -27,19 +27,33 @@ Rectangle {
     // The SidePanel to scroll first so the target is in its view, or null.
     property Item scrollPanel: null
 
-    // Set by flash(), cleared when the frame is placed.
+    // True from flash() until the frame is placed (or given up on); where
+    // the last frame found the target, and since when (ms) it has been
+    // there; when the wait began.
     property bool waiting: false
+    property rect lastRect: Qt.rect(0, 0, -1, -1)
+    property double restingSince: 0
+    property double waitingSince: 0
+    // The target counts as settled after this long at one place, and is
+    // framed where it is after this long at the latest.
+    readonly property int restMs: 60
+    readonly property int giveUpMs: 1500
 
     // The caller has just revealed the target (switched tab, expanded a
     // sidebar or a section), and none of that is laid out yet: a section
     // opened a moment ago is not in its panel's scroll range, a tab never
-    // shown before has no size. So nothing is measured here, nor from
-    // Qt.callLater (which runs BEFORE the layout pass): the frame is placed
-    // from the window's next afterAnimating, the signal a frame emits right
-    // after it has polished (laid out) every item.
+    // shown before has no size, and a section's content can take several
+    // frames to reach its height. So nothing is measured here, nor from
+    // Qt.callLater (which runs BEFORE the layout pass): the target is
+    // looked at from the window's afterAnimating — the signal a frame emits
+    // right after it has polished (laid out) every item — frame after
+    // frame, and framed once it has been at the same place for restMs.
     function flash(item, panel) {
         target = item
         scrollPanel = panel ? panel : null
+        lastRect = Qt.rect(0, 0, -1, -1)
+        waitingSince = Date.now()
+        restingSince = waitingSince
         waiting = true
         if (Window.window)
             Window.window.update()      // a frame, even if nothing else asks for one
@@ -49,24 +63,46 @@ Rectangle {
         target: flashFrame.Window.window
         enabled: flashFrame.waiting
         function onAfterAnimating() {
-            flashFrame.waiting = false
-            flashFrame.begin()
+            var t = Date.now()
+            var late = t - flashFrame.waitingSince >= flashFrame.giveUpMs
+            if (!flashFrame.target || !flashFrame.target.visible) {
+                // Nothing to frame (yet); a target that never shows up is
+                // given up on.
+                flashFrame.waiting = !late
+            } else {
+                // The panel is scrolled on every frame: its range grows
+                // with the content, and the scroll no longer changes once
+                // that has settled.
+                if (flashFrame.scrollPanel)
+                    flashFrame.scrollPanel.ensureItemVisible(flashFrame.target)
+                var pos = flashFrame.target.mapToItem(flashFrame.parent, 0, 0)
+                var now = Qt.rect(pos.x, pos.y, flashFrame.target.width, flashFrame.target.height)
+                var last = flashFrame.lastRect
+                if (now.x !== last.x || now.y !== last.y
+                        || now.width !== last.width || now.height !== last.height) {
+                    flashFrame.lastRect = now
+                    flashFrame.restingSince = t
+                }
+                if (late || t - flashFrame.restingSince >= flashFrame.restMs) {
+                    flashFrame.waiting = false
+                    flashFrame.begin(now)
+                }
+            }
+            if (flashFrame.waiting)
+                flashFrame.Window.window.update()
         }
     }
 
-    function begin() {
-        if (!target || !target.visible)
-            return
-        if (scrollPanel)
-            scrollPanel.ensureItemVisible(target)
+    // Place the frame round `rect` (the target, in the overlay's
+    // coordinates) and start the pulse.
+    function begin(rect) {
         // 3 px outside the target, but never outside the window: a
         // target that reaches the window edge (the sidebar sections do)
         // would otherwise lose that side of its frame.
-        var pos = target.mapToItem(flashFrame.parent, 0, 0)
-        var left = Math.max(0, pos.x - 3)
-        var top = Math.max(0, pos.y - 3)
-        var right = Math.min(flashFrame.parent.width, pos.x + target.width + 3)
-        var bottom = Math.min(flashFrame.parent.height, pos.y + target.height + 3)
+        var left = Math.max(0, rect.x - 3)
+        var top = Math.max(0, rect.y - 3)
+        var right = Math.min(flashFrame.parent.width, rect.x + rect.width + 3)
+        var bottom = Math.min(flashFrame.parent.height, rect.y + rect.height + 3)
         // A target wholly outside the window has nothing to frame.
         if (right <= left || bottom <= top)
             return

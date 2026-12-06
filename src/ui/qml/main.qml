@@ -1035,6 +1035,7 @@ ApplicationWindow {
                             SplitView.minimumWidth: 400
 
                             ClipStrip {
+                                id: clipStrip
                                 Layout.fillWidth: true
                                 // Clips follow the dive (the model's sessions are
                                 // keyed by it), and video import is gated on a
@@ -1076,6 +1077,20 @@ ApplicationWindow {
                             property bool collapsed: false
                             readonly property int collapsedWidth: 40
                             property real expandedWidth: 400
+
+                            // Scroll a section into view for What's New
+                            // "Show me" (called by ShowMeFlash once the
+                            // layout has settled; same contract as
+                            // SidePanel.ensureItemVisible).
+                            function ensureItemVisible(item) {
+                                var flickable = videoInspectorScroll.contentItem as Flickable
+                                if (!flickable)
+                                    return
+                                var y = item.mapToItem(videoInspector, 0, 0).y
+                                flickable.contentY = Math.max(0, Math.min(
+                                    y - 8, flickable.contentHeight - flickable.height))
+                            }
+
                             onCollapsedChanged: {
                                 // SplitView writes preferredWidth when the user
                                 // drags the handle, so restore it imperatively.
@@ -2845,6 +2860,28 @@ ApplicationWindow {
                 contentTabs.currentIndex = 2
                 showMeFlash.flash(videoSyncPlayer)
                 break
+            case "clip_strip":
+                contentTabs.currentIndex = 2
+                // The strip (like the inspector below) is there with a
+                // dive only; without one, the tab itself.
+                showMeFlash.flash(mainWindow.hasActiveDive ? clipStrip : videoSyncPlayer)
+                break
+            case "video_sync_section":
+            case "video_colour_section": {
+                // A section of the Video Inspector: reveal the chain (tab,
+                // inspector, section); the flash scrolls to it and frames
+                // it once the layout has settled.
+                contentTabs.currentIndex = 2
+                if (!mainWindow.hasActiveDive) {
+                    showMeFlash.flash(videoSyncPlayer)
+                    break
+                }
+                videoInspectorPanel.collapsed = false
+                var section = videoInspector.showMeTarget(target)
+                if (section)
+                    showMeFlash.flash(section, videoInspectorPanel)
+                break
+            }
             case "settings":
                 contentTabs.currentIndex = 3
                 showMeFlash.flash(settingsPanel)

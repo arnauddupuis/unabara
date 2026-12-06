@@ -585,6 +585,7 @@ private slots:
     void emptyStateWithAndWithoutAction();
     void tabsZeroAndOneShareTheSidePanel();
     void showMeFlashWaitsForTheLayout();
+    void showMeTargetsOfTheReleaseNotesAreHandled();
 
     // chunk 5: the Overlay Editor, the Cells list, the edit canvas.
     void overlayEditorResetButtonsHaveNoOwnOpacity();
@@ -3162,7 +3163,7 @@ void AppChromeTest::tabsZeroAndOneShareTheSidePanel()
     // (showMeFlashWaitsForTheLayout): main.qml must hand it the panel, and
     // must not scroll or measure from Qt.callLater again.
     QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(item, overlayEditorPanel)")), "Show me no longer scrolls to its target");
-    QVERIFY2(!main.contains(QLatin1String("ensureItemVisible")), "main.qml scrolls to a Show me target itself, before the layout");
+    QVERIFY2(!main.contains(QLatin1String(".ensureItemVisible(")), "main.qml scrolls to a Show me target itself, before the layout");
     // Without a dive the timeline view is hidden: its pane is the target.
     QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(timelineArea)")), "Show me no longer flashes the timeline pane");
     QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(profileEditorPanel)")), "Show me no longer flashes the profile editor");
@@ -3501,6 +3502,11 @@ void AppChromeTest::showMeFlashWaitsForTheLayout()
         "        tabs.currentIndex = 1\n"
         "        flash.flash(secondPanel)\n"
         "    }\n"
+        "    property alias grower: grower\n"
+        "    function showGrowing() {\n"
+        "        grow.start()\n"
+        "        flash.flash(grower)\n"
+        "    }\n"
         "    StackLayout {\n"
         "        id: tabs\n"
         "        anchors.fill: parent\n"
@@ -3524,6 +3530,12 @@ void AppChromeTest::showMeFlashWaitsForTheLayout()
         "            Rectangle { SplitView.fillWidth: true; SplitView.minimumWidth: 300; color: Theme.canvas }\n"
         "            SidePanel { id: secondPanel; title: \"Profile Editor\"; initialWidth: 400; Item { implicitHeight: 100 } }\n"
         "        }\n"
+        "    }\n"
+        "    Rectangle {\n"
+        "        id: grower\n"
+        "        x: 20; y: 20; width: 100; height: 10\n"
+        "        color: Theme.accent\n"
+        "        NumberAnimation on height { id: grow; running: false; from: 10; to: 150; duration: 300 }\n"
         "    }\n"
         "    ShowMeFlash { id: flash }\n"
         "}\n", QStringLiteral("app_chrome_test_showme_scene.qml"), editorContext()));
@@ -3575,6 +3587,70 @@ void AppChromeTest::showMeFlashWaitsForTheLayout()
     QCOMPARE(secondPanel->height(), 200.0);
     QCOMPARE(sceneRect(flash), frameOf(secondPanel));
     QTRY_VERIFY_WITH_TIMEOUT(!flash->isVisible(), 4000);
+
+    // A target still changing size when it is revealed (a section whose
+    // content arrives over several frames, a slide): framed where it ends
+    // up, not where the first frame found it.
+    auto* grower = scene->property("grower").value<QQuickItem*>();
+    QVERIFY(grower);
+    QVERIFY(QMetaObject::invokeMethod(scene.data(), "showGrowing"));
+    QTRY_VERIFY(flash->isVisible());
+    QCOMPARE(grower->height(), 150.0);
+    QCOMPARE(sceneRect(flash), frameOf(grower));
+    QTRY_VERIFY_WITH_TIMEOUT(!flash->isVisible(), 4000);
+}
+
+// Every "showMe" target the release notes name is one main.qml's handler
+// knows: an unknown name closes the notes and shows nothing. And the three
+// Video-tab targets go where their entries point — the clip strip, and the
+// Sync and Colour sections of the Video Inspector (opened, scrolled to and
+// framed like the overlay editor's sections); without a dive those are
+// hidden, and the frame falls back to the tab.
+void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
+{
+    QFile notes(QStringLiteral(APP_QML_DIR "/../../../resources/whatsnew.json"));
+    QVERIFY(notes.open(QIODevice::ReadOnly));
+    const QString json = QString::fromUtf8(notes.readAll());
+    bool ok = false;
+    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    const QString inspector = codeOfFile(QStringLiteral(APP_QML_DIR "/VideoInspector.qml"), &ok);
+    QVERIFY(ok);
+
+    static const QRegularExpression showMeRx(QStringLiteral("\"showMe\":\\s*\"([^\"]*)\""));
+    QStringList targets;
+    for (QRegularExpressionMatchIterator it = showMeRx.globalMatch(json); it.hasNext();) {
+        const QString name = it.next().captured(1);
+        if (!name.isEmpty() && !targets.contains(name))
+            targets << name;
+    }
+    QVERIFY2(targets.size() >= 10, qPrintable(targets.join(QLatin1Char(' '))));
+    QStringList unhandled;
+    for (const QString& name : std::as_const(targets))
+        if (!main.contains(QStringLiteral("case \"%1\":").arg(name)))
+            unhandled << name;
+    QVERIFY2(unhandled.isEmpty(), qPrintable(QStringLiteral("main.qml has no case for: ") + unhandled.join(QStringLiteral(", "))));
+
+    // Which entry points where.
+    const auto targetOf = [&json](const QString& title) {
+        const qsizetype at = json.indexOf(QStringLiteral("\"title\": \"%1\"").arg(title));
+        if (at < 0)
+            return QString();
+        return showMeRx.match(json, at).captured(1);
+    };
+    QCOMPARE(targetOf(QStringLiteral("Multiple videos per dive")), QStringLiteral("clip_strip"));
+    QCOMPARE(targetOf(QStringLiteral("Underwater colour correction, linked to your depth")), QStringLiteral("video_colour_section"));
+    QCOMPARE(targetOf(QStringLiteral("Your video sync is remembered")), QStringLiteral("video_sync_section"));
+
+    // The wiring in main.qml and the Video Inspector's side of it.
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(mainWindow.hasActiveDive ? clipStrip : videoSyncPlayer)")),
+             "the clip strip target (or its no-dive fallback) is gone");
+    QVERIFY2(main.contains(QLatin1String("videoInspector.showMeTarget(target)")), "Show me no longer asks the Video Inspector for its target");
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(section, videoInspectorPanel)")), "Show me no longer scrolls the Video Inspector");
+    QVERIFY2(main.contains(QLatin1String("videoInspectorPanel.collapsed = false")), "Show me no longer expands the Video Inspector");
+    QVERIFY2(inspector.contains(QLatin1String("function showMeTarget(")), "VideoInspector has no showMeTarget()");
+    for (const char* name : { "video_sync_section", "video_colour_section" })
+        QVERIFY2(inspector.contains(QStringLiteral("case \"%1\":").arg(QLatin1String(name))), name);
 }
 
 // The six reset / clear buttons stacked `opacity: enabled ? 1.0 : 0.3` on

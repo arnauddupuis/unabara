@@ -31,6 +31,21 @@ Item {
     implicitHeight: mainColumn.implicitHeight
     implicitWidth: 400
 
+    // What's New "Show me" support, as OverlayEditor.showMeTarget(): open
+    // the section an entry points at (without the slide — the flash frames
+    // its final geometry) and hand it back to main.qml.
+    function showMeTarget(name) {
+        switch (name) {
+        case "video_sync_section":
+            syncSection.expandNow()
+            return syncSection
+        case "video_colour_section":
+            colourSection.expandNow()
+            return colourSection
+        }
+        return null
+    }
+
     readonly property bool hasClip: videoClip !== null
     // Overlay Positions is locked while the clip's probe is in flight (see
     // VideoClip.overlayLayoutEditable).
@@ -365,6 +380,7 @@ Item {
 
         // ── Sync: workflow moved out of VideoSyncPlayer (PR A5) ──────────
         CollapsibleSection {
+            id: syncSection
             title: qsTr("Sync")
             Layout.fillWidth: true
             expanded: false
@@ -525,6 +541,7 @@ Item {
 
         // ── Colour: track C grading controls (PR C2) ─────────────────────
         CollapsibleSection {
+            id: colourSection
             title: qsTr("Colour")
             Layout.fillWidth: true
             expanded: true

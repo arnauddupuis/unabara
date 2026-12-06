@@ -11,17 +11,17 @@
         {
           "title": "Underwater colour correction, linked to your depth",
           "description": "Three diver-friendly sliders — Red Recovery, Water Tint, Clarity — grade your footage live in the preview and in the export. Grade two depth anchors and Unabara interpolates between them as you descend, using the depth from your dive log. A neutral-colour eyedropper, .cube LUT import and savable presets round it out.",
-          "showMe": "video"
+          "showMe": "video_colour_section"
         },
         {
           "title": "Multiple videos per dive",
           "description": "Import all of a dive's clips at once (or drop them on the window): a clip strip and inspector manage them, every clip paints its own band on the timeline, and each keeps its own sync, overlay layout and colour grade.",
-          "showMe": "video"
+          "showMe": "clip_strip"
         },
         {
           "title": "Your video sync is remembered",
           "description": "Syncing a video with your dive is no longer a per-session chore: each video's sync offset, name, enabled state and colour grade are saved and restored automatically the next time you open Unabara — no more re-dragging the orange band after every restart. Videos now belong to the dive they were synced with: switching dives swaps in that dive's own videos.",
-          "showMe": "video"
+          "showMe": "video_sync_section"
         }
       ],
       "changes": [

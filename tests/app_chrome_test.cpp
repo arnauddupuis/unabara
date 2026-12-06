@@ -586,6 +586,7 @@ private slots:
     void emptyStateQuickImportList();
     void recentDivesAreWiredIn();
     void selectDiveDialogShowsTheSelectedRow();
+    void selectDiveDialogDatesAreShort();
     void tabsZeroAndOneShareTheSidePanel();
     void showMeFlashWaitsForTheLayout();
     void showMeTargetsOfTheReleaseNotesAreHandled();
@@ -3948,6 +3949,27 @@ void AppChromeTest::selectDiveDialogShowsTheSelectedRow()
     QCOMPARE(dialog.count(QLatin1String("highlighted ? Theme.textOnAccent : Theme.text")), 2);      // both text lines
     static const QRegularExpression clipped(QStringLiteral("ListView \\{\\s*id: listView\\s*model: diveSelectionDialog\\.diveList\\s*clip: true"));
     QVERIFY2(dialog.contains(clipped), "the dive list is not clipped to its frame");
+}
+
+// The Select Dive dialog's date: the long JS form ("Saturday, August 13, 2022
+// 11:31:00 AM Pacific Standard Time", in the SYSTEM's zone) pushed the dive
+// site off the row. It is now the text MainWindow gives with each dive —
+// RecentDives::dateLabel(), the one short form the Quick import list uses
+// too, in the dive's own zone — and QML formats no date itself.
+void AppChromeTest::selectDiveDialogDatesAreShort()
+{
+    bool ok = false;
+    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    const qsizetype at = main.indexOf(QLatin1String("id: diveSelectionDialog"));
+    QVERIFY(at > 0);
+    const QString dialog = main.mid(at, main.indexOf(QLatin1String("id: exportProgressDialog"), at) - at);
+    QVERIFY2(dialog.contains(QLatin1String("var info = modelData.startText ? modelData.startText : \"\"")), "the row no longer shows the date MainWindow gives");
+    QVERIFY2(!dialog.contains(QLatin1String("toLocale")) && !dialog.contains(QLatin1String("new Date(")), "the dialog formats a date itself again");
+    QFile windowFile(QStringLiteral(APP_QML_DIR "/../main_window.cpp"));
+    QVERIFY(windowFile.open(QIODevice::ReadOnly));
+    QVERIFY2(QString::fromUtf8(windowFile.readAll()).contains(QLatin1String("diveMap[\"startText\"] = RecentDives::dateLabel(dive->startTime());")),
+             "MainWindow no longer gives the dialog a date text");
 }
 
 // The six reset / clear buttons stacked `opacity: enabled ? 1.0 : 0.3` on

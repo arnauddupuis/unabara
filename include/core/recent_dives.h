@@ -1,6 +1,8 @@
 #ifndef RECENT_DIVES_H
 #define RECENT_DIVES_H
 
+#include <QDateTime>
+#include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -38,6 +40,12 @@ bool sameDive(const QVariantMap& a, const QVariantMap& b);
 // leaves the list: at start-up, and when an open has just failed. Nothing
 // missing: the result equals `list`.
 QVariantList withoutMissing(const QVariantList& list);
+
+// A dive's start as every list that names a dive shows it (Quick import,
+// the Import menu, the Select Dive dialog): the locale's short date and
+// time, in the dive's own zone — as the dive computer showed it. "" for an
+// invalid date.
+QString dateLabel(const QDateTime& start);
 
 // The list as the UI shows it: each entry plus `detail` (site, date, file
 // name — whatever is known, joined), `summary` (site and date only, for a

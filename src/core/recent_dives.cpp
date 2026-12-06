@@ -68,6 +68,11 @@ QVariantList withoutMissing(const QVariantList& list)
     return result;
 }
 
+QString dateLabel(const QDateTime& start)
+{
+    return start.isValid() ? QLocale().toString(start, QLocale::ShortFormat) : QString();
+}
+
 QVariantList forDisplay(const QVariantList& list)
 {
     QVariantList result;
@@ -82,7 +87,7 @@ QVariantList forDisplay(const QVariantList& list)
             parts << site;
         const QDateTime start = QDateTime::fromString(entry.value(QStringLiteral("start")).toString(), Qt::ISODate);
         if (start.isValid())
-            parts << QLocale().toString(start, QLocale::ShortFormat);
+            parts << dateLabel(start);
         // One line for a menu item: what tells the dive (site, date); the
         // file name only when there is neither.
         entry.insert(QStringLiteral("summary"),

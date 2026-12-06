@@ -2609,11 +2609,7 @@ ApplicationWindow {
 
                             Label {
                                 text: {
-                                    var info = ""
-                                    if (modelData.startTime && modelData.startTime.toString() !== "") {
-                                        var date = new Date(modelData.startTime)
-                                        info = date.toLocaleDateString() + " " + date.toLocaleTimeString()
-                                    }
+                                    var info = modelData.startText ? modelData.startText : ""
                                     if (modelData.diveSiteName && modelData.diveSiteName !== "") {
                                         if (info !== "") info += " - "
                                         info += modelData.diveSiteName

@@ -206,6 +206,18 @@ private slots:
         QCOMPARE(RecentDives::withoutMissing({ entry(QDir::tempPath(), 5) }), QVariantList());
     }
 
+    // One short date form for a dive's start, wherever a list names a dive
+    // (Quick import, the Import menu, the Select Dive dialog): the locale's
+    // short format, in the dive's OWN zone — as the dive computer showed it.
+    void recentDivesDateLabel()
+    {
+        const QDateTime start(QDate(2026, 2, 28), QTime(9, 14, 5), QTimeZone::fromSecondsAheadOfUtc(-8 * 3600));
+        QCOMPARE(RecentDives::dateLabel(start), QLocale().toString(start, QLocale::ShortFormat));
+        QVERIFY(RecentDives::dateLabel(start) != RecentDives::dateLabel(start.toUTC()));      // not converted to another zone
+        QVERIFY(!RecentDives::dateLabel(start).contains(QLatin1String("2026-02-28T")));      // not the ISO form
+        QCOMPARE(RecentDives::dateLabel(QDateTime()), QString());
+    }
+
     void recentDivesForDisplay()
     {
         QTemporaryFile here(QDir::tempPath() + QStringLiteral("/recent dive été_XXXXXX.ssrf"));

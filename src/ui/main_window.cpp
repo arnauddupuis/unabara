@@ -158,6 +158,9 @@ void MainWindow::onMultipleDivesImported(QList<DiveData*> dives)
         diveMap["diveNumber"] = dive->diveNumber();
         diveMap["diveName"] = dive->diveName();
         diveMap["startTime"] = dive->startTime();
+        // The date as the dialog shows it: formatted here, in the dive's
+        // own zone (a JS Date would show the system's).
+        diveMap["startText"] = RecentDives::dateLabel(dive->startTime());
         diveMap["location"] = dive->location();
         diveMap["diveSiteName"] = dive->diveSiteName();
         diveMap["diveSiteId"] = dive->diveSiteId();

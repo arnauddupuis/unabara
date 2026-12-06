@@ -3771,10 +3771,14 @@ Item {
     // A click asks for that dive; the unavailable one answers nothing.
     QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows.at(1)).toPoint());
     settle();
-    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1 }));
+    // QVariantList { QVariant(..) }, never QVariantList({ 1 }): with one int
+    // in the braces MSVC picks QList(qsizetype) — a list of ONE INVALID
+    // QVariant — where GCC builds [1]; the expected value then depends on
+    // the compiler (this slot's first Windows run failed on exactly that).
+    QCOMPARE(scene->property("chosen").toList(), (QVariantList { QVariant(1) }));
     QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows.at(2)).toPoint());
     settle();
-    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1 }));
+    QCOMPARE(scene->property("chosen").toList(), (QVariantList { QVariant(1) }));
 
     // Keyboard: Tab from the button reaches the rows in order and skips the
     // unavailable one; Space chooses; the focused row shows it.
@@ -3787,7 +3791,7 @@ Item {
     QVERIFY(!namedItem(rows.at(1), QStringLiteral("emptyRecentFocus"))->isVisible());
     QTest::keyClick(m_window, Qt::Key_Space);
     settle();
-    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1, 0 }));
+    QCOMPARE(scene->property("chosen").toList(), (QVariantList { QVariant(1), QVariant(0) }));
     QTest::keyClick(m_window, Qt::Key_Tab);
     settle();
     QVERIFY(rows.at(1)->hasActiveFocus());

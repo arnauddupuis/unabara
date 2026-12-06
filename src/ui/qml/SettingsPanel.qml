@@ -181,6 +181,15 @@ Item {
                         }
                     }
 
+                    CheckBox {
+                        text: qsTr("Reopen the last dive at startup")
+                        checked: config ? config.reopenLastDiveOnStartup : true
+                        onToggled: {
+                            if (config)
+                                config.reopenLastDiveOnStartup = checked
+                        }
+                    }
+
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10

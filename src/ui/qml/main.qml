@@ -524,10 +524,11 @@ ApplicationWindow {
         }
 
         // Back to where the last session was: reopen the dive opened last
-        // (its videos and their sync follow, they belong to the dive).
-        // Here, with the whole UI built — every handler of a dive change
-        // is listening — and before the notes below can open.
-        if (config.recentDives.length > 0)
+        // (its videos and their sync follow, they belong to the dive),
+        // unless the Settings tab says not to. Here, with the whole UI
+        // built — every handler of a dive change is listening — and before
+        // the notes below can open.
+        if (config.reopenLastDiveOnStartup && config.recentDives.length > 0)
             window.openRecentDive(config.recentDives[0])
 
         // "What's New": a brand-new install gets silently stamped (nothing

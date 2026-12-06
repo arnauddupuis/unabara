@@ -3866,8 +3866,16 @@ void AppChromeTest::recentDivesAreWiredIn()
     const qsizetype notes = main.indexOf(QLatin1String("whatsNewDialog.open()"), completed);
     QVERIFY2(reopen > completed, "the last dive is no longer reopened at start-up");
     QVERIFY2(notes > reopen, "the last dive is reopened after the notes may have opened");
-    QVERIFY2(main.contains(QLatin1String("if (config.recentDives.length > 0)\n            window.openRecentDive(config.recentDives[0])")),
-             "the reopen lost its guard for an empty list");
+    // ... unless the Settings tab's switch says no, or the list is empty.
+    QVERIFY2(main.contains(QLatin1String("if (config.reopenLastDiveOnStartup && config.recentDives.length > 0)\n            window.openRecentDive(config.recentDives[0])")),
+             "the reopen lost its guard: the Settings switch, and an empty list");
+    const QString settings = codeOfFile(QStringLiteral(APP_QML_DIR "/SettingsPanel.qml"), &ok);
+    QVERIFY(ok);
+    static const QRegularExpression reopenSwitch(QStringLiteral(
+        "CheckBox \\{\\s*text: qsTr\\(\"Reopen the last dive at startup\"\\)\\s*"
+        "checked: config \\? config\\.reopenLastDiveOnStartup : true\\s*"
+        "onToggled: \\{\\s*if \\(config\\)\\s*config\\.reopenLastDiveOnStartup = checked\\s*\\}\\s*\\}"));
+    QVERIFY2(settings.contains(reopenSwitch), "the Settings tab has no switch for the reopen at startup");
 
     static const QRegularExpression open(QStringLiteral(
         "function openRecentDive\\(entry\\) \\{[^}]*"

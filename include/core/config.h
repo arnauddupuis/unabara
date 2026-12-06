@@ -64,6 +64,10 @@ class Config : public QObject
     // list rules.
     Q_PROPERTY(QVariantList recentDives READ recentDives WRITE setRecentDives NOTIFY recentDivesChanged)
 
+    // Whether the dive opened last is reopened at application startup. The
+    // recent-dives list is kept either way (Quick import, the Import menu).
+    Q_PROPERTY(bool reopenLastDiveOnStartup READ reopenLastDiveOnStartup WRITE setReopenLastDiveOnStartup NOTIFY reopenLastDiveOnStartupChanged)
+
     // Whether to query GitHub for a newer version at application startup
     Q_PROPERTY(bool checkUpdatesOnStartup READ checkUpdatesOnStartup WRITE setCheckUpdatesOnStartup NOTIFY checkUpdatesOnStartupChanged)
 
@@ -212,6 +216,10 @@ public:
     // Update check at startup
     bool checkUpdatesOnStartup() const;
     void setCheckUpdatesOnStartup(bool check);
+
+    // Reopen the last dive at startup
+    bool reopenLastDiveOnStartup() const;
+    void setReopenLastDiveOnStartup(bool reopen);
 
     // Appearance
     QString uiLook() const;
@@ -392,6 +400,7 @@ signals:
     void activeTemplatePathChanged();
     void profileColorSchemePolicyChanged();
     void checkUpdatesOnStartupChanged();
+    void reopenLastDiveOnStartupChanged();
     void recentDivesChanged();
     void whatsNewSeenVersionChanged();
     void uiLookChanged();
@@ -471,6 +480,7 @@ private:
     QString m_activeTemplatePath;
     QString m_profileColorSchemePolicy;
     bool m_checkUpdatesOnStartup;
+    bool m_reopenLastDiveOnStartup = true;
     QString m_whatsNewSeenVersion;
     bool m_firstRun = false;
     

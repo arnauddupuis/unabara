@@ -33,10 +33,17 @@ QVariantList withEntry(const QVariantList& list, const QVariantMap& entry);
 // dive number, or for unnumbered dives the same key.
 bool sameDive(const QVariantMap& a, const QVariantMap& b);
 
+// `list` without the entries whose log file is not there now (and without
+// what is not an entry). A dive whose file is gone cannot be reopened, so it
+// leaves the list: at start-up, and when an open has just failed. Nothing
+// missing: the result equals `list`.
+QVariantList withoutMissing(const QVariantList& list);
+
 // The list as the UI shows it: each entry plus `detail` (site, date, file
 // name — whatever is known, joined), `summary` (site and date only, for a
 // one-line menu item; the file name when there is neither) and `available`
-// (the file exists now).
+// (the file exists now — false only for a file that went away since the
+// list was last cleaned, see withoutMissing()).
 QVariantList forDisplay(const QVariantList& list);
 
 } // namespace RecentDives

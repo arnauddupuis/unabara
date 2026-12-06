@@ -36,13 +36,16 @@ ApplicationWindow {
     // Load a dive of that list again — the dive itself, without the
     // selection dialog of a multi-dive log. A failure (the file is gone, or
     // no longer holds the dive) is a toast, never a modal: this also runs at
-    // start-up.
+    // start-up. After a failure the entries whose file is gone leave the
+    // list — so call this deferred (Qt.callLater) from a row or a menu item
+    // of that list: the change destroys it.
     function openRecentDive(entry) {
         if (!entry)
             return false
         if (logParser.reopenDive(entry.path, entry.diveKey, entry.diveNumber))
             return true
         toast.show(logParser.lastError)
+        mainWindow.forgetMissingRecentDives()
         return false
     }
 
@@ -530,6 +533,11 @@ ApplicationWindow {
         // the notes below can open.
         if (config.reopenLastDiveOnStartup && config.recentDives.length > 0)
             window.openRecentDive(config.recentDives[0])
+        // The dives whose log file is gone leave the list. AFTER the
+        // reopen: when the last dive is one of them, the toast above says
+        // so once and nothing is opened in its place — never the next dive
+        // of the list.
+        mainWindow.forgetMissingRecentDives()
 
         // "What's New": a brand-new install gets silently stamped (nothing
         // to diff against — the whole app is new to them); an existing

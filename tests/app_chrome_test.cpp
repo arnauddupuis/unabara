@@ -3880,8 +3880,22 @@ void AppChromeTest::recentDivesAreWiredIn()
     static const QRegularExpression open(QStringLiteral(
         "function openRecentDive\\(entry\\) \\{[^}]*"
         "if \\(logParser\\.reopenDive\\(entry\\.path, entry\\.diveKey, entry\\.diveNumber\\)\\)\\s*return true\\s*"
-        "toast\\.show\\(logParser\\.lastError\\)\\s*return false\\s*\\}"));
-    QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive and toast a failure");
+        "toast\\.show\\(logParser\\.lastError\\)\\s*mainWindow\\.forgetMissingRecentDives\\(\\)\\s*return false\\s*\\}"));
+    QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive; a failure is a toast, and entries whose file is gone leave the list");
+
+    // Entries whose file is gone leave the list at start-up too — AFTER the
+    // reopen: a last dive that is gone is said once (the toast) and nothing
+    // is opened in its place, never the next dive of the list.
+    const qsizetype forget = main.indexOf(QLatin1String("mainWindow.forgetMissingRecentDives()"), completed);
+    QVERIFY2(forget > reopen, "the list is cleaned before the reopen: the next dive would be opened in place of a missing one");
+    QVERIFY2(notes > forget, "the list is no longer cleaned at start-up");
+    QCOMPARE(main.count(QLatin1String("mainWindow.forgetMissingRecentDives()")), 2);
+    QFile windowFile(QStringLiteral(APP_QML_DIR "/../main_window.cpp"));
+    QVERIFY(windowFile.open(QIODevice::ReadOnly));
+    static const QRegularExpression forgetRx(QStringLiteral(
+        "void MainWindow::forgetMissingRecentDives\\(\\)\\s*\\{\\s*Config \\*config = Config::instance\\(\\);\\s*"
+        "config->setRecentDives\\(RecentDives::withoutMissing\\(config->recentDives\\(\\)\\)\\);\\s*\\}"));
+    QVERIFY2(QString::fromUtf8(windowFile.readAll()).contains(forgetRx), "MainWindow::forgetMissingRecentDives() no longer cleans Config's list");
     QVERIFY2(main.contains(QLatin1String("readonly property var recentDiveItems: mainWindow.describeRecentDives(config.recentDives)")),
              "the Quick import items no longer follow config.recentDives");
     // Both cards: tab 0's (through OverlayCanvas) and tab 1's. The load is

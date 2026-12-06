@@ -2,6 +2,7 @@
 #include "include/generators/overlay_image_provider.h"
 #include "include/generators/profile_image_provider.h"
 #include "include/core/recent_dives.h"
+#include "include/core/config.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QCoreApplication>
@@ -189,6 +190,12 @@ void MainWindow::onDiveSelected(DiveData* dive)
 QVariantList MainWindow::describeRecentDives(const QVariantList &dives) const
 {
     return RecentDives::forDisplay(dives);
+}
+
+void MainWindow::forgetMissingRecentDives()
+{
+    Config *config = Config::instance();
+    config->setRecentDives(RecentDives::withoutMissing(config->recentDives()));
 }
 
 void MainWindow::selectDiveByIndex(int index)

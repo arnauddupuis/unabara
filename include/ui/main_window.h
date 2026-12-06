@@ -57,6 +57,10 @@ public slots:
     // The recent-dives list (config.recentDives) as the "Quick import" list
     // shows it: see RecentDives::forDisplay().
     Q_INVOKABLE QVariantList describeRecentDives(const QVariantList &dives) const;
+
+    // Drop from config.recentDives the entries whose log file is gone (see
+    // RecentDives::withoutMissing()). Writes nothing when none is.
+    Q_INVOKABLE void forgetMissingRecentDives();
     
 signals:
     void currentDiveChanged();

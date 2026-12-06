@@ -57,6 +57,17 @@ QVariantList withEntry(const QVariantList& list, const QVariantMap& entry)
     return result;
 }
 
+QVariantList withoutMissing(const QVariantList& list)
+{
+    QVariantList result;
+    for (const QVariant& item : list) {
+        const QString path = item.toMap().value(QStringLiteral("path")).toString();
+        if (!path.isEmpty() && QFileInfo(path).isFile())
+            result.append(item);
+    }
+    return result;
+}
+
 QVariantList forDisplay(const QVariantList& list)
 {
     QVariantList result;

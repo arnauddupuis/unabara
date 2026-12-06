@@ -179,6 +179,33 @@ private slots:
         QCOMPARE(paths(RecentDives::withEntry(dirty, entry(QStringLiteral("/b"), QStringLiteral("k"), 1))), QStringLiteral("/b#k /a#k"));
     }
 
+    // An entry whose file is gone leaves the list (start-up, and after an
+    // open that failed); the others keep their order, and a list with
+    // nothing missing comes back EQUAL — Config then writes nothing.
+    void recentDivesWithoutMissingFiles()
+    {
+        QTemporaryFile first(QDir::tempPath() + QStringLiteral("/recent kept été_XXXXXX.ssrf"));
+        QTemporaryFile second(QDir::tempPath() + QStringLiteral("/recent_kept_XXXXXX.uddf"));
+        QVERIFY(first.open());
+        QVERIFY(second.open());
+        const QString gone = first.fileName() + QStringLiteral(".gone");
+        const auto entry = [](const QString& path, int number) {
+            return QVariantMap { { QStringLiteral("path"), path }, { QStringLiteral("diveKey"), QStringLiteral("k") },
+                                 { QStringLiteral("diveNumber"), number }, { QStringLiteral("name"), QStringLiteral("Dive #%1").arg(number) } };
+        };
+        const QVariantList all { entry(gone, 1), entry(first.fileName(), 2), entry(gone, 3), entry(second.fileName(), 4) };
+        const QVariantList kept { entry(first.fileName(), 2), entry(second.fileName(), 4) };
+        QCOMPARE(RecentDives::withoutMissing(all), kept);
+        QCOMPARE(RecentDives::withoutMissing(kept), kept);
+        QVERIFY(RecentDives::withoutMissing({ entry(gone, 1) }).isEmpty());
+        QVERIFY(RecentDives::withoutMissing({}).isEmpty());
+        // What is not an entry (no path) goes too.
+        QCOMPARE(RecentDives::withoutMissing({ QVariant(QStringLiteral("junk")), QVariantMap(), entry(second.fileName(), 4) }),
+                 QVariantList { entry(second.fileName(), 4) });
+        // A directory of that name is not the log.
+        QCOMPARE(RecentDives::withoutMissing({ entry(QDir::tempPath(), 5) }), QVariantList());
+    }
+
     void recentDivesForDisplay()
     {
         QTemporaryFile here(QDir::tempPath() + QStringLiteral("/recent dive été_XXXXXX.ssrf"));

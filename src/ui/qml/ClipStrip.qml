@@ -21,6 +21,12 @@ Rectangle {
 
     signal addRequested()
 
+    // Whether a dive is loaded. Clips belong to a dive, so without one
+    // nothing can be added: the "+" card is dimmed and the strip says what
+    // to do first. The card still emits addRequested (main.qml answers with
+    // its "import a dive log first" toast), so a click is never silent.
+    property bool diveLoaded: true
+
     // FFmpeg availability feeds the thumbnail URLs: when the user configures
     // FFmpeg in Settings mid-session, ffmpegInfo.available flips and every
     // card's URL changes, so Qt Quick re-requests it and the provider's
@@ -116,9 +122,10 @@ Rectangle {
                 anchors.fill: parent
                 anchors.leftMargin: clipListView.count > 0 ? 6 : 0
                 radius: 4
-                color: addCardArea.containsMouse ? palette.midlight : palette.base
+                color: addCardArea.containsMouse && root.diveLoaded ? palette.midlight : palette.base
                 border.color: palette.mid
                 border.width: 1
+                opacity: root.diveLoaded ? 1.0 : 0.45
 
                 Label {
                     anchors.centerIn: parent
@@ -131,13 +138,14 @@ Rectangle {
                     id: addCardArea
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: root.diveLoaded ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: root.addRequested()
                 }
 
                 ToolTip.visible: addCardArea.containsMouse
                 ToolTip.delay: 500
-                ToolTip.text: qsTr("Import videos")
+                ToolTip.text: root.diveLoaded ? qsTr("Import videos")
+                                              : qsTr("Import a dive log before adding videos.")
             }
         }
 
@@ -400,7 +408,9 @@ Rectangle {
         Label {
             anchors.centerIn: parent
             visible: clipListView.count === 0
-            text: qsTr("No videos imported — click + or drop video files anywhere in the window.")
+            text: root.diveLoaded
+                  ? qsTr("No videos imported — click + or drop video files anywhere in the window.")
+                  : qsTr("Import a dive log first — videos are attached to a dive.")
             color: palette.placeholderText
             font.pixelSize: 12
         }

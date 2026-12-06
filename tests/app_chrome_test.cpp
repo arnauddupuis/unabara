@@ -3604,8 +3604,8 @@ void AppChromeTest::showMeFlashWaitsForTheLayout()
 // knows: an unknown name closes the notes and shows nothing. And the three
 // Video-tab targets go where their entries point — the clip strip, and the
 // Sync and Colour sections of the Video Inspector (opened, scrolled to and
-// framed like the overlay editor's sections); without a dive those are
-// hidden, and the frame falls back to the tab.
+// framed like the overlay editor's sections). Both are on the Video tab
+// with or without a dive, so the targets need no fallback.
 void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
 {
     QFile notes(QStringLiteral(APP_QML_DIR "/../../../resources/whatsnew.json"));
@@ -3643,8 +3643,24 @@ void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
     QCOMPARE(targetOf(QStringLiteral("Your video sync is remembered")), QStringLiteral("video_sync_section"));
 
     // The wiring in main.qml and the Video Inspector's side of it.
-    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(mainWindow.hasActiveDive ? clipStrip : videoSyncPlayer)")),
-             "the clip strip target (or its no-dive fallback) is gone");
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(clipStrip)")), "the clip strip target is gone");
+    // The strip and the inspector are shown without a dive too (their
+    // blocks carry no dive gate); only ADDING a video needs a dive, and the
+    // strip's "+" says so instead of opening the file dialog.
+    static const QRegularExpression stripBlock(QStringLiteral("ClipStrip \{[^}]*\}"));
+    const QString strip = stripBlock.match(main).captured(0);
+    QVERIFY2(strip.contains(QLatin1String("id: clipStrip")), "no ClipStrip block");
+    QVERIFY2(!strip.contains(QLatin1String("visible:")), "the clip strip is gated again");
+    QVERIFY2(strip.contains(QLatin1String("diveLoaded: mainWindow.hasActiveDive")), "the clip strip no longer knows whether a dive is loaded");
+    const qsizetype panelAt = main.indexOf(QLatin1String("id: videoInspectorPanel"));
+    QVERIFY(panelAt > 0);
+    QVERIFY2(!main.mid(panelAt, main.indexOf(QLatin1String("property bool collapsed"), panelAt) - panelAt).contains(QLatin1String("visible:")),
+             "the Video Inspector is gated again");
+    QVERIFY2(main.contains(QLatin1String("toast.show(qsTr(\"Import a dive log before adding videos.\"))")), "no gate left on adding a video");
+    QCOMPARE(main.count(QLatin1String("importVideoFileDialog.open()")), 2);     // the Import menu (disabled without a dive), the strip's gated "+"
+    const QString stripCode = codeOfFile(QStringLiteral(APP_QML_DIR "/ClipStrip.qml"), &ok);
+    QVERIFY(ok);
+    QVERIFY2(stripCode.contains(QLatin1String("property bool diveLoaded")), "ClipStrip has no diveLoaded");
     QVERIFY2(main.contains(QLatin1String("videoInspector.showMeTarget(target)")), "Show me no longer asks the Video Inspector for its target");
     QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(section, videoInspectorPanel)")), "Show me no longer scrolls the Video Inspector");
     QVERIFY2(main.contains(QLatin1String("videoInspectorPanel.collapsed = false")), "Show me no longer expands the Video Inspector");

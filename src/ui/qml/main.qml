@@ -1037,11 +1037,19 @@ ApplicationWindow {
                             ClipStrip {
                                 id: clipStrip
                                 Layout.fillWidth: true
-                                // Clips follow the dive (the model's sessions are
-                                // keyed by it), and video import is gated on a
-                                // loaded dive everywhere else too.
-                                visible: mainWindow.hasActiveDive
-                                onAddRequested: importVideoFileDialog.open()
+                                // Shown without a dive too (the tab reads the
+                                // same either way), but clips follow the dive
+                                // — the model's sessions are keyed by it — so
+                                // adding one is gated on a loaded dive here as
+                                // everywhere else: the strip dims its "+" and
+                                // says why, and a click on it gets the toast.
+                                diveLoaded: mainWindow.hasActiveDive
+                                onAddRequested: {
+                                    if (mainWindow.hasActiveDive)
+                                        importVideoFileDialog.open()
+                                    else
+                                        toast.show(qsTr("Import a dive log before adding videos."))
+                                }
                             }
 
                             VideoSyncPlayer {
@@ -1062,14 +1070,14 @@ ApplicationWindow {
                         }
 
                         // Video inspector panel — same collapse behavior as
-                        // the editor sidebars on tabs 0/1. Gated on a loaded
-                        // dive like the clip strip.
+                        // the editor sidebars on tabs 0/1. Shown without a
+                        // dive too, like the clip strip (its sections then
+                        // say there is no video).
                         Rectangle {
                             id: videoInspectorPanel
                             SplitView.preferredWidth: 400
                             SplitView.minimumWidth: collapsed ? collapsedWidth : 280
                             SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            visible: mainWindow.hasActiveDive
                             color: Theme.bg
                             border.color: Theme.border
                             border.width: 1
@@ -2862,9 +2870,7 @@ ApplicationWindow {
                 break
             case "clip_strip":
                 contentTabs.currentIndex = 2
-                // The strip (like the inspector below) is there with a
-                // dive only; without one, the tab itself.
-                showMeFlash.flash(mainWindow.hasActiveDive ? clipStrip : videoSyncPlayer)
+                showMeFlash.flash(clipStrip)
                 break
             case "video_sync_section":
             case "video_colour_section": {
@@ -2872,10 +2878,6 @@ ApplicationWindow {
                 // inspector, section); the flash scrolls to it and frames
                 // it once the layout has settled.
                 contentTabs.currentIndex = 2
-                if (!mainWindow.hasActiveDive) {
-                    showMeFlash.flash(videoSyncPlayer)
-                    break
-                }
                 videoInspectorPanel.collapsed = false
                 var section = videoInspector.showMeTarget(target)
                 if (section)

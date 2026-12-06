@@ -3649,7 +3649,7 @@ void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
     // The strip and the inspector are shown without a dive too (their
     // blocks carry no dive gate); only ADDING a video needs a dive, and the
     // strip's "+" says so instead of opening the file dialog.
-    static const QRegularExpression stripBlock(QStringLiteral("ClipStrip \{[^}]*\}"));
+    static const QRegularExpression stripBlock(QStringLiteral("ClipStrip \\{[^}]*\\}"));
     const QString strip = stripBlock.match(main).captured(0);
     QVERIFY2(strip.contains(QLatin1String("id: clipStrip")), "no ClipStrip block");
     QVERIFY2(!strip.contains(QLatin1String("visible:")), "the clip strip is gated again");

@@ -192,8 +192,14 @@ jobs:
     #
     # UNABARA_REQUIRE_FFMPEG: as in the Linux job, an FFmpeg-dependent test
     # that cannot run fails instead of skipping.
+    #
+    # QT_FORCE_STDERR_LOGGING: on Windows, Qt Test writes its report to the
+    # debugger channel (OutputDebugString) unless stderr has a console
+    # window, and a runner has none — without this a failing Qt test shows
+    # NOTHING under --output-on-failure, not even which slot failed.
     - name: Run unit tests
       working-directory: build
       env:
         UNABARA_REQUIRE_FFMPEG: '1'
+        QT_FORCE_STDERR_LOGGING: '1'
       run: ctest -C Release --output-on-failure -E "^golden_renders$"

@@ -1,6 +1,7 @@
 #include "include/ui/main_window.h"
 #include "include/generators/overlay_image_provider.h"
 #include "include/generators/profile_image_provider.h"
+#include "include/core/recent_dives.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QCoreApplication>
@@ -183,6 +184,11 @@ void MainWindow::onDiveSelected(DiveData* dive)
     qDebug() << "Selected dive set as current, name:" << m_currentDive->diveName()
              << "duration:" << m_currentDive->durationSeconds() << "seconds"
              << "max depth:" << m_currentDive->maxDepth() << "meters";
+}
+
+QVariantList MainWindow::describeRecentDives(const QVariantList &dives) const
+{
+    return RecentDives::forDisplay(dives);
 }
 
 void MainWindow::selectDiveByIndex(int index)

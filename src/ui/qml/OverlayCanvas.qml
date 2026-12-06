@@ -37,6 +37,10 @@ Item {
 
     // Emitted by the no-dive placeholder's Import button.
     signal importRequested()
+    // The no-dive placeholder's "Quick import" list (EmptyState.recentItems)
+    // and the row the user chose in it.
+    property var recentDives: []
+    signal recentDiveRequested(int index)
 
     // --- Refresh plumbing -------------------------------------------------
 
@@ -433,6 +437,8 @@ Item {
                 title: qsTr("No Dive Data Loaded")
                 actionText: qsTr("Import Dive Log")
                 onAction: root.importRequested()
+                recentItems: root.recentDives
+                onRecentChosen: function(index) { root.recentDiveRequested(index) }
             }
         }
     }

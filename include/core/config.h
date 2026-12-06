@@ -58,6 +58,12 @@ class Config : public QObject
     // "ask" (default), "always" (apply silently), "never"
     Q_PROPERTY(QString profileColorSchemePolicy READ profileColorSchemePolicy WRITE setProfileColorSchemePolicy NOTIFY profileColorSchemePolicyChanged)
 
+    // The recently opened dives, newest first (recent/dives): the "Quick
+    // import" list and the dive reopened at start-up. Opaque entries —
+    // Config only round-trips them; recent_dives.h owns the fields and the
+    // list rules.
+    Q_PROPERTY(QVariantList recentDives READ recentDives WRITE setRecentDives NOTIFY recentDivesChanged)
+
     // Whether to query GitHub for a newer version at application startup
     Q_PROPERTY(bool checkUpdatesOnStartup READ checkUpdatesOnStartup WRITE setCheckUpdatesOnStartup NOTIFY checkUpdatesOnStartupChanged)
 
@@ -343,6 +349,11 @@ public:
     QVariantMap diveSession(const QString &diveKey) const;
     void setDiveSession(const QString &diveKey, const QVariantMap &session);
 
+    // Recently opened dives (see the recentDives property). Written at
+    // once: the list must survive a session that does not end cleanly.
+    QVariantList recentDives() const { return m_recentDives; }
+    void setRecentDives(const QVariantList &dives);
+
     // Inspector section expand/collapse persistence, keyed by a stable
     // section id (e.g. "overlay_template"). `defaultExpanded` is returned
     // for a section that was never toggled, so each QML section declares
@@ -381,6 +392,7 @@ signals:
     void activeTemplatePathChanged();
     void profileColorSchemePolicyChanged();
     void checkUpdatesOnStartupChanged();
+    void recentDivesChanged();
     void whatsNewSeenVersionChanged();
     void uiLookChanged();
     void uiColorSchemeChanged();
@@ -500,6 +512,7 @@ private:
     // lists live with ClipListModel/VideoClip.
     QHash<QString, QVariantMap> m_clipStates;
     QHash<QString, QVariantMap> m_diveSessions;
+    QVariantList m_recentDives;
     QHash<QString, bool> m_sectionExpanded;
     // Layout to seed a new video that has no saved entry yet.
     VideoOverlayLayout m_lastUsedVideoOverlayLayout;
@@ -519,6 +532,7 @@ private:
     void writeCameraPairings();
     void writeClipStates();
     void writeDiveSessions();
+    void writeRecentDives();
 };
 
 #endif // CONFIG_H

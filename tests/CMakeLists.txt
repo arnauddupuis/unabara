@@ -50,6 +50,7 @@ add_library(unabara_testlib STATIC
     ${CMAKE_SOURCE_DIR}/src/core/log_parser.cpp
     ${CMAKE_SOURCE_DIR}/src/core/units.cpp
     ${CMAKE_SOURCE_DIR}/src/core/whatsnew.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/recent_dives.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/fit_decoder.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/fit_parser.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/subsurface_parser.cpp

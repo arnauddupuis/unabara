@@ -27,6 +27,25 @@ ApplicationWindow {
     // closing the dialog stamps the notes as seen.
     property var whatsNewStartupNotes: []
 
+    // The recently opened dives, newest first, as the "Quick import" lists
+    // of the two no-dive cards show them (name, detail line, whether the
+    // file is still there). The list itself lives in Config; a dive enters
+    // it when it becomes current (main.cpp).
+    readonly property var recentDiveItems: mainWindow.describeRecentDives(config.recentDives)
+
+    // Load a dive of that list again — the dive itself, without the
+    // selection dialog of a multi-dive log. A failure (the file is gone, or
+    // no longer holds the dive) is a toast, never a modal: this also runs at
+    // start-up.
+    function openRecentDive(entry) {
+        if (!entry)
+            return false
+        if (logParser.reopenDive(entry.path, entry.diveKey, entry.diveNumber))
+            return true
+        toast.show(logParser.lastError)
+        return false
+    }
+
     // File-type routing shared by the video import dialog and the
     // window-level drop target. Generous on video extensions: anything the
     // demuxer might handle is worth trying — a probe/playback failure
@@ -504,6 +523,13 @@ ApplicationWindow {
             updateChecker.checkForUpdates()
         }
 
+        // Back to where the last session was: reopen the dive opened last
+        // (its videos and their sync follow, they belong to the dive).
+        // Here, with the whole UI built — every handler of a dive change
+        // is listening — and before the notes below can open.
+        if (config.recentDives.length > 0)
+            window.openRecentDive(config.recentDives[0])
+
         // "What's New": a brand-new install gets silently stamped (nothing
         // to diff against — the whole app is new to them); an existing
         // config sees the notes for versions newer than the last dismissal.
@@ -735,6 +761,10 @@ ApplicationWindow {
                             cellModel: overlayCellModel
                             tabActive: contentTabs.currentIndex === 0
                             onImportRequested: importDiveLogFileDialog.open()
+                            recentDives: window.recentDiveItems
+                            onRecentDiveRequested: function(index) {
+                                window.openRecentDive(window.recentDiveItems[index])
+                            }
                         }
 
                         // Overlay Editor Panel. Collapsible from its own
@@ -1000,6 +1030,10 @@ ApplicationWindow {
                                 visible: !mainWindow.hasActiveDive
                                 title: qsTr("No Dive Data Loaded")
                                 hint: qsTr("Import a dive log to see the profile")
+                                recentItems: window.recentDiveItems
+                                onRecentChosen: function(index) {
+                                    window.openRecentDive(window.recentDiveItems[index])
+                                }
                             }
                         }
 

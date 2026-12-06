@@ -976,6 +976,19 @@ void Config::loadConfig()
         }
     }
 
+    {
+        m_recentDives.clear();
+        const QString json = m_settings.value("recent/dives", "[]").toString();
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        if (doc.isArray()) {
+            const QJsonArray entries = doc.array();
+            for (const QJsonValue &entry : entries) {
+                if (entry.isObject())
+                    m_recentDives.append(entry.toObject().toVariantMap());
+            }
+        }
+    }
+
     // Load inspector section expand/collapse states
     {
         m_sectionExpanded.clear();
@@ -1112,6 +1125,7 @@ void Config::saveConfig()
     // hook consistent with the in-memory caches)
     writeClipStates();
     writeDiveSessions();
+    writeRecentDives();
 
     // Save inspector section expand/collapse states
     {
@@ -1167,6 +1181,15 @@ void Config::writeDiveSessions()
         root.insert(it.key(), QJsonObject::fromVariantMap(it.value()));
     m_settings.setValue("video/diveSessions",
                         QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
+}
+
+void Config::writeRecentDives()
+{
+    QJsonArray entries;
+    for (const QVariant &entry : std::as_const(m_recentDives))
+        entries.append(QJsonObject::fromVariantMap(entry.toMap()));
+    m_settings.setValue("recent/dives",
+                        QString::fromUtf8(QJsonDocument(entries).toJson(QJsonDocument::Compact)));
 }
 
 void Config::writeCameraPairings()
@@ -1295,6 +1318,16 @@ void Config::setDiveSession(const QString &diveKey, const QVariantMap &session)
     m_diveSessions.insert(diveKey, session);
     writeDiveSessions();
     m_settings.sync();
+}
+
+void Config::setRecentDives(const QVariantList &dives)
+{
+    if (m_recentDives == dives)
+        return;
+    m_recentDives = dives;
+    writeRecentDives();
+    m_settings.sync();
+    emit recentDivesChanged();
 }
 
 // ---- Inspector section expand/collapse states ----------------------------

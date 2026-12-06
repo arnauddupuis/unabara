@@ -31,6 +31,7 @@
 #include "include/core/units.h"
 #include "include/core/update_checker.h"
 #include "include/core/whatsnew.h"
+#include "include/core/recent_dives.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 #include "include/core/ffmpeg_info.h"
@@ -375,6 +376,15 @@ int main(int argc, char *argv[])
                         profileFrameCache->invalidate();
                     });
     
+    // Remember every dive that becomes current — imported, picked in the
+    // selection dialog, dropped or reopened — at the head of the recent
+    // list ("Quick import", and the dive reopened at the next start).
+    QObject::connect(&mainWindow, &MainWindow::currentDiveChanged, &mainWindow, [&mainWindow]() {
+        Config *config = Config::instance();
+        config->setRecentDives(RecentDives::withEntry(config->recentDives(),
+                                                      RecentDives::entryFor(mainWindow.currentDive())));
+    });
+
     qDebug() << "Connected LogParser::diveImported to MainWindow::onDiveImported";
     
     // Expose C++ objects to QML

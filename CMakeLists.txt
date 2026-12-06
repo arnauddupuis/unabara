@@ -73,6 +73,7 @@ set(PROJECT_SOURCES
     src/export/image_export.cpp
     src/core/update_checker.cpp
     src/core/whatsnew.cpp
+    src/core/recent_dives.cpp
     src/export/video_export.cpp
     resources.qrc
 )

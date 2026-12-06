@@ -583,6 +583,8 @@ private slots:
     void sidePanelCollapsesAndRestores();
     void sidePanelFollowsKeyboardFocus();
     void emptyStateWithAndWithoutAction();
+    void emptyStateQuickImportList();
+    void recentDivesAreWiredIn();
     void tabsZeroAndOneShareTheSidePanel();
     void showMeFlashWaitsForTheLayout();
     void showMeTargetsOfTheReleaseNotesAreHandled();
@@ -3667,6 +3669,221 @@ void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
     QVERIFY2(inspector.contains(QLatin1String("function showMeTarget(")), "VideoInspector has no showMeTarget()");
     for (const char* name : { "video_sync_section", "video_colour_section" })
         QVERIFY2(inspector.contains(QStringLiteral("case \"%1\":").arg(QLatin1String(name))), name);
+}
+
+// EmptyState's "Quick import": the recently opened dives as link rows under
+// the button — a caption, then per dive its name in the accent colour over
+// a dim detail line. A click, or Space on the focused row, asks for that
+// dive; a dive whose file is gone is listed but cannot be chosen. No list,
+// no caption (the card is then exactly the one tested above).
+void AppChromeTest::emptyStateQuickImportList()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene(createScene(R"(import QtQuick
+Item {
+    width: 900
+    height: 520
+    property alias state: a
+    property alias bare: b
+    property var chosen: []
+    EmptyState {
+        id: a; x: 0; width: 600; height: 520
+        title: "No Dive Data Loaded"; actionText: "Import Dive Log"
+        recentItems: [
+            { name: "Dive #443", detail: "Monastery Beach · 2/28/26 9:14 AM · 2026-02-28-Monastery_Beach.ssrf", available: true },
+            { name: "", detail: "old.uddf", available: true },
+            { name: "Dive #7", detail: "a very long site name that goes on and on and on and on and on and on · gone-with-a-very-long-file-name-indeed.ssrf", available: false }
+        ]
+        onRecentChosen: function(index) { parent.chosen = parent.chosen.concat([index]) }
+    }
+    EmptyState { id: b; x: 610; width: 280; height: 520; title: "No Dive Data Loaded"; actionText: "Import Dive Log" }
+}
+)", QStringLiteral("app_chrome_test_empty_recent_scene.qml")));
+    QVERIFY(scene);
+    auto* state = scene->property("state").value<QQuickItem*>();
+    auto* bare = scene->property("bare").value<QQuickItem*>();
+    QVERIFY(state && bare);
+    settle();
+    QQuickItem* card = namedItem(state, QStringLiteral("emptyCard"));
+    QQuickItem* button = namedItem(state, QStringLiteral("emptyAction"));
+    QQuickItem* caption = namedItem(state, QStringLiteral("emptyRecentCaption"));
+    QVERIFY(card && button && caption);
+    const QList<QQuickItem*> rows = namedItems(state, QStringLiteral("emptyRecentRow"));
+    QCOMPARE(rows.size(), 3);
+
+    // Without a list: no caption, no row, and the card of the plain state.
+    QVERIFY(namedItems(bare, QStringLiteral("emptyRecentRow")).isEmpty());
+    QVERIFY(!namedItem(bare, QStringLiteral("emptyRecentCaption"))->isVisible());
+    QVERIFY(namedItem(bare, QStringLiteral("emptyCard"))->height() < card->height());
+
+    // Layout: caption under the button, rows under the caption in list
+    // order, everything inside the card, the card inside the area and
+    // still centred.
+    QVERIFY(caption->isVisible());
+    QCOMPARE(caption->property("text").toString(), QStringLiteral("Quick import"));
+    const auto top = [&](QQuickItem* it) { return it->mapToItem(state, QPointF(0, 0)).y(); };
+    QVERIFY(top(caption) >= top(button) + button->height());
+    qreal previousBottom = top(caption) + caption->height();
+    const QRectF cardRect = card->mapRectToItem(state, QRectF(0, 0, card->width(), card->height()));
+    for (QQuickItem* row : rows) {
+        QVERIFY(row->isVisible());
+        QVERIFY2(top(row) >= previousBottom, "rows overlap");
+        previousBottom = top(row) + row->height();
+        QVERIFY2(cardRect.contains(row->mapRectToItem(state, QRectF(0, 0, row->width(), row->height()))), "a row leaves the card");
+    }
+    QVERIFY(cardRect.left() >= 0 && cardRect.right() <= state->width() && cardRect.top() >= 0 && cardRect.bottom() <= state->height());
+    QVERIFY(qAbs(cardRect.center().x() - state->width() / 2) <= 0.5 && qAbs(cardRect.center().y() - state->height() / 2) <= 0.5);
+    QVERIFY2(card->width() <= 560, qPrintable(QStringLiteral("a long detail widens the card to %1").arg(card->width())));
+
+    // Texts: the name (or "Unnamed dive"), the detail, "file not found".
+    const auto textOf = [&](QQuickItem* row, const char* name) {
+        return namedItem(row, QLatin1String(name))->property("text").toString();
+    };
+    QCOMPARE(textOf(rows.at(0), "emptyRecentName"), QStringLiteral("Dive #443"));
+    QCOMPARE(textOf(rows.at(0), "emptyRecentDetail"), QStringLiteral("Monastery Beach · 2/28/26 9:14 AM · 2026-02-28-Monastery_Beach.ssrf"));
+    QCOMPARE(textOf(rows.at(1), "emptyRecentName"), QStringLiteral("Unnamed dive"));
+    QVERIFY(textOf(rows.at(2), "emptyRecentDetail").startsWith(QStringLiteral("File not found")));
+    QVERIFY2(namedItem(rows.at(2), QStringLiteral("emptyRecentDetail"))->property("truncated").toBool(), "the long detail is not elided");
+    QVERIFY(rows.at(0)->isEnabled() && rows.at(1)->isEnabled());
+    QVERIFY(!rows.at(2)->isEnabled());
+
+    // Looks, in every look and scheme: a link (accent) over a dim line, a
+    // dive that cannot be opened in the off colour.
+    for (const LookStep& step : kLookSteps) {
+        setLookAndScheme(QLatin1String(step.look), QLatin1String(step.scheme));
+        const QString tag = QLatin1String(step.look) + QLatin1Char('-') + QLatin1String(step.scheme) + QStringLiteral(": ");
+        QVERIFY2(hex(caption->property("color")) == hex(m_theme->property("dim")), qPrintable(tag + QStringLiteral("caption")));
+        QVERIFY2(hex(namedItem(rows.at(0), QStringLiteral("emptyRecentName"))->property("color")) == hex(m_theme->property("accent")),
+                 qPrintable(tag + QStringLiteral("name")));
+        QVERIFY2(hex(namedItem(rows.at(0), QStringLiteral("emptyRecentDetail"))->property("color")) == hex(m_theme->property("dim")),
+                 qPrintable(tag + QStringLiteral("detail")));
+        QVERIFY2(hex(namedItem(rows.at(2), QStringLiteral("emptyRecentName"))->property("color")) == hex(m_theme->property("off")),
+                 qPrintable(tag + QStringLiteral("unavailable name")));
+        const QFont nf = namedItem(rows.at(0), QStringLiteral("emptyRecentName"))->property("font").value<QFont>();
+        QVERIFY2(QFontInfo(nf).family() == QLatin1String("DejaVu Sans") && nf.pixelSize() == 13, qPrintable(tag + QStringLiteral("name font")));
+    }
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+
+    // A click asks for that dive; the unavailable one answers nothing.
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows.at(1)).toPoint());
+    settle();
+    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1 }));
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows.at(2)).toPoint());
+    settle();
+    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1 }));
+
+    // Keyboard: Tab from the button reaches the rows in order and skips the
+    // unavailable one; Space chooses; the focused row shows it.
+    button->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QTest::keyClick(m_window, Qt::Key_Tab);
+    settle();
+    QVERIFY(rows.at(0)->hasActiveFocus());
+    QVERIFY2(namedItem(rows.at(0), QStringLiteral("emptyRecentFocus"))->isVisible(), "no focus look on the focused row");
+    QVERIFY(!namedItem(rows.at(1), QStringLiteral("emptyRecentFocus"))->isVisible());
+    QTest::keyClick(m_window, Qt::Key_Space);
+    settle();
+    QCOMPARE(scene->property("chosen").toList(), QVariantList({ 1, 0 }));
+    QTest::keyClick(m_window, Qt::Key_Tab);
+    settle();
+    QVERIFY(rows.at(1)->hasActiveFocus());
+    QTest::keyClick(m_window, Qt::Key_Tab);
+    settle();
+    QVERIFY(!rows.at(2)->hasActiveFocus());
+    m_window->contentItem()->forceActiveFocus();
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, m_window->height() - 4));
+    settle();
+
+    // A low area (the canvas of a 960x600 window is 273 px high): the card
+    // stays inside it, showing the newest rows that fit; with room for none
+    // the caption goes too. A tall area shows all five.
+    QVariantList five;
+    for (int i = 1; i <= 5; ++i)
+        five << QVariantMap { { QStringLiteral("name"), QStringLiteral("Dive #%1").arg(i) },
+                              { QStringLiteral("detail"), QStringLiteral("file%1.ssrf").arg(i) },
+                              { QStringLiteral("available"), true } };
+    state->setProperty("recentItems", five);
+    settle();
+    const auto shownRows = [&] {
+        QStringList names;
+        for (QQuickItem* row : namedItems(state, QStringLiteral("emptyRecentRow")))
+            if (row->isVisible())
+                names << namedItem(row, QStringLiteral("emptyRecentName"))->property("text").toString();
+        return names;
+    };
+    const auto cardInside = [&] {
+        const QRectF r = card->mapRectToItem(state, QRectF(0, 0, card->width(), card->height()));
+        return r.top() >= 0 && r.bottom() <= state->height() && r.left() >= 0 && r.right() <= state->width();
+    };
+    QCOMPARE(shownRows().size(), 5);
+    QVERIFY(cardInside());
+    state->setHeight(273);
+    settle();
+    const QStringList low = shownRows();
+    QVERIFY2(!low.isEmpty() && low.size() < 5, qPrintable(low.join(QLatin1Char(' '))));
+    QCOMPARE(low.first(), QStringLiteral("Dive #1"));           // the newest stay
+    QVERIFY2(cardInside(), "the card leaves a 273 px area");
+    QVERIFY(caption->isVisible());
+    state->setHeight(150);
+    settle();
+    QCOMPARE(shownRows().size(), 0);
+    QVERIFY(!caption->isVisible());
+    QVERIFY2(cardInside(), "the card leaves a 150 px area");
+    QVERIFY(button->isVisible());
+    state->setHeight(520);
+    settle();
+    QCOMPARE(shownRows().size(), 5);
+}
+
+// main.qml and main.cpp cannot be loaded here: source pins for the recent
+// dives. Every dive that becomes current is recorded (main.cpp); the last
+// one is reopened at start-up, once the whole UI exists and before the
+// What's New notes can open; both no-dive cards list the recent dives; and
+// a dive of the list is loaded through LogParser::reopenDive, whose failure
+// is a toast (never the import error dialog: this runs at start-up).
+void AppChromeTest::recentDivesAreWiredIn()
+{
+    bool ok = false;
+    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    QFile cppFile(QStringLiteral(APP_QML_DIR "/../../main.cpp"));
+    QVERIFY(cppFile.open(QIODevice::ReadOnly));
+    const QString cpp = QString::fromUtf8(cppFile.readAll());
+
+    static const QRegularExpression record(QStringLiteral(
+        "connect\\(&mainWindow, &MainWindow::currentDiveChanged, &mainWindow, \\[&mainWindow\\]\\(\\) \\{\\s*"
+        "Config \\*config = Config::instance\\(\\);\\s*config->"
+        "setRecentDives\\(RecentDives::withEntry\\(config->recentDives\\(\\),\\s*"
+        "RecentDives::entryFor\\(mainWindow\\.currentDive\\(\\)\\)\\)\\);"));
+    QVERIFY2(cpp.contains(record), "main.cpp no longer records the current dive in the recent list");
+
+    // The window's own Component.onCompleted (it starts with the FFmpeg check).
+    const qsizetype completed = main.indexOf(QLatin1String("if (!videoExporter.isFFmpegAvailable())"));
+    QVERIFY(completed > 0);
+    const qsizetype reopen = main.indexOf(QLatin1String("window.openRecentDive(config.recentDives[0])"), completed);
+    const qsizetype notes = main.indexOf(QLatin1String("whatsNewDialog.open()"), completed);
+    QVERIFY2(reopen > completed, "the last dive is no longer reopened at start-up");
+    QVERIFY2(notes > reopen, "the last dive is reopened after the notes may have opened");
+    QVERIFY2(main.contains(QLatin1String("if (config.recentDives.length > 0)\n            window.openRecentDive(config.recentDives[0])")),
+             "the reopen lost its guard for an empty list");
+
+    static const QRegularExpression open(QStringLiteral(
+        "function openRecentDive\\(entry\\) \\{[^}]*"
+        "if \\(logParser\\.reopenDive\\(entry\\.path, entry\\.diveKey, entry\\.diveNumber\\)\\)\\s*return true\\s*"
+        "toast\\.show\\(logParser\\.lastError\\)\\s*return false\\s*\\}"));
+    QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive and toast a failure");
+    QVERIFY2(main.contains(QLatin1String("readonly property var recentDiveItems: mainWindow.describeRecentDives(config.recentDives)")),
+             "the Quick import items no longer follow config.recentDives");
+    // Both cards: tab 0's (through OverlayCanvas) and tab 1's.
+    QCOMPARE(main.count(QLatin1String("window.openRecentDive(window.recentDiveItems[index])")), 2);
+    QVERIFY(main.contains(QLatin1String("recentDives: window.recentDiveItems")));
+    QVERIFY(main.contains(QLatin1String("recentItems: window.recentDiveItems")));
+    const QString canvas = codeOfFile(QStringLiteral(APP_QML_DIR "/OverlayCanvas.qml"), &ok);
+    QVERIFY(ok);
+    QVERIFY(canvas.contains(QLatin1String("recentItems: root.recentDives")));
+    QVERIFY(canvas.contains(QLatin1String("onRecentChosen: function(index) { root.recentDiveRequested(index) }")));
 }
 
 // The six reset / clear buttons stacked `opacity: enabled ? 1.0 : 0.3` on

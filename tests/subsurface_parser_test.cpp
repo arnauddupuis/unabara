@@ -2,6 +2,7 @@
 // using synthetic in-test XML so no sample files are required.
 
 #include <QtTest>
+#include <QTimeZone>
 
 #include "include/core/dive_data.h"
 #include "include/core/log_parser.h"
@@ -331,6 +332,128 @@ private slots:
         QVERIFY(!lp.importFile(tmp.fileName()));
         QCOMPARE(errors.count(), 1);
         QVERIFY(!lp.lastError().isEmpty());
+    }
+
+    // Every imported dive knows the file it came from (absolute path): the
+    // recent-dives list reopens it from there.
+    void importedDivesCarryTheirSourceFile()
+    {
+        QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/source_XXXXXX.ssrf"));
+        QVERIFY(tmp.open());
+        tmp.write(QByteArray(kTwoDives));
+        tmp.flush();
+
+        LogParser lp;
+        QList<DiveData *> received;
+        connect(&lp, &LogParser::multipleImported, this,
+                [&](const QList<DiveData *> &dives) { received = dives; });
+        QVERIFY(lp.importFile(tmp.fileName()));
+        QCOMPARE(received.size(), 2);
+        for (DiveData *dive : std::as_const(received))
+            QCOMPARE(dive->sourceFile(), QFileInfo(tmp.fileName()).absoluteFilePath());
+        qDeleteAll(received);
+    }
+
+    // reopenDive(): ONE dive of a multi-dive log, named by its start
+    // instant, arrives through diveImported — never multipleImported (no
+    // selection dialog: this is what runs at start-up).
+    void reopenDiveLoadsTheNamedDiveOfAMultiDiveLog()
+    {
+        QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/reopen_XXXXXX.ssrf"));
+        QVERIFY(tmp.open());
+        tmp.write(QByteArray(kTwoDives));
+        tmp.flush();
+
+        // The key of dive 8, as a first import sees it.
+        QString keyOfDive8;
+        {
+            LogParser first;
+            QList<DiveData *> all;
+            connect(&first, &LogParser::multipleImported, this,
+                    [&](const QList<DiveData *> &dives) { all = dives; });
+            QVERIFY(first.importFile(tmp.fileName()));
+            QCOMPARE(all.size(), 2);
+            QCOMPARE(all.at(1)->diveNumber(), 8);
+            keyOfDive8 = all.at(1)->sessionKey();
+            QVERIFY(!keyOfDive8.isEmpty());
+            QVERIFY(keyOfDive8 != all.at(0)->sessionKey());
+            qDeleteAll(all);
+        }
+
+        LogParser lp;
+        QList<DiveData *> single;
+        connect(&lp, &LogParser::diveImported, this, [&](DiveData *dive) { single << dive; });
+        QSignalSpy multiple(&lp, &LogParser::multipleImported);
+        QSignalSpy errors(&lp, &LogParser::errorOccurred);
+        // The number is deliberately wrong: a dated dive is named by its key.
+        QVERIFY(lp.reopenDive(tmp.fileName(), keyOfDive8, 7));
+        QCOMPARE(single.size(), 1);
+        QCOMPARE(multiple.count(), 0);
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(single.first()->diveNumber(), 8);
+        QCOMPARE(single.first()->sessionKey(), keyOfDive8);
+        QCOMPARE(single.first()->sourceFile(), QFileInfo(tmp.fileName()).absoluteFilePath());
+        QVERIFY(!lp.isBusy());
+        qDeleteAll(single);
+        single.clear();
+
+        // Read under another time zone the log gives the dive another key
+        // (Subsurface times are local): the number still names it.
+        QVERIFY(lp.reopenDive(tmp.fileName(), QStringLiteral("12345"), 8));
+        QCOMPARE(single.size(), 1);
+        QCOMPARE(multiple.count(), 0);
+        QCOMPARE(single.first()->diveNumber(), 8);
+        qDeleteAll(single);
+        single.clear();
+
+        // A dive the file does not hold (any more): an error, no dive, and
+        // above all no selection dialog.
+        QVERIFY(!lp.reopenDive(tmp.fileName(), QStringLiteral("12345"), 99));
+        QCOMPARE(single.size(), 0);
+        QCOMPARE(multiple.count(), 0);
+        QCOMPARE(errors.count(), 1);
+        QVERIFY2(lp.lastError().contains(QFileInfo(tmp.fileName()).fileName()), qPrintable(lp.lastError()));
+        QVERIFY(!lp.isBusy());
+
+        // A file that is gone.
+        const QString gone = tmp.fileName() + QStringLiteral(".gone");
+        QVERIFY(!lp.reopenDive(gone, keyOfDive8, 8));
+        QCOMPARE(single.size(), 0);
+        QCOMPARE(errors.count(), 2);
+        QVERIFY2(lp.lastError().contains(gone), qPrintable(lp.lastError()));
+        QVERIFY(!lp.isBusy());
+    }
+
+    // Which dive an entry names: its key; failing that its number, when
+    // one dive only carries it; and a single-dive file is that dive
+    // whatever the entry says.
+    void indexOfDiveRules()
+    {
+        DiveData dated1, dated2, undated5, undated6;
+        dated1.setStartTime(QDateTime(QDate(2026, 3, 1), QTime(10, 0), QTimeZone::UTC));
+        dated1.setDiveNumber(7);
+        dated2.setStartTime(QDateTime(QDate(2026, 3, 2), QTime(11, 30), QTimeZone::UTC));
+        dated2.setDiveNumber(8);
+        undated5.setDiveNumber(5);
+        undated6.setDiveNumber(6);
+        const QList<DiveData *> dives { &dated1, &undated5, &dated2, &undated6 };
+
+        QCOMPARE(LogParser::indexOfDive(dives, dated2.sessionKey(), 7), 2);     // the key wins over the number
+        QCOMPARE(LogParser::indexOfDive(dives, dated1.sessionKey(), 0), 0);
+        QCOMPARE(LogParser::indexOfDive(dives, QStringLiteral("1"), 8), 2);     // unknown key (another time zone): the number
+        QCOMPARE(LogParser::indexOfDive(dives, QString(), 6), 3);               // undated: the number
+        QCOMPARE(LogParser::indexOfDive(dives, QStringLiteral("1"), 99), -1);   // neither
+        QCOMPARE(LogParser::indexOfDive(dives, QStringLiteral("1"), 0), -1);    // no number to fall back on
+        QCOMPARE(LogParser::indexOfDive(dives, QString(), 0), -1);
+        // A number two dives share names neither.
+        DiveData twin;
+        twin.setDiveNumber(6);
+        QList<DiveData *> withTwin = dives;
+        withTwin << &twin;
+        QCOMPARE(LogParser::indexOfDive(withTwin, QString(), 6), -1);
+        QCOMPARE(LogParser::indexOfDive(withTwin, dated2.sessionKey(), 6), 2);  // ... the key still does
+        QCOMPARE(LogParser::indexOfDive({ &dated1 }, QStringLiteral("1"), 99), 0);  // a single-dive file
+        QCOMPARE(LogParser::indexOfDive({}, dated1.sessionKey(), 7), -1);
     }
 };
 

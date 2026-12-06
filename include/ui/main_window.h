@@ -53,6 +53,10 @@ public slots:
     void onDiveSelected(DiveData* dive);
     
     Q_INVOKABLE void selectDiveByIndex(int index);
+
+    // The recent-dives list (config.recentDives) as the "Quick import" list
+    // shows it: see RecentDives::forDisplay().
+    Q_INVOKABLE QVariantList describeRecentDives(const QVariantList &dives) const;
     
 signals:
     void currentDiveChanged();

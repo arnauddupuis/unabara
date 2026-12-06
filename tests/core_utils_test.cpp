@@ -8,6 +8,14 @@
 #include "include/core/color_utils.h"
 #include "include/core/format_parsers/parse_utils.h"
 #include "include/core/units.h"
+#include "include/core/recent_dives.h"
+#include "include/core/dive_data.h"
+
+#include <QTemporaryFile>
+#include <QTimeZone>
+#include <QDir>
+#include <QFileInfo>
+#include <QLocale>
 
 class CoreUtilsTest : public QObject
 {
@@ -96,6 +104,105 @@ private slots:
 
         QCOMPARE(opaque(QColor(10, 20, 30, 77)), QColor(10, 20, 30));
         QCOMPARE(opaque(QColor("#80ff13f5")), QColor("#ff13f5"));
+    }
+
+    // ---- RecentDives: the "Quick import" list ----------------------------
+
+    void recentDiveEntryNamesTheFileAndTheDive()
+    {
+        DiveData dive;
+        QVERIFY(RecentDives::entryFor(nullptr).isEmpty());
+        QVERIFY(RecentDives::entryFor(&dive).isEmpty());        // not read from a file: cannot be reopened
+        dive.setSourceFile(QStringLiteral("/logs/été à Dahab/my log.ssrf"));
+        dive.setDiveNumber(443);
+        dive.setDiveName(QStringLiteral("Dive #443"));
+        dive.setDiveSiteName(QStringLiteral("Monastery Beach"));
+        dive.setStartTime(QDateTime(QDate(2026, 2, 28), QTime(9, 14, 5), QTimeZone::fromSecondsAheadOfUtc(-8 * 3600)));
+        const QVariantMap entry = RecentDives::entryFor(&dive);
+        QCOMPARE(entry.value(QStringLiteral("path")).toString(), QStringLiteral("/logs/été à Dahab/my log.ssrf"));
+        QCOMPARE(entry.value(QStringLiteral("diveKey")).toString(), dive.sessionKey());
+        QCOMPARE(entry.value(QStringLiteral("diveNumber")).toInt(), 443);
+        QCOMPARE(entry.value(QStringLiteral("name")).toString(), QStringLiteral("Dive #443"));
+        QCOMPARE(entry.value(QStringLiteral("site")).toString(), QStringLiteral("Monastery Beach"));
+        // The start keeps the dive's own UTC offset.
+        QCOMPARE(entry.value(QStringLiteral("start")).toString(), QStringLiteral("2026-02-28T09:14:05-08:00"));
+        // The key is the start INSTANT: the same in any zone.
+        QCOMPARE(dive.sessionKey(), QString::number(dive.startTime().toUTC().toSecsSinceEpoch()));
+
+        DiveData undated;
+        undated.setSourceFile(QStringLiteral("/logs/x.uddf"));
+        const QVariantMap bare = RecentDives::entryFor(&undated);
+        QCOMPARE(bare.value(QStringLiteral("diveKey")).toString(), QString());
+        QCOMPARE(bare.value(QStringLiteral("start")).toString(), QString());
+    }
+
+    void recentDivesListKeepsTheNewestFiveWithoutDoubles()
+    {
+        const auto entry = [](const QString& path, const QString& key, int number) {
+            return QVariantMap { { QStringLiteral("path"), path }, { QStringLiteral("diveKey"), key },
+                                 { QStringLiteral("diveNumber"), number } };
+        };
+        const auto paths = [](const QVariantList& list) {
+            QStringList out;
+            for (const QVariant& item : list)
+                out << item.toMap().value(QStringLiteral("path")).toString() + QLatin1Char('#')
+                           + item.toMap().value(QStringLiteral("diveKey")).toString();
+            return out.join(QLatin1Char(' '));
+        };
+        QVariantList list;
+        for (int i = 1; i <= 6; ++i)
+            list = RecentDives::withEntry(list, entry(QStringLiteral("/f%1").arg(i), QStringLiteral("k"), 1));
+        QCOMPARE(RecentDives::kMaxEntries, 5);
+        QCOMPARE(paths(list), QStringLiteral("/f6#k /f5#k /f4#k /f3#k /f2#k"));    // newest first, the oldest gone
+
+        // Opened again: moved to the front, not doubled.
+        list = RecentDives::withEntry(list, entry(QStringLiteral("/f4"), QStringLiteral("k"), 1));
+        QCOMPARE(paths(list), QStringLiteral("/f4#k /f6#k /f5#k /f3#k /f2#k"));
+        // Another dive of the same file is another entry.
+        list = RecentDives::withEntry(list, entry(QStringLiteral("/f4"), QStringLiteral("other"), 2));
+        QCOMPARE(paths(list), QStringLiteral("/f4#other /f4#k /f6#k /f5#k /f3#k"));
+        // The same dive read under another time zone (another key, the same
+        // number) replaces its entry: it is not listed twice.
+        list = RecentDives::withEntry(list, entry(QStringLiteral("/f4"), QStringLiteral("shifted"), 2));
+        QCOMPARE(paths(list), QStringLiteral("/f4#shifted /f4#k /f6#k /f5#k /f3#k"));
+        // Two dives of one file differ by their number, numberless ones by
+        // their key.
+        QVERIFY(!RecentDives::sameDive(entry(QStringLiteral("/u"), QString(), 1), entry(QStringLiteral("/u"), QString(), 2)));
+        QVERIFY(RecentDives::sameDive(entry(QStringLiteral("/u"), QString(), 2), entry(QStringLiteral("/u"), QString(), 2)));
+        QVERIFY(!RecentDives::sameDive(entry(QStringLiteral("/u"), QStringLiteral("a"), 0), entry(QStringLiteral("/u"), QStringLiteral("b"), 0)));
+        QVERIFY(RecentDives::sameDive(entry(QStringLiteral("/u"), QStringLiteral("a"), 0), entry(QStringLiteral("/u"), QStringLiteral("a"), 0)));
+        QVERIFY(!RecentDives::sameDive(entry(QStringLiteral("/u"), QStringLiteral("a"), 3), entry(QStringLiteral("/v"), QStringLiteral("a"), 3)));
+        // An empty entry (a dive without a source file) changes nothing.
+        QCOMPARE(RecentDives::withEntry(list, QVariantMap()), list);
+        // Junk in a stored list is dropped on the next change.
+        QVariantList dirty { QVariant(QStringLiteral("junk")), entry(QStringLiteral("/a"), QStringLiteral("k"), 1), QVariantMap() };
+        QCOMPARE(paths(RecentDives::withEntry(dirty, entry(QStringLiteral("/b"), QStringLiteral("k"), 1))), QStringLiteral("/b#k /a#k"));
+    }
+
+    void recentDivesForDisplay()
+    {
+        QTemporaryFile here(QDir::tempPath() + QStringLiteral("/recent dive été_XXXXXX.ssrf"));
+        QVERIFY(here.open());
+        const QString gone = here.fileName() + QStringLiteral(".gone");
+        const QDateTime start(QDate(2026, 2, 28), QTime(9, 14, 5), QTimeZone::fromSecondsAheadOfUtc(-8 * 3600));
+        QVariantList list;
+        list << QVariantMap { { QStringLiteral("path"), here.fileName() }, { QStringLiteral("name"), QStringLiteral("Dive #443") },
+                              { QStringLiteral("site"), QStringLiteral("Monastery Beach") },
+                              { QStringLiteral("start"), start.toString(Qt::ISODate) } }
+             << QVariantMap { { QStringLiteral("path"), gone }, { QStringLiteral("name"), QString() } }
+             << QVariantMap();                                   // no path: not shown
+        const QVariantList shown = RecentDives::forDisplay(list);
+        QCOMPARE(shown.size(), 2);
+        const QVariantMap first = shown.at(0).toMap();
+        QCOMPARE(first.value(QStringLiteral("name")).toString(), QStringLiteral("Dive #443"));
+        QCOMPARE(first.value(QStringLiteral("available")).toBool(), true);
+        // Site, the date as the dive computer showed it (its own zone), file name.
+        QCOMPARE(first.value(QStringLiteral("detail")).toString(),
+                 QStringLiteral("Monastery Beach · ") + QLocale().toString(start, QLocale::ShortFormat)
+                     + QStringLiteral(" · ") + QFileInfo(here.fileName()).fileName());
+        const QVariantMap second = shown.at(1).toMap();
+        QCOMPARE(second.value(QStringLiteral("available")).toBool(), false);
+        QCOMPARE(second.value(QStringLiteral("detail")).toString(), QFileInfo(gone).fileName());
     }
 };
 

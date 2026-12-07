@@ -830,7 +830,7 @@ ApplicationWindow {
                         model: ["bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border",
                                 "text", "dim", "off", "accent", "textOnAccent", "tabOn", "clockColor", "sectionHead",
                                 "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint",
-                                "scrim", "scrimModeless", "chartFill",
+                                "scrim", "scrimModeless", "chartFill", "veil",
                                 "video", "videoText", "warn", "warnText", "ok", "okText", "bad", "badText",
                                 "brand"]
                         delegate: RowLayout {

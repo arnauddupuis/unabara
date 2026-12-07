@@ -1141,128 +1141,35 @@ ApplicationWindow {
                             }
                         }
 
-                        // Video inspector panel — same collapse behavior as
-                        // the editor sidebars on tabs 0/1. Shown without a
-                        // dive too, like the clip strip (its sections then
-                        // say there is no video).
-                        Rectangle {
+                        // Video inspector panel — the same component as the
+                        // editor sidebars on tabs 0/1. Shown without a dive
+                        // too, like the clip strip (its sections then say
+                        // there is no video).
+                        SidePanel {
                             id: videoInspectorPanel
-                            SplitView.preferredWidth: 400
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 280
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: Theme.bg
-                            border.color: Theme.border
-                            border.width: 1
+                            title: qsTr("Video Inspector")
+                            showTip: qsTr("Show the video inspector")
+                            hideTip: qsTr("Hide the video inspector")
+                            initialWidth: 400
+                            minimumExpandedWidth: 280
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 400
+                            VideoInspector {
+                                id: videoInspector
+                                width: videoInspectorPanel.availableWidth
+                                videoClip: clipList.activeClip
+                                dive: mainWindow.currentDive
+                                videoOffset: timelineView.timeline ? timelineView.timeline.videoOffset : 0
+                                videoPositionSeconds: videoSyncPlayer.videoPositionSeconds
 
-                            // Scroll a section into view for What's New
-                            // "Show me" (called by ShowMeFlash once the
-                            // layout has settled; same contract as
-                            // SidePanel.ensureItemVisible).
-                            function ensureItemVisible(item) {
-                                var flickable = videoInspectorScroll.contentItem as Flickable
-                                if (!flickable)
-                                    return
-                                var y = item.mapToItem(videoInspector, 0, 0).y
-                                flickable.contentY = Math.max(0, Math.min(
-                                    y - 8, flickable.contentHeight - flickable.height))
-                            }
-
-                            onCollapsedChanged: {
-                                // SplitView writes preferredWidth when the user
-                                // drags the handle, so restore it imperatively.
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    videoInspectorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    videoInspectorPanel.SplitView.preferredWidth = expandedWidth
+                                // Manual sync gestures route through the
+                                // Timeline facade, which attributes the
+                                // write as SyncSource.Manual (PR A2).
+                                onSyncOffsetComputed: function(offset) {
+                                    timelineView.timeline.videoOffset = offset
                                 }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — see the overlay editor
-                                // panel header above for the rationale.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: videoInspectorHeaderMouse.containsMouse ? Theme.panel : Theme.border
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: videoInspectorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Video Inspector")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !videoInspectorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: videoInspectorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: videoInspectorPanel.collapsed = !videoInspectorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: videoInspectorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: videoInspectorPanel.collapsed
-                                                  ? qsTr("Show the video inspector")
-                                                  : qsTr("Hide the video inspector")
-                                }
-
-                                ScrollView {
-                                    id: videoInspectorScroll
-                                    visible: !videoInspectorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: videoInspector.implicitHeight
-
-                                    VideoInspector {
-                                        id: videoInspector
-                                        width: videoInspectorScroll.availableWidth
-                                        videoClip: clipList.activeClip
-                                        dive: mainWindow.currentDive
-                                        videoOffset: timelineView.timeline ? timelineView.timeline.videoOffset : 0
-                                        videoPositionSeconds: videoSyncPlayer.videoPositionSeconds
-
-                                        // Manual sync gestures route through the
-                                        // Timeline facade, which attributes the
-                                        // write as SyncSource.Manual (PR A2).
-                                        onSyncOffsetComputed: function(offset) {
-                                            timelineView.timeline.videoOffset = offset
-                                        }
-                                        onProfileApplied: function(profileName, clipCount) {
-                                            toast.show(qsTr("Applied camera profile \"%1\" to %n clip(s).", "", clipCount)
-                                                       .arg(profileName))
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    visible: videoInspectorPanel.collapsed
-                                    Layout.fillHeight: true
+                                onProfileApplied: function(profileName, clipCount) {
+                                    toast.show(qsTr("Applied camera profile \"%1\" to %n clip(s).", "", clipCount)
+                                               .arg(profileName))
                                 }
                             }
                         }

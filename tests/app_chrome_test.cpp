@@ -118,6 +118,16 @@ const QStringList kChromeMigrated = {
     QStringLiteral("ProfileEditor.qml"),
     QStringLiteral("RowLabel.qml"),
     QStringLiteral("Swatch.qml"),
+    // chunk 6: the Video tab's stage — the clip strip, the player (viewer
+    // and transport), the overlay items over the footage.
+    QStringLiteral("ClipStrip.qml"),
+    QStringLiteral("VideoSyncPlayer.qml"),
+    QStringLiteral("VideoOverlayItem.qml"),
+    // chunk 6: the Video Inspector's content.
+    QStringLiteral("VideoInspector.qml"),
+    QStringLiteral("SyncSection.qml"),
+    QStringLiteral("ColorPanel.qml"),
+    QStringLiteral("PercentField.qml"),
 };
 
 // Every src/ui/qml file chunk 5 migrated (its seven files and the app
@@ -130,6 +140,15 @@ const QStringList kChunk5Files = {
     QStringLiteral("ProfileEditor.qml"),     QStringLiteral("SidePanel.qml"),
     QStringLiteral("EmptyState.qml"),        QStringLiteral("RowLabel.qml"),
     QStringLiteral("Swatch.qml"),
+};
+
+// The src/ui/qml files chunk 6 has migrated so far (the Video tab; its
+// later passes append theirs): the same guard as kChunk5Files.
+const QStringList kChunk6Files = {
+    QStringLiteral("ClipStrip.qml"),         QStringLiteral("VideoSyncPlayer.qml"),
+    QStringLiteral("VideoOverlayItem.qml"),  QStringLiteral("VideoInspector.qml"),
+    QStringLiteral("SyncSection.qml"),       QStringLiteral("ColorPanel.qml"),
+    QStringLiteral("PercentField.qml"),
 };
 
 // Colour literals a migrated file may still hold, each with its exact count
@@ -179,6 +198,13 @@ const Allowed kAllowed[] = {
     { "ProfileEditor.qml", "\"red\"", 2, "user colour fallback: deco-zone colour without a generator" },
     { "ProfileEditor.qml", "\"lime\"", 2, "user colour fallback: indicator colour without a generator" },
     { "ProfileEditor.qml", "\"#b4b4b4\"", 2, "user colour fallback: grid colour without a generator" },
+    // Drawn over the user's footage (chunk 6, decision 8): the video's own
+    // frame and the overlay items' edit chrome, on footage of any colour —
+    // not themed with the panels.
+    { "VideoSyncPlayer.qml", "\"black\"", 1, "the video frame, behind the footage (the letterbox bars show the canvas)" },
+    { "VideoOverlayItem.qml", "\"#ff3030\"", 1, "edit chrome over footage: outline, handles, move chip" },
+    { "VideoOverlayItem.qml", "\"white\"", 1, "edit chrome over footage: handle edge" },
+    { "VideoOverlayItem.qml", "Qt.rgba(0, 0, 0, 0.45)", 1, "edit chrome over footage: move chip ground" },
 };
 
 // Theme members app QML must not read: the token tables behind the public
@@ -497,6 +523,9 @@ void AppChromeTest::appChromeUsesThemeTokens()
             failures << QStringLiteral("allow-list entry for %1, which is not in kChromeMigrated").arg(a.file);
     // The list only grows: no chunk-5 file may drop off it.
     for (const QString& name : kChunk5Files)
+        if (!kChromeMigrated.contains(name))
+            failures << name + QStringLiteral(" is no longer in kChromeMigrated");
+    for (const QString& name : kChunk6Files)
         if (!kChromeMigrated.contains(name))
             failures << name + QStringLiteral(" is no longer in kChromeMigrated");
     // Every migrated file is served by the app (resources.qrc, bare alias):
@@ -2717,7 +2746,31 @@ void AppChromeTest::tabsZeroAndOneShareTheSidePanel()
     const QString tab1 = panelBlock(QStringLiteral("profileEditorPanel"));
     QVERIFY2(!tab0.isEmpty(), "tab 0's sidebar is not a SidePanel with id overlayEditorPanel");
     QVERIFY2(!tab1.isEmpty(), "tab 1's sidebar is not a SidePanel with id profileEditorPanel");
-    QCOMPARE(main.count(QLatin1String("SidePanel {")), 2);
+    // chunk 6: the Video Inspector is the third SidePanel (tab 2).
+    const QString tab2 = panelBlock(QStringLiteral("videoInspectorPanel"));
+    QVERIFY2(!tab2.isEmpty(), "tab 2's sidebar is not a SidePanel with id videoInspectorPanel");
+    QCOMPARE(main.count(QLatin1String("SidePanel {")), 3);
+    QVERIFY2(tab2.contains(QLatin1String("VideoInspector {")) && tab2.contains(QLatin1String("id: videoInspector\n")), qPrintable(tab2));
+    QVERIFY2(tab2.contains(QLatin1String("title: qsTr(\"Video Inspector\")")), "tab 2's panel title changed");
+    QVERIFY2(tab2.contains(QLatin1String("showTip: qsTr(\"Show the video inspector\")"))
+                 && tab2.contains(QLatin1String("hideTip: qsTr(\"Hide the video inspector\")")), "tab 2's panel tips changed");
+    QVERIFY2(tab2.contains(QLatin1String("initialWidth: 400")) && tab2.contains(QLatin1String("minimumExpandedWidth: 280")), "tab 2's widths changed");
+    QVERIFY2(tab2.contains(QLatin1String("width: videoInspectorPanel.availableWidth")), "the video inspector is not sized by its panel");
+    QVERIFY2(!tab2.contains(QLatin1String("border.width")) && !tab2.contains(QLatin1String("anchors.margins")), "tab 2's sidebar draws a frame of its own");
+    QVERIFY2(!tab2.contains(QLatin1String("visible:")), "the Video Inspector is gated on something again");
+    // the four inputs and the two outputs main.qml wires
+    for (const char* line : { "videoClip: clipList.activeClip", "dive: mainWindow.currentDive",
+                              "videoOffset: timelineView.timeline ? timelineView.timeline.videoOffset : 0",
+                              "videoPositionSeconds: videoSyncPlayer.videoPositionSeconds",
+                              "timelineView.timeline.videoOffset = offset", "onProfileApplied: function(profileName, clipCount)" })
+        QVERIFY2(tab2.contains(QLatin1String(line)), line);
+    // ...and the profile-applied toast names the profile
+    static const QRegularExpression profileToast(QStringLiteral(
+        R"re(toast\.show\(qsTr\("Applied camera profile \\"%1\\" to %n clip\(s\)\.", "", clipCount\)\s*\.arg\(profileName\)\))re"));
+    QVERIFY2(tab2.count(profileToast) == 1, "the profile-applied toast no longer reads: Applied camera profile \"<name>\" to N clip(s).");
+    // nothing of the hand-made frame is left
+    for (const char* gone : { "videoInspectorScroll", "videoInspectorHeaderMouse", "function ensureItemVisible" })
+        QVERIFY2(!main.contains(QLatin1String(gone)), gone);
     QVERIFY2(tab0.contains(QLatin1String("OverlayEditor {")) && tab0.contains(QLatin1String("id: overlayEditor\n")), qPrintable(tab0));
     QVERIFY2(tab1.contains(QLatin1String("ProfileEditor {")), qPrintable(tab1));
     QVERIFY2(tab0.contains(QLatin1String("initialWidth: 420")) && tab0.contains(QLatin1String("minimumExpandedWidth: 300")), "tab 0's widths changed");
@@ -3204,8 +3257,7 @@ void AppChromeTest::showMeTargetsOfTheReleaseNotesAreHandled()
     QVERIFY2(strip.contains(QLatin1String("diveLoaded: mainWindow.hasActiveDive")), "the clip strip no longer knows whether a dive is loaded");
     const qsizetype panelAt = main.indexOf(QLatin1String("id: videoInspectorPanel"));
     QVERIFY(panelAt > 0);
-    QVERIFY2(!main.mid(panelAt, main.indexOf(QLatin1String("property bool collapsed"), panelAt) - panelAt).contains(QLatin1String("visible:")),
-             "the Video Inspector is gated again");
+    // (the panel block itself is pinned in tabsZeroAndOneShareTheSidePanel: no `visible:` in it.)
     QVERIFY2(main.contains(QLatin1String("toast.show(qsTr(\"Import a dive log before adding videos.\"))")), "no gate left on adding a video");
     QCOMPARE(main.count(QLatin1String("importVideoFileDialog.open()")), 2);     // the Import menu (disabled without a dive), the strip's gated "+"
     const QString stripCode = codeOfFile(QStringLiteral(APP_QML_DIR "/ClipStrip.qml"), &ok);

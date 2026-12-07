@@ -214,11 +214,11 @@ Expect expectedFor(const QString& look, const QString& scheme)
 // chunk 4; tint, the scrims and chartFill are translucent, alpha included),
 // so a wrong hex in Theme.qml's own table fails instead of agreeing with
 // itself.
-constexpr int kPaletteTokenCount = 20;
+constexpr int kPaletteTokenCount = 21;
 const char* const kPaletteTokenNames[kPaletteTokenCount] = {
     "bg", "panel", "sunken", "canvas", "ctl", "ctlBorder", "border", "text", "dim", "off", "accent",
     "textOnAccent", "ctlHover", "ctlPressed", "accentHover", "accentPressed", "tint", "scrim", "scrimModeless",
-    "chartFill"
+    "chartFill", "veil"
 };
 
 QHash<QString, QString> expectedPalette(const QString& look, const QString& scheme)
@@ -226,19 +226,19 @@ QHash<QString, QString> expectedPalette(const QString& look, const QString& sche
     static const char* const neutralDark[kPaletteTokenCount] = {
         "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#4a4e55", "#3a3d42", "#e3e5e8", "#a0a5ac",
         "#62666d", "#7fb2dc", "#10161b", "#3b3f45", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc", "#80000000", "#1f000000",
-        "#477fb2dc" };
+        "#477fb2dc", "#e617181b" };
     static const char* const neutralLight[kPaletteTokenCount] = {
         "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#bcc1c7", "#d4d8dc", "#1d2024", "#596069",
         "#a6abb1", "#2b6a99", "#ffffff", "#f3f5f6", "#e6e9eb", "#357ab0", "#22577e", "#1f2b6a99", "#80000000", "#1f000000",
-        "#382b6a99" };
+        "#382b6a99", "#e6ffffff" };
     static const char* const blueDark[kPaletteTokenCount] = {
         "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#1e5f8b", "#14405f", "#e6f1f9", "#8fb8d6",
         "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2a80bb", "#2e3498db", "#80000000", "#1f000000",
-        "#4c3498db" };
+        "#4c3498db", "#e604141f" };
     static const char* const blueLight[kPaletteTokenCount] = {
         "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#9cc0da", "#c3dbea", "#0a2f4b", "#3c6c8d",
         "#9db6c7", "#1b6aa3", "#ffffff", "#f0f7fc", "#dfedf7", "#2279ba", "#155685", "#1f1b6aa3", "#80000000", "#1f000000",
-        "#3d1b6aa3" };
+        "#3d1b6aa3", "#e6ffffff" };
     const bool dark = scheme == QLatin1String("dark");
     const char* const* values = look == QLatin1String("neutral") ? (dark ? neutralDark : neutralLight)
                                                                  : (dark ? blueDark : blueLight);

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
 import Unabara.Core 1.0
+import UnabaraTheme
 
 Item {
     id: root
@@ -289,12 +290,30 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Video display area
+        // Video display area: the canvas, and on it the footage's black
+        // frame (the letterbox bars round it show the canvas).
         Rectangle {
             id: videoSurface
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: Theme.canvas
+
+            // The frame behind the picture: its own rect (contentRect, in
+            // videoOut's coordinates; videoOut fills this Rectangle), only
+            // with a source. Before the first frame contentRect is the
+            // whole item, so a clip not played yet still shows a black
+            // area, as before. Declared before videoOut: the picture
+            // paints over it, and the graded effect (which hides videoOut)
+            // too.
+            Rectangle {
+                objectName: "videoFrame"
+                x: videoOut.contentRect.x
+                y: videoOut.contentRect.y
+                width: videoOut.contentRect.width
+                height: videoOut.contentRect.height
+                visible: root.videoSource != ""
+                color: "black"
+            }
 
             VideoOutput {
                 id: videoOut
@@ -434,34 +453,51 @@ Item {
                 }
             }
 
-            Label {
-                anchors.centerIn: parent
+            // No active clip: the tabs' empty card. A later sibling than
+            // videoContentArea, and not inside it (that area has no size
+            // without a source).
+            EmptyState {
+                anchors.fill: parent
                 visible: root.videoSource == ""
-                text: qsTr("No video loaded.\nImport a video using the Import menu.")
-                horizontalAlignment: Text.AlignHCenter
-                color: "#888888"
-                font.pixelSize: 16
+                title: qsTr("No Video Loaded")
+                hint: qsTr("Import a video using the Import menu.")
             }
         }
 
-        // Transport bar. Must stay on a theme-neutral surface: standard
-        // controls (checkboxes, labels) draw theme-colored text/indicators,
-        // which are unreadable on palette.dark in light mode.
+        // Transport bar: 50 px of panel under a 1 px rule. Under 520 px
+        // (the stage's minimum is 400) margins and gaps tighten to 6 px, so
+        // the row still fits its bar there in every look, "Pause" and its
+        // icon included (the pre-restyle row, 8 px, had no icons).
         Rectangle {
+            id: transportBar
             Layout.fillWidth: true
-            implicitHeight: 48
-            color: palette.window
+            implicitHeight: 50
+            color: Theme.panel
+
+            readonly property bool compact: width < 520
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                color: Theme.border
+            }
 
             RowLayout {
-                anchors {
-                    fill: parent
-                    margins: 8
-                }
-                spacing: 8
+                anchors.fill: parent
+                anchors.topMargin: 1
+                anchors.leftMargin: transportBar.compact ? 6 : 12
+                anchors.rightMargin: transportBar.compact ? 6 : 12
+                spacing: transportBar.compact ? 6 : 14
 
                 Button {
                     text: syncPlayer.playbackState === MediaPlayer.PlayingState
                           ? qsTr("Pause") : qsTr("Play")
+                    icon.name: syncPlayer.playbackState === MediaPlayer.PlayingState
+                               ? "pause" : "play"
+                    icon.width: 12
+                    icon.height: 12
                     enabled: root.videoSource != ""
                     onClicked: {
                         if (syncPlayer.playbackState === MediaPlayer.PlayingState)
@@ -481,11 +517,23 @@ Item {
                     onMoved: syncPlayer.setPosition(Math.round(value))
                 }
 
-                Label {
-                    text: formatTime(syncPlayer.position / 1000) +
-                          " / " + formatTime(syncPlayer.duration / 1000)
-                    color: palette.windowText
-                    font.family: "monospace"
+                // The time code: position, then " / total" dimmed; the
+                // number face (format unchanged).
+                Row {
+                    Text {
+                        objectName: "transportPosition"
+                        text: formatTime(syncPlayer.position / 1000)
+                        color: Theme.text
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
+                    }
+                    Text {
+                        objectName: "transportTotal"
+                        text: " / " + formatTime(syncPlayer.duration / 1000)
+                        color: Theme.dim
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
+                    }
                 }
 
                 // Visibility toggles are user gestures → commit (shared by

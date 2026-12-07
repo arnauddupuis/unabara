@@ -50,7 +50,7 @@ QtObject {
                         ctlHover: "#3b3f45", ctlPressed: "#2a2d31", tint: "#297fb2dc",
                         accentHover: "#92bfe3", accentPressed: "#6a9cc6",
                         scrim: "#80000000", scrimModeless: "#1f000000",
-                        chartFill: "#477fb2dc" },
+                        chartFill: "#477fb2dc", veil: "#e617181b" },
         neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
                         ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
                         text: "#1d2024", dim: "#596069", off: "#a6abb1",
@@ -58,7 +58,7 @@ QtObject {
                         ctlHover: "#f3f5f6", ctlPressed: "#e6e9eb", tint: "#1f2b6a99",
                         accentHover: "#357ab0", accentPressed: "#22577e",
                         scrim: "#80000000", scrimModeless: "#1f000000",
-                        chartFill: "#382b6a99" },
+                        chartFill: "#382b6a99", veil: "#e6ffffff" },
         blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
                         ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
                         text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
@@ -66,7 +66,7 @@ QtObject {
                         ctlHover: "#154268", ctlPressed: "#0c2b44", tint: "#2e3498db",
                         accentHover: "#4aa5e2", accentPressed: "#2a80bb",
                         scrim: "#80000000", scrimModeless: "#1f000000",
-                        chartFill: "#4c3498db" },
+                        chartFill: "#4c3498db", veil: "#e604141f" },
         blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
                         ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
                         text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
@@ -74,7 +74,7 @@ QtObject {
                         ctlHover: "#f0f7fc", ctlPressed: "#dfedf7", tint: "#1f1b6aa3",
                         accentHover: "#2279ba", accentPressed: "#155685",
                         scrim: "#80000000", scrimModeless: "#1f000000",
-                        chartFill: "#3d1b6aa3" }
+                        chartFill: "#3d1b6aa3", veil: "#e6ffffff" }
     })
     // Unabara shares Deep Blue's colours and differs only in type.
     readonly property var paletteOf: ({ unabara: "blue", deepblue: "blue", neutral: "neutral" })
@@ -131,6 +131,8 @@ QtObject {
     // their alpha too.
     readonly property color scrim: p.scrim
     readonly property color scrimModeless: p.scrimModeless
+    // The ground of a label lying on a clip thumbnail.
+    readonly property color veil: p.veil
     // The area under the timeline chart's depth curve: the accent at a
     // per-palette alpha (the mockups' --chart-fill).
     readonly property color chartFill: p.chartFill

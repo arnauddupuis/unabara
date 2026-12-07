@@ -17,12 +17,45 @@ Dialog {
     
     property var diveList: []
     property int selectedDiveIndex: -1
-    
+    // OK needs a chosen row: without one it is disabled (Return then
+    // accepts nothing either), and the keyboard goes to the list.
+    readonly property bool rowChosen: selectedDiveIndex >= 0 && selectedDiveIndex < diveList.length
+
     function show(dives) {
         diveList = dives
         selectedDiveIndex = -1
         listView.currentIndex = -1
         open()
+        // Every opening starts at the top of the list (a long log's list
+        // used to come back at its last scroll position).
+        listView.positionViewAtBeginning()
+    }
+
+    // OK: the standard button the footer box made. It has no `enabled`
+    // binding of its own, so a Binding element drives it.
+    property Item okButton: null
+    Component.onCompleted: okButton = standardButton(Dialog.Ok)
+    Binding {
+        target: diveSelectionDialog.okButton
+        when: diveSelectionDialog.okButton !== null
+        property: "enabled"
+        value: diveSelectionDialog.rowChosen
+    }
+
+    // No row chosen yet (every opening, as show() resets the choice): the
+    // keyboard goes to the list — to its FIRST row, with that row's focus
+    // ring (the list itself would hand it back to whichever row had it
+    // when the dialog last closed). The arrow keys then move the chosen
+    // row; Space chooses the focused one. Runs after the style's own
+    // onOpened (which skips a disabled OK).
+    onOpened: {
+        if (!rowChosen) {
+            const first = listView.itemAtIndex(0)
+            if (first)
+                first.forceActiveFocus(Qt.TabFocusReason)
+            else
+                listView.forceActiveFocus(Qt.TabFocusReason)
+        }
     }
     
     onAccepted: {
@@ -55,6 +88,9 @@ Dialog {
                 id: listView
                 model: diveSelectionDialog.diveList
                 clip: true
+                // The highlighted row IS the chosen one, whether a click or
+                // the list's own arrow keys moved it.
+                onCurrentIndexChanged: diveSelectionDialog.selectedDiveIndex = currentIndex
 
                 delegate: ItemDelegate {
                     id: diveRow

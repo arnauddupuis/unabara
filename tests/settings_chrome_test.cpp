@@ -78,6 +78,7 @@ private slots:
     // Chunk 7, pass B: the owner's behaviour changes.
     void returnPressesTheAcceptButton();
     void dialogsOpenWithAVisibleFocus();
+    void selectDiveNeedsAChosenRowAndStartsAtTheTop();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -1705,6 +1706,105 @@ void SettingsChromeTest::dialogsOpenWithAVisibleFocus()
             QVERIFY(closed(dialog));
         }
     }
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+}
+
+// B3: Select Dive's OK is disabled until a row is chosen — a click, or the
+// list's own arrow keys (the highlighted row is the chosen one) — so
+// neither OK nor Return can close it with nothing chosen; with OK disabled
+// the keyboard is on the list. Every show() starts at the top of the list.
+void SettingsChromeTest::selectDiveNeedsAChosenRowAndStartsAtTheTop()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("DiveSelectionDialog", scene);
+    QVERIFY(dialog);
+    const auto calls = [&] {
+        const QStringList c = m_dialogMainWindow->property("calls").toStringList();
+        m_dialogMainWindow->setProperty("calls", QVariantList());
+        return c;
+    };
+    calls();
+    QVariantList dives;
+    for (int i = 0; i < 14; ++i)
+        dives << dive(500 + i, QStringLiteral("Site %1").arg(i), 100 + i);
+    const auto show = [&] {
+        QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, QVariant(dives)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        settle();
+    };
+    const auto key = [&](Qt::Key k) {
+        QTest::keyClick(m_window, k);
+        settle();
+    };
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QQuickItem* list = firstOfClass(content, "QQuickListView");
+    QVERIFY(list);
+
+    show();
+    QQuickItem* ok = dialogButton(dialog, QStringLiteral("OK"));
+    QVERIFY(ok);
+    QVERIFY2(!ok->isEnabled(), "OK is enabled with no row chosen");
+    const auto focusName = [&] {
+        QQuickItem* f = m_window->activeFocusItem();
+        return f ? QStringLiteral("%1 \"%2\"").arg(QLatin1String(f->metaObject()->className()), f->property("text").toString())
+                 : QStringLiteral("nothing");
+    };
+    QVERIFY2(list->hasActiveFocus(), qPrintable(QStringLiteral("the keyboard is not on the list while OK is disabled, but on ") + focusName()));
+    // (The list hands the keyboard to its first row, with the row's focus
+    // ring: what the user sees at the opening.)
+    QVERIFY2(m_window->activeFocusItem()->inherits("QQuickItemDelegate") && m_window->activeFocusItem()->property("visualFocus").toBool(),
+             qPrintable(QStringLiteral("the list's focus is not on a row with its ring: ") + focusName()));
+    // Neither Return nor a click on the disabled OK closes it.
+    key(Qt::Key_Return);
+    clickAt(ok);
+    QVERIFY2(dialog->property("visible").toBool(), "Select Dive closed with no row chosen");
+    QVERIFY(calls().isEmpty());
+    // The list's arrow keys choose a row: OK enables, Return loads it.
+    QVERIFY(list->hasActiveFocus());
+    key(Qt::Key_Down);
+    QCOMPARE(list->property("currentIndex").toInt(), 0);
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
+    QVERIFY2(ok->isEnabled(), "OK stays disabled after the arrow keys chose a row");
+    key(Qt::Key_Down);
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 1);
+    key(Qt::Key_Return);
+    QTRY_VERIFY2(!dialog->property("visible").toBool(), "Return does not load the row chosen by the arrow keys");
+    QCOMPARE(calls(), QStringList { QStringLiteral("selectDiveByIndex:101") });
+
+    // show() again: no row, OK disabled again; a click enables it.
+    show();
+    QVERIFY(!ok->isEnabled());
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), -1);
+    QVERIFY2(list->hasActiveFocus(), qPrintable(QStringLiteral("show() again: the keyboard is on ") + focusName()));
+    // Space presses the focused row: it is chosen (OK enables), the dialog stays.
+    key(Qt::Key_Space);
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
+    QVERIFY(ok->isEnabled());
+    QVERIFY2(dialog->property("visible").toBool(), "Space on the focused row closed Select Dive");
+    clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    show();
+    QVERIFY(!ok->isEnabled());
+
+    // Scrolled to the end, then cancelled: the next show() starts at the top.
+    const qreal top = list->property("originY").toReal();
+    QCOMPARE(list->property("contentY").toReal(), top);
+    QMetaObject::invokeMethod(list, "positionViewAtEnd");
+    settle();
+    QVERIFY2(list->property("contentY").toReal() > top + 100, "the list did not scroll (too few dives to test the reset)");
+    QQuickItem* cancel = dialogButton(dialog, QStringLiteral("Cancel"));
+    QVERIFY(cancel);
+    clickAt(cancel);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    show();
+    QCOMPARE(list->property("contentY").toReal(), list->property("originY").toReal());
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(calls().isEmpty());
     m_window->contentItem()->forceActiveFocus();
     settle();
 }

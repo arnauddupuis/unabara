@@ -2156,9 +2156,9 @@ void SettingsChromeTest::exportDialogSpeaksTheTabsVocabulary()
 }
 
 // L3. The message box grows with its message: the Template Error text
-// (four source lines, six at 400 px) ends above the footer instead of
-// running under OK; a one-line message does not float in a 200 px box (its
-// text starts at the top of the content).
+// (four source lines, more once wrapped at 400 px) ends above the footer
+// instead of running under OK; a one-line message does not float in a
+// 200 px box (its text starts at the top of the content).
 void SettingsChromeTest::messageBoxGrowsWithItsMessage()
 {
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
@@ -2171,7 +2171,11 @@ void SettingsChromeTest::messageBoxGrowsWithItsMessage()
     const QString shortText = QStringLiteral("Unsupported file format: junk.ssrf");
     const QString longText = QStringLiteral("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable.")
                                  .arg(QStringLiteral("/home/diver/.config/UnabaraProject/Unabara/templates/Club shared template (broken export).utp"));
+    // How MUCH the box grows is the platform's text metrics (line height,
+    // where the path wraps): the check is that it grows by exactly what its
+    // text needs — the long message's extra lines — not by a pixel count.
     qreal shortHeight = 0;
+    qreal shortTextHeight = 0;
     for (const QString& message : { shortText, longText }) {
         dialog->setProperty("message", message);
         QVERIFY(openDialog(dialog));
@@ -2186,10 +2190,18 @@ void SettingsChromeTest::messageBoxGrowsWithItsMessage()
         QVERIFY2(textBottom <= footerTop, qPrintable(QStringLiteral("the message ends at %1, the footer starts at %2").arg(textBottom).arg(footerTop)));
         QVERIFY2(qAbs(textTop - contentTop) < 1, qPrintable(QStringLiteral("the message starts %1 px below the content's top").arg(textTop - contentTop)));
         QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
-        if (message == shortText)
+        if (message == shortText) {
             shortHeight = dialog->property("height").toReal();
-        else
-            QVERIFY2(dialog->property("height").toReal() > shortHeight + 60, "the box does not grow with a six-line message");
+            shortTextHeight = text->height();
+            QCOMPARE(text->property("lineCount").toInt(), 1);
+        } else {
+            const qreal grown = dialog->property("height").toReal() - shortHeight;
+            const qreal textGrown = text->height() - shortTextHeight;
+            QVERIFY2(text->property("lineCount").toInt() >= 4,
+                     qPrintable(QStringLiteral("the long message is laid out on %1 lines").arg(text->property("lineCount").toInt())));
+            QVERIFY2(textGrown > 0 && qAbs(grown - textGrown) <= 1,
+                     qPrintable(QStringLiteral("the box grew by %1 px for a message %2 px taller").arg(grown).arg(textGrown)));
+        }
         qInfo("message box: %d lines -> %.0f px high", text->property("lineCount").toInt(), dialog->property("height").toReal());
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!dialog->property("visible").toBool());

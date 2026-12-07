@@ -172,6 +172,18 @@ target_compile_definitions(ui_style_test PRIVATE
     # per process).
     UI_GALLERY_BIN="$<TARGET_FILE:ui_gallery>")
 add_dependencies(ui_style_test ui_gallery)
+# One round of ui_style_test hands the window its focus with the reason a
+# Wayland compositor's activation carries, through QWindowSystemInterface (a
+# QPA header of Qt's private Gui module). Linked when the module is there —
+# it always is with the CI's Qt — and the round is compiled out otherwise.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+if(TARGET Qt6::GuiPrivate)
+    target_link_libraries(ui_style_test PRIVATE Qt6::GuiPrivate)
+    target_compile_definitions(ui_style_test PRIVATE UNABARA_TEST_HAS_QPA)
+else()
+    message(STATUS "ui_style_test: Qt6::GuiPrivate not found, the Wayland focus-reason round is compiled out")
+endif()
 add_test(NAME ui_style_test COMMAND ui_style_test)
 # Software scene graph: deterministic and available on every headless
 # runner (no GPU / GL context needed under offscreen).

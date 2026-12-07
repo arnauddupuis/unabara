@@ -80,6 +80,10 @@
 #include <QXmlStreamReader>
 #include <QtTest>
 
+#ifdef UNABARA_TEST_HAS_QPA
+#include <qpa/qwindowsysteminterface.h>
+#endif
+
 #include "ui_gallery/gallery_support.h"
 
 namespace {
@@ -3209,6 +3213,31 @@ Item {
         other.hide();
         QVERIFY(requireActiveWindow());
     }
+    // The same, with the reason a Wayland compositor's activation carries:
+    // Qt's Wayland plugin hands the focus back with OtherFocusReason, not
+    // ActiveWindowFocusReason (xcb, offscreen, which the round above gets).
+    // The offscreen platform never produces it, so the round reports the
+    // focus change itself, the way a platform plugin does (a QPA header:
+    // compiled in when Qt's private Gui module is there — always in CI).
+#ifdef UNABARA_TEST_HAS_QPA
+    {
+        QWindow other;
+        other.setGeometry(0, 0, 40, 40);
+        other.show();
+        other.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QVERIFY(open(form));
+        QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(m_window, Qt::OtherFocusReason);
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+        settle();
+        QVERIFY2(m_window->activeFocusItem() == ok && ok->property("visualFocus").toBool(),
+                 qPrintable(QStringLiteral("focus handed back with OtherFocusReason (Wayland): the focus is on %1 (ring: %2)")
+                                .arg(focusName()).arg(ok->property("visualFocus").toBool())));
+        QVERIFY(shut(form));
+        other.hide();
+        QVERIFY(requireActiveWindow());
+    }
+#endif
 
     // Cancel only: never on Cancel at the opening, even after the user gave
     // it the focus last time; Space then presses nothing.

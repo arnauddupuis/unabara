@@ -7,7 +7,7 @@ import QtQuick
 // drawn just OUTSIDE its parent, so the control keeps its size and layout
 // whether focused or not.
 //
-//   FocusRing { shown: control.visualFocus; radius: Theme.radius }
+//   FocusRing { shown: control.visualFocus; baseRadius: Theme.radius }
 //
 // `strong`: for a shape whose own edge is already the accent (an
 // accent-filled button: the dialogs' accept button, a checked button), where

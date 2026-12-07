@@ -160,9 +160,9 @@ QString outputTailExcerpt(const QString &tail, int maxLines)
     QString normalized = tail;
     normalized.replace(QLatin1String("\r\n"), QLatin1String("\n"));
     normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
-    // Per-line length cap: the excerpt lands in a fixed-size message
-    // dialog, and a single FFmpeg filter-graph dump line can approach the
-    // whole 4 KB stderr tail.
+    // Per-line length cap: the excerpt lands in a message dialog that
+    // grows with its text, and a single FFmpeg filter-graph dump line can
+    // approach the whole 4 KB stderr tail.
     constexpr int kMaxLineChars = 300;
     QStringList kept;
     const QStringList lines = normalized.split(QLatin1Char('\n'));

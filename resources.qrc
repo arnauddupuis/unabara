@@ -28,6 +28,12 @@
         <file alias="shaders/colorgrade.frag.qsb">resources/shaders/colorgrade.frag.qsb</file>
         <file alias="VideoOverlayItem.qml">src/ui/qml/VideoOverlayItem.qml</file>
         <file alias="WhatsNewDialog.qml">src/ui/qml/WhatsNewDialog.qml</file>
+        <file alias="InfoDialog.qml">src/ui/qml/InfoDialog.qml</file>
+        <file alias="UpdateDialog.qml">src/ui/qml/UpdateDialog.qml</file>
+        <file alias="ExportProgressDialog.qml">src/ui/qml/ExportProgressDialog.qml</file>
+        <file alias="VideoExportProgressDialog.qml">src/ui/qml/VideoExportProgressDialog.qml</file>
+        <file alias="TemplateColorsDialog.qml">src/ui/qml/TemplateColorsDialog.qml</file>
+        <file alias="DiveSelectionDialog.qml">src/ui/qml/DiveSelectionDialog.qml</file>
         <!-- Unabara's Qt Quick Controls style and its theme module. Served
              WITH their directory (:/UnabaraStyle/..., :/UnabaraTheme/...):
              main.cpp adds ":/" as an import path, and the engine finds each

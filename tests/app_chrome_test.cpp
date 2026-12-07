@@ -128,6 +128,14 @@ const QStringList kChromeMigrated = {
     QStringLiteral("SyncSection.qml"),
     QStringLiteral("ColorPanel.qml"),
     QStringLiteral("PercentField.qml"),
+    // chunk 7, pass 0: the dialogs moved out of main.qml unchanged (main.qml
+    // was already on the list: they were scanned there before).
+    QStringLiteral("InfoDialog.qml"),
+    QStringLiteral("UpdateDialog.qml"),
+    QStringLiteral("ExportProgressDialog.qml"),
+    QStringLiteral("VideoExportProgressDialog.qml"),
+    QStringLiteral("TemplateColorsDialog.qml"),
+    QStringLiteral("DiveSelectionDialog.qml"),
 };
 
 // Every src/ui/qml file chunk 5 migrated (its seven files and the app
@@ -164,7 +172,7 @@ const Allowed kAllowed[] = {
     { "main.qml", "\"#ff8c00\"", 1, "chunk 7: drop-target frame" },
     { "main.qml", "\"white\"", 1, "chunk 7: drop-target text, on the veil" },
     { "main.qml", "\"#ff8800\"", 3, "chunk 7: export dialog warnings" },
-    { "main.qml", "Qt.rgba(1, 1, 1, 0.25)", 1, "chunk 7: export progress pulse" },
+    { "VideoExportProgressDialog.qml", "Qt.rgba(1, 1, 1, 0.25)", 1, "chunk 7: export progress pulse" },
     { "ShowMeFlash.qml", "\"#3498db\"", 1, "chunk 7: \"Show me\" flash frame" },
     // Template data: what the editor shows / the canvas cell draws while the
     // generator (or the model) gives no colour; the overlay's own defaults.
@@ -3606,7 +3614,8 @@ void AppChromeTest::recentDivesAreWiredIn()
     QVERIFY(canvas.contains(QLatin1String("onRecentChosen: function(index) { root.recentDiveRequested(index) }")));
 }
 
-// The Select Dive dialog (main.qml: cannot be loaded here, source pins). Its
+// The Select Dive dialog (DiveSelectionDialog.qml, source pins; its runtime
+// contract is in settings_chrome_test). Its
 // rows painted their own ground, and the hover colour — the dialog's ground —
 // won over the selection: a click on a row showed nothing until the pointer
 // left it. The selected row is now the style's `highlighted` row (accent
@@ -3616,11 +3625,11 @@ void AppChromeTest::recentDivesAreWiredIn()
 void AppChromeTest::selectDiveDialogShowsTheSelectedRow()
 {
     bool ok = false;
-    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    const QString file = codeOfFile(QStringLiteral(APP_QML_DIR "/DiveSelectionDialog.qml"), &ok);
     QVERIFY(ok);
-    const qsizetype at = main.indexOf(QLatin1String("id: diveSelectionDialog"));
+    const qsizetype at = file.indexOf(QLatin1String("id: diveSelectionDialog"));
     QVERIFY(at > 0);
-    const QString dialog = main.mid(at, main.indexOf(QLatin1String("id: exportProgressDialog"), at) - at);
+    const QString dialog = file.mid(at);
     QVERIFY2(dialog.contains(QLatin1String("highlighted: listView.currentIndex === index")), "the selected row is not the highlighted one");
     QVERIFY2(!dialog.contains(QLatin1String("hovered ?")), "a row paints its own hover ground again (it hid the selection)");
     QVERIFY2(!dialog.contains(QLatin1String("Rectangle {")), "a row paints its own ground again");
@@ -3637,11 +3646,11 @@ void AppChromeTest::selectDiveDialogShowsTheSelectedRow()
 void AppChromeTest::selectDiveDialogDatesAreShort()
 {
     bool ok = false;
-    const QString main = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    const QString file = codeOfFile(QStringLiteral(APP_QML_DIR "/DiveSelectionDialog.qml"), &ok);
     QVERIFY(ok);
-    const qsizetype at = main.indexOf(QLatin1String("id: diveSelectionDialog"));
+    const qsizetype at = file.indexOf(QLatin1String("id: diveSelectionDialog"));
     QVERIFY(at > 0);
-    const QString dialog = main.mid(at, main.indexOf(QLatin1String("id: exportProgressDialog"), at) - at);
+    const QString dialog = file.mid(at);
     QVERIFY2(dialog.contains(QLatin1String("var info = modelData.startText ? modelData.startText : \"\"")), "the row no longer shows the date MainWindow gives");
     QVERIFY2(!dialog.contains(QLatin1String("toLocale")) && !dialog.contains(QLatin1String("new Date(")), "the dialog formats a date itself again");
     QFile windowFile(QStringLiteral(APP_QML_DIR "/../main_window.cpp"));

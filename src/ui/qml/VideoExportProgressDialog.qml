@@ -1,0 +1,115 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+/**
+ * Progress of a video export: main.qml opens it, feeds `value` (0-100) and
+ * `statusText`, binds the batch line to its clip export queue, and owns
+ * the cancel logic (onRejected, in main.qml). Escape and a click outside
+ * do nothing (NoAutoClose).
+ */
+Dialog {
+    id: videoExportProgressDialog
+    title: qsTr("Exporting Video")
+    modal: true
+    closePolicy: Popup.NoAutoClose
+    standardButtons: Dialog.Cancel
+    width: 500
+    // No explicit height: the dialog sizes to its content, as
+    // templateColorsDialog does. A fixed one was either too short (280:
+    // the note ran under the button row, and the batch line would have
+    // reached the Cancel button) or left an empty band when a single
+    // clip is exported and the batch line is absent.
+
+    property int value: 0
+    property string statusText: qsTr("Preparing...")
+    
+    // The batch line (PR A6): main.qml binds these to its clip export
+    // queue.
+    property bool batchActive: false
+    property int batchPosition: 0
+    property int batchTotal: 0
+    property string batchName: ""
+
+    ColumnLayout {
+        width: parent.width
+        spacing: 20
+
+        // Batch position line (PR A6). The bar/percentage below stay
+        // per-clip — each clip is its own full 0-100% export run.
+        Label {
+            visible: videoExportProgressDialog.batchActive
+            text: qsTr("Clip %1 of %2 — %3")
+                      .arg(videoExportProgressDialog.batchPosition)
+                      .arg(videoExportProgressDialog.batchTotal)
+                      .arg(videoExportProgressDialog.batchName)
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+        }
+
+        Label {
+            text: videoExportProgressDialog.statusText
+            Layout.fillWidth: true
+            font.bold: true
+        }
+        
+        // Wrap the ProgressBar in a container
+        Item {
+            id: progressBarContainer
+            Layout.fillWidth: true
+            Layout.preferredHeight: 24
+            
+            ProgressBar {
+                id: exportProgressBar
+                anchors.fill: parent
+                value: videoExportProgressDialog.value / 100
+                
+                // Add a pulse animation to indicate activity
+                Rectangle {
+                    id: pulseAnimation
+                    width: Math.min(30, exportProgressBar.width / 10) // Make width proportional but not too wide
+                    height: Math.min(4, parent.height * 0.5)
+                    radius: height / 2 // Rounded corners to match progress bar
+                    color: Qt.rgba(1, 1, 1, 0.25) // Subtle white with low opacity
+                    visible: parent.value > 0 && parent.value < 1.0
+                    y: (parent.height - height) / 2
+                    
+                    SequentialAnimation on x {
+                        loops: Animation.Infinite
+                        running: pulseAnimation.visible
+                        // Start from the left side
+                        PropertyAnimation {
+                            from: 0
+                            to: exportProgressBar.width - pulseAnimation.width
+                            duration: 1500
+                            easing.type: Easing.InOutQuad // Smoother easing
+                        }
+                        // Go back to the start
+                        PropertyAnimation {
+                            from: exportProgressBar.width - pulseAnimation.width
+                            to: 0
+                            duration: 1500
+                            easing.type: Easing.InOutQuad
+                        }
+                    }
+                }
+                
+                onValueChanged: {
+                    // console.log("Progress bar value updated to:", Math.round(value * 100), "%");
+                }
+            }
+        }
+        
+        Label {
+            text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
+            Layout.alignment: Qt.AlignHCenter
+        }
+
+        Label {
+            text: qsTr("This process can take several minutes depending on video length and settings.\nDo not close the application during export.")
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            font.italic: true
+        }
+    }
+}

@@ -2442,168 +2442,25 @@ ApplicationWindow {
     }
 
 
-    Dialog {
+    DiveSelectionDialog {
         id: diveSelectionDialog
-        title: qsTr("Select Dive")
-        modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        width: 500
-        height: 400
-        
-        property var diveList: []
-        property int selectedDiveIndex: -1
-        
-        function show(dives) {
-            diveList = dives
-            selectedDiveIndex = -1
-            listView.currentIndex = -1
-            open()
-        }
-        
-        onAccepted: {
-            if (selectedDiveIndex >= 0 && selectedDiveIndex < diveList.length) {
-                // Get the selected dive data
-                var selectedDiveData = diveList[selectedDiveIndex]
-                console.log("User selected dive:", selectedDiveData.diveNumber, selectedDiveData.diveName)
-                
-                // Use the index to select the dive
-                mainWindow.selectDiveByIndex(selectedDiveData.index)
-            }
-        }
-        
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            
-            Label {
-                text: qsTr("This file contains multiple dives. Please select one:")
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.bold: true
-            }
-            
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                
-                ListView {
-                    id: listView
-                    model: diveSelectionDialog.diveList
-                    clip: true
-
-                    delegate: ItemDelegate {
-                        id: diveRow
-                        width: listView.width
-                        height: 60
-                        // The chosen row is the style's highlighted row
-                        // (accent ground, text on accent). It wins over the
-                        // hover look, so a click shows at once on the row
-                        // under the pointer; the row paints no ground of
-                        // its own.
-                        highlighted: listView.currentIndex === index
-
-                        contentItem: ColumnLayout {
-                            spacing: 2
-
-                            Item { Layout.fillHeight: true }
-
-                            Label {
-                                text: qsTr("Dive #%1").arg(modelData.diveNumber)
-                                font.bold: true
-                                color: diveRow.highlighted ? Theme.textOnAccent : Theme.text
-                                Layout.fillWidth: true
-                            }
-
-                            Label {
-                                text: {
-                                    var info = modelData.startText ? modelData.startText : ""
-                                    if (modelData.diveSiteName && modelData.diveSiteName !== "") {
-                                        if (info !== "") info += " - "
-                                        info += modelData.diveSiteName
-                                    } else if (modelData.location && modelData.location !== "") {
-                                        if (info !== "") info += " - "
-                                        info += modelData.location
-                                    }
-                                    return info
-                                }
-                                color: diveRow.highlighted ? Theme.textOnAccent : Theme.text
-                                Layout.fillWidth: true
-                                elide: Text.ElideRight
-                            }
-
-                            Item { Layout.fillHeight: true }
-                        }
-
-                        onClicked: {
-                            listView.currentIndex = index
-                            diveSelectionDialog.selectedDiveIndex = index
-                        }
-                        
-                        onDoubleClicked: {
-                            listView.currentIndex = index
-                            diveSelectionDialog.selectedDiveIndex = index
-                            diveSelectionDialog.accept()
-                        }
-                    }
-                }
-            }
-            
-            Label {
-                text: qsTr("Double-click a dive to select it, or select and click OK.")
-                Layout.fillWidth: true
-                color: Theme.dim
-                font.italic: true
-            }
-        }
     }
     
-    Dialog {
+    ExportProgressDialog {
         id: exportProgressDialog
-        title: qsTr("Exporting Images")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Cancel
-        width: 400
-        height: 200
-        
-        property int value: 0
-        
+
         onRejected: {
             imageExporter.cancelExport()
         }
-        
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 20
-            
-            Label {
-                text: qsTr("Generating overlay images...")
-                Layout.fillWidth: true
-            }
-            
-            ProgressBar {
-                value: exportProgressDialog.value / 100
-                Layout.fillWidth: true
-            }
-        }
     }
     
-    Dialog {
+    VideoExportProgressDialog {
         id: videoExportProgressDialog
-        title: qsTr("Exporting Video")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Cancel
-        width: 500
-        // No explicit height: the dialog sizes to its content, as
-        // templateColorsDialog does. A fixed one was either too short (280:
-        // the note ran under the button row, and the batch line would have
-        // reached the Cancel button) or left an empty band when a single
-        // clip is exported and the batch line is absent.
+        batchActive: clipExportQueue.active
+        batchPosition: clipExportQueue.position
+        batchTotal: clipExportQueue.paths.length
+        batchName: clipExportQueue.currentName
 
-        property int value: 0
-        property string statusText: qsTr("Preparing...")
-        
         onRejected: {
             // Inter-clip gap of a batch: no export is in flight, so
             // cancelExport() below would be a no-op and the pending
@@ -2620,204 +2477,18 @@ ApplicationWindow {
             // Try to cancel the FFmpeg process
             videoExporter.cancelExport();
         }
-
-        ColumnLayout {
-            width: parent.width
-            spacing: 20
-
-            // Batch position line (PR A6). The bar/percentage below stay
-            // per-clip — each clip is its own full 0-100% export run.
-            Label {
-                visible: clipExportQueue.active
-                text: qsTr("Clip %1 of %2 — %3")
-                          .arg(clipExportQueue.position)
-                          .arg(clipExportQueue.paths.length)
-                          .arg(clipExportQueue.currentName)
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-            }
-
-            Label {
-                text: videoExportProgressDialog.statusText
-                Layout.fillWidth: true
-                font.bold: true
-            }
-            
-            // Wrap the ProgressBar in a container
-            Item {
-                id: progressBarContainer
-                Layout.fillWidth: true
-                Layout.preferredHeight: 24
-                
-                ProgressBar {
-                    id: exportProgressBar
-                    anchors.fill: parent
-                    value: videoExportProgressDialog.value / 100
-                    
-                    // Add a pulse animation to indicate activity
-                    Rectangle {
-                        id: pulseAnimation
-                        width: Math.min(30, exportProgressBar.width / 10) // Make width proportional but not too wide
-                        height: Math.min(4, parent.height * 0.5)
-                        radius: height / 2 // Rounded corners to match progress bar
-                        color: Qt.rgba(1, 1, 1, 0.25) // Subtle white with low opacity
-                        visible: parent.value > 0 && parent.value < 1.0
-                        y: (parent.height - height) / 2
-                        
-                        SequentialAnimation on x {
-                            loops: Animation.Infinite
-                            running: pulseAnimation.visible
-                            // Start from the left side
-                            PropertyAnimation {
-                                from: 0
-                                to: exportProgressBar.width - pulseAnimation.width
-                                duration: 1500
-                                easing.type: Easing.InOutQuad // Smoother easing
-                            }
-                            // Go back to the start
-                            PropertyAnimation {
-                                from: exportProgressBar.width - pulseAnimation.width
-                                to: 0
-                                duration: 1500
-                                easing.type: Easing.InOutQuad
-                            }
-                        }
-                    }
-                    
-                    onValueChanged: {
-                        // console.log("Progress bar value updated to:", Math.round(value * 100), "%");
-                    }
-                }
-            }
-            
-            Label {
-                text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
-                Layout.alignment: Qt.AlignHCenter
-            }
-
-            Label {
-                text: qsTr("This process can take several minutes depending on video length and settings.\nDo not close the application during export.")
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.italic: true
-            }
-        }
     }
     
-    Dialog {
+    InfoDialog {
         id: messageDialog
-        title: ""
-        property string message: ""
-        modal: true
-        standardButtons: Dialog.Ok
-        width: 400
-        height: 200
-
-        ColumnLayout {
-            anchors.fill: parent
-
-            Label {
-                text: messageDialog.message
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-        }
     }
 
-    Dialog {
+    UpdateDialog {
         id: updateDialog
-        title: qsTr("Update Available")
-        property string latestVersion: ""
-        property string releaseUrl: ""
-        modal: true
-        width: 450
-        height: 200
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 15
-
-            Label {
-                text: qsTr("A new version of Unabara (%1) is available!\n\nYou are currently running version %2.").arg(updateDialog.latestVersion).arg(appVersion)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 10
-
-                Button {
-                    text: qsTr("Dismiss")
-                    onClicked: updateDialog.close()
-                }
-
-                Button {
-                    text: qsTr("Open Downloads")
-                    highlighted: true
-                    onClicked: {
-                        Qt.openUrlExternally(updateDialog.releaseUrl)
-                        updateDialog.close()
-                    }
-                }
-            }
-        }
     }
 
-    Dialog {
+    TemplateColorsDialog {
         id: templateColorsDialog
-        title: qsTr("Apply Template Colors?")
-        property string templateName: ""
-        modal: true
-        width: 450
-        // No explicit height: the dialog sizes to its content. A fixed height
-        // overflows when the wrapped text needs more lines (theme/font/locale
-        // dependent), pushing the buttons outside the popup.
-
-        onAboutToShow: rememberColorChoiceCheck.checked = false
-
-        ColumnLayout {
-            width: parent.width
-            spacing: 15
-
-            Label {
-                text: qsTr("The template \"%1\" comes with a color scheme.\n\nApply it to the dive profile (curve, indicator, grid and deco zone colors)?").arg(templateColorsDialog.templateName)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-
-            CheckBox {
-                id: rememberColorChoiceCheck
-                text: qsTr("Remember my choice for all templates")
-                checked: false
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 10
-
-                Button {
-                    text: qsTr("No")
-                    onClicked: {
-                        if (rememberColorChoiceCheck.checked)
-                            config.profileColorSchemePolicy = "never"
-                        templateColorsDialog.close()
-                    }
-                }
-
-                Button {
-                    text: qsTr("Apply")
-                    highlighted: true
-                    onClicked: {
-                        if (rememberColorChoiceCheck.checked)
-                            config.profileColorSchemePolicy = "always"
-                        profileGenerator.applyColorScheme(overlayGenerator.primaryColor,
-                                                          overlayGenerator.secondaryColor)
-                        templateColorsDialog.close()
-                    }
-                }
-            }
-        }
     }
 
     WhatsNewDialog {

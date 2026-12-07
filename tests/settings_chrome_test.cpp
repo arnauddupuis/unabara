@@ -34,6 +34,7 @@
 // app_chrome_test.
 
 #include <QtTest>
+#include <QDesktopServices>
 
 #include "app_chrome_harness.h"
 
@@ -64,10 +65,37 @@ private slots:
     void exportDialogKeepsItsResyncChannels();
     void progressDialogsIgnoreEscapeAndOutsideClicks();
 
+    // Chunk 7, pass 0: the dialogs moved out of main.qml, loaded by source
+    // path through a wrapper scene (as WhatsNewDialog).
+    void infoDialogKeepsItsContract();
+    void updateDialogKeepsItsContract();
+    void exportProgressDialogKeepsItsContract();
+    void videoExportProgressDialogKeepsItsContract();
+    void templateColorsDialogKeepsItsContract();
+    void diveSelectionDialogKeepsItsContract();
+    void mainQmlKeepsTheDialogsOpenersAndCancelPaths();
+
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
 
+public slots:
+    // The handler of the test URL scheme (QDesktopServices::setUrlHandler):
+    // what Qt.openUrlExternally() was asked to open.
+    void openTestUrl(const QUrl& url) { m_openedUrls << url.toString(); }
+
 private:
+    QQmlContext* dialogContext();
+    QObject* createDialog(const QByteArray& type, QScopedPointer<QQuickItem>& scene);
+    bool openDialog(QObject* dialog);
+    QQuickItem* dialogButton(QObject* dialog, const QString& text);
+    void checkEscapeAndOutsideClick(QObject* dialog, bool rejects);
+    QQmlContext* m_dialogContext = nullptr;
+    QObject* m_dialogConfig = nullptr;
+    QObject* m_dialogOverlayGenerator = nullptr;
+    QObject* m_dialogProfileGenerator = nullptr;
+    QObject* m_dialogMainWindow = nullptr;
+    QStringList m_openedUrls;
+
     QQmlContext* settingsContext();
     void resetConfigStub();
     QStringList takeWrites();
@@ -966,6 +994,502 @@ void SettingsChromeTest::progressDialogsIgnoreEscapeAndOutsideClicks()
         QVERIFY2(!code.isEmpty(), id);
         QVERIFY2(code.count(noAutoClose) == 1, qPrintable(QLatin1String(id) + QStringLiteral(": not closePolicy: Popup.NoAutoClose")));
     }
+}
+
+// ── the dialogs moved out of main.qml (chunk 7, pass 0) ─────────────────
+
+namespace {
+
+// What the moved dialogs read from the app's context: `appVersion`
+// (UpdateDialog), `config` / `overlayGenerator` / `profileGenerator`
+// (TemplateColorsDialog), `mainWindow` (DiveSelectionDialog). Calls are
+// noted in each stub's `calls`.
+const char kDialogConfigStub[] = R"QML(import QtQuick
+QtObject {
+    property string profileColorSchemePolicy: "ask"
+}
+)QML";
+const char kDialogOverlayGeneratorStub[] = R"QML(import QtQuick
+QtObject {
+    property color primaryColor: "#123456"
+    property color secondaryColor: "#abcdef"
+}
+)QML";
+const char kDialogProfileGeneratorStub[] = R"QML(import QtQuick
+QtObject {
+    property var calls: []
+    function applyColorScheme(p, s) { calls.push("applyColorScheme:" + p + "," + s) }
+}
+)QML";
+const char kDialogMainWindowStub[] = R"QML(import QtQuick
+QtObject {
+    property var calls: []
+    function selectDiveByIndex(i) { calls.push("selectDiveByIndex:" + i) }
+}
+)QML";
+
+QVariantMap dive(int number, const QString& site, int index)
+{
+    QVariantMap d;
+    d.insert(QStringLiteral("diveNumber"), number);
+    d.insert(QStringLiteral("diveName"), QStringLiteral("Dive %1").arg(number));
+    d.insert(QStringLiteral("startText"), QStringLiteral("2026-07-%1 10:00").arg(index));
+    d.insert(QStringLiteral("diveSiteName"), site);
+    d.insert(QStringLiteral("location"), QString());
+    d.insert(QStringLiteral("index"), index);
+    return d;
+}
+
+} // namespace
+
+QQmlContext* SettingsChromeTest::dialogContext()
+{
+    if (!m_dialogContext) {
+        m_dialogConfig = create(kDialogConfigStub);
+        m_dialogOverlayGenerator = create(kDialogOverlayGeneratorStub);
+        m_dialogProfileGenerator = create(kDialogProfileGeneratorStub);
+        m_dialogMainWindow = create(kDialogMainWindowStub);
+        for (QObject* o : { m_dialogConfig, m_dialogOverlayGenerator, m_dialogProfileGenerator, m_dialogMainWindow })
+            if (o)
+                o->setParent(this);
+        m_dialogContext = new QQmlContext(m_engine->rootContext(), this);
+        m_dialogContext->setContextProperty(QStringLiteral("config"), m_dialogConfig);
+        m_dialogContext->setContextProperty(QStringLiteral("overlayGenerator"), m_dialogOverlayGenerator);
+        m_dialogContext->setContextProperty(QStringLiteral("profileGenerator"), m_dialogProfileGenerator);
+        m_dialogContext->setContextProperty(QStringLiteral("mainWindow"), m_dialogMainWindow);
+        m_dialogContext->setContextProperty(QStringLiteral("appVersion"), QStringLiteral("1.2.3"));
+    }
+    return m_dialogContext;
+}
+
+// `type` (a src/ui/qml dialog file) in a wrapper scene, as main.qml
+// declares it: the instance with no property set.
+QObject* SettingsChromeTest::createDialog(const QByteArray& type, QScopedPointer<QQuickItem>& scene)
+{
+    scene.reset(createScene("import QtQuick\nItem {\n    width: 10; height: 10\n    property alias dialog: d\n    " + type
+                                + " { id: d }\n}\n",
+                            QStringLiteral("settings_chrome_test_dialog_scene.qml"), dialogContext()));
+    return scene ? scene->property("dialog").value<QObject*>() : nullptr;
+}
+
+bool SettingsChromeTest::openDialog(QObject* dialog)
+{
+    QMetaObject::invokeMethod(dialog, "open");
+    if (!QTest::qWaitFor([&] { return dialog->property("opened").toBool(); }, 3000))
+        return false;
+    settle();
+    return true;
+}
+
+// The button `text` of an open dialog: in its content or its footer.
+QQuickItem* SettingsChromeTest::dialogButton(QObject* dialog, const QString& text)
+{
+    for (const char* part : { "contentItem", "footer" })
+        if (QQuickItem* b = withText(dialog->property(part).value<QQuickItem*>(), "QQuickAbstractButton", text))
+            return b;
+    return nullptr;
+}
+
+// Escape, then a click outside the dialog (on the modal scrim): both reject
+// and close it — or, for a NoAutoClose dialog, both do nothing.
+void SettingsChromeTest::checkEscapeAndOutsideClick(QObject* dialog, bool rejects)
+{
+    QSignalSpy rejected(dialog, SIGNAL(rejected()));
+    QSignalSpy accepted(dialog, SIGNAL(accepted()));
+    QVERIFY(openDialog(dialog));
+    QTest::keyClick(m_window, Qt::Key_Escape);
+    settle();
+    if (rejects) {
+        QTRY_VERIFY2(!dialog->property("visible").toBool(), "Escape does not close the dialog");
+        QCOMPARE(rejected.size(), 1);
+        QVERIFY(openDialog(dialog));
+    } else {
+        QVERIFY2(dialog->property("visible").toBool(), "Escape closes a NoAutoClose dialog");
+        QCOMPARE(rejected.size(), 0);
+    }
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, QPoint(3, 3));
+    settle();
+    if (rejects) {
+        QTRY_VERIFY2(!dialog->property("visible").toBool(), "a click outside does not close the dialog");
+        QCOMPARE(rejected.size(), 2);
+    } else {
+        QVERIFY2(dialog->property("visible").toBool(), "a click outside closes a NoAutoClose dialog");
+        QCOMPARE(rejected.size(), 0);
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+    QCOMPARE(accepted.size(), 0);
+}
+
+// The message box: 400 x 200, its title and message as set, OK accepts and
+// closes; Escape and a click outside reject it.
+void SettingsChromeTest::infoDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("InfoDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QString());
+    dialog->setProperty("title", QStringLiteral("Import Error"));
+    dialog->setProperty("message", QStringLiteral("Unsupported file format: junk.ssrf"));
+    QVERIFY(dialog->property("modal").toBool());
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(dialog->property("width").toReal(), 400.0);
+    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QQuickItem* text = withText(content, "QQuickLabel", QStringLiteral("Unsupported file format: junk.ssrf"));
+    QVERIFY2(text && text->isVisible(), "the message is not shown");
+    QVERIFY(withText(dialog->property("header").value<QQuickItem*>(), "QQuickLabel", QStringLiteral("Import Error")));
+    dialog->setProperty("message", QStringLiteral("Failed to create export file"));
+    settle();
+    QVERIFY2(withText(content, "QQuickLabel", QStringLiteral("Failed to create export file")), "the message does not follow its property");
+    QQuickItem* ok = dialogButton(dialog, QStringLiteral("OK"));
+    QVERIFY(ok && !dialogButton(dialog, QStringLiteral("Cancel")));
+    QSignalSpy accepted(dialog, SIGNAL(accepted()));
+    clickAt(ok);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 1);
+    checkEscapeAndOutsideClick(dialog, true);
+}
+
+// The update notice: 450 x 200, the two versions in its text, Dismiss
+// closes, "Open Downloads" opens releaseUrl and closes; Escape and a click
+// outside close it.
+void SettingsChromeTest::updateDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("light"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QDesktopServices::setUrlHandler(QStringLiteral("unabara-test"), this, "openTestUrl");
+    m_openedUrls.clear();
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("UpdateDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Update Available"));
+    dialog->setProperty("latestVersion", QStringLiteral("9.9.9"));
+    dialog->setProperty("releaseUrl", QStringLiteral("unabara-test://releases/9.9.9"));
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(dialog->property("width").toReal(), 450.0);
+    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY2(withText(content, "QQuickLabel", QStringLiteral("A new version of Unabara (9.9.9) is available!\n\nYou are currently running version 1.2.3.")),
+             "the notice does not show the two versions");
+    QQuickItem* dismiss = dialogButton(dialog, QStringLiteral("Dismiss"));
+    QQuickItem* download = dialogButton(dialog, QStringLiteral("Open Downloads"));
+    QVERIFY(dismiss && download);
+    QVERIFY(download->property("highlighted").toBool() && !dismiss->property("highlighted").toBool());
+    clickAt(dismiss);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(m_openedUrls.isEmpty());
+    QVERIFY(openDialog(dialog));
+    clickAt(dialogButton(dialog, QStringLiteral("Open Downloads")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(m_openedUrls, QStringList { QStringLiteral("unabara-test://releases/9.9.9") });
+    checkEscapeAndOutsideClick(dialog, true);
+    QCOMPARE(m_openedUrls.size(), 1);
+    QDesktopServices::unsetUrlHandler(QStringLiteral("unabara-test"));
+}
+
+// The image-export progress: 400 x 200, the bar follows `value` (0-100),
+// Cancel rejects (main.qml stops the exporter there); Escape and a click
+// outside do nothing.
+void SettingsChromeTest::exportProgressDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("ExportProgressDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Exporting Images"));
+    QVERIFY(dialog->property("modal").toBool());
+    dialog->setProperty("value", 40);
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(dialog->property("width").toReal(), 400.0);
+    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Generating overlay images...")));
+    QQuickItem* bar = firstOfClass(content, "QQuickProgressBar");
+    QVERIFY(bar);
+    QCOMPARE(bar->property("value").toReal(), 0.4);
+    dialog->setProperty("value", 75);
+    settle();
+    QCOMPARE(bar->property("value").toReal(), 0.75);
+    QVERIFY(!dialogButton(dialog, QStringLiteral("OK")));
+    QSignalSpy rejected(dialog, SIGNAL(rejected()));
+    clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(rejected.size(), 1);
+    checkEscapeAndOutsideClick(dialog, false);
+}
+
+// The video-export progress: 500 wide, as tall as its content; status, bar,
+// percentage and the batch line follow their properties (the batch line
+// only while a batch runs); the pulse only while 0 < value < 100; Cancel
+// rejects; Escape and a click outside do nothing.
+void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("deepblue"), QStringLiteral("light"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("VideoExportProgressDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Exporting Video"));
+    QCOMPARE(dialog->property("statusText").toString(), QStringLiteral("Preparing..."));
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(dialog->property("width").toReal(), 500.0);
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    const qreal singleHeight = dialog->property("height").toReal();
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Preparing...")));
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Progress: 0%")));
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("This process can take several minutes depending on video length and settings.\nDo not close the application during export.")));
+    QQuickItem* bar = firstOfClass(content, "QQuickProgressBar");
+    QVERIFY(bar);
+    QQuickItem* pulse = nullptr;
+    for (QQuickItem* it : bar->childItems())
+        if (it->inherits("QQuickRectangle"))
+            pulse = it;
+    QVERIFY2(pulse, "no pulse on the bar");
+    QVERIFY(!pulse->isVisible());
+    dialog->setProperty("value", 42);
+    dialog->setProperty("statusText", QStringLiteral("Encoding frame 126 of 300"));
+    settle();
+    QCOMPARE(bar->property("value").toReal(), 0.42);
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Progress: 42%")));
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Encoding frame 126 of 300")));
+    QVERIFY2(pulse->isVisible(), "no pulse while the export runs");
+    dialog->setProperty("value", 100);
+    settle();
+    QVERIFY(!pulse->isVisible());
+    // The batch line: hidden for a single clip, shown with the queue's
+    // position while a batch runs; the dialog grows with it.
+    const QString batchText = QStringLiteral("Clip 2 of 5 — GX010042.MP4");
+    QVERIFY(visibleWithText(content, "QQuickLabel", batchText).isEmpty());
+    dialog->setProperty("batchPosition", 2);
+    dialog->setProperty("batchTotal", 5);
+    dialog->setProperty("batchName", QStringLiteral("GX010042.MP4"));
+    settle();
+    QVERIFY2(visibleWithText(content, "QQuickLabel", batchText).isEmpty(), "the batch line shows for a single clip");
+    QCOMPARE(dialog->property("height").toReal(), singleHeight);
+    dialog->setProperty("batchActive", true);
+    settle();
+    QCOMPARE(visibleWithText(content, "QQuickLabel", batchText).size(), 1);
+    QVERIFY2(dialog->property("height").toReal() > singleHeight, "the dialog does not grow with the batch line");
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    dialog->setProperty("batchActive", false);
+    settle();
+    QVERIFY(!dialogButton(dialog, QStringLiteral("OK")));
+    QSignalSpy rejected(dialog, SIGNAL(rejected()));
+    clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(rejected.size(), 1);
+    checkEscapeAndOutsideClick(dialog, false);
+}
+
+// The template-colours question: 450 wide, as tall as its content, the
+// template's name in its text; "Remember" is unchecked at every opening;
+// No writes "never" only when remembered and never applies; Apply applies
+// the overlay generator's two colours and writes "always" only when
+// remembered; Escape and a click outside close it with nothing written.
+void SettingsChromeTest::templateColorsDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("TemplateColorsDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Apply Template Colors?"));
+    dialog->setProperty("templateName", QStringLiteral("HUD Sonar Reticle"));
+    const auto applied = [&] {
+        const QStringList calls = m_dialogProfileGenerator->property("calls").toStringList();
+        m_dialogProfileGenerator->setProperty("calls", QVariantList());
+        return calls;
+    };
+    const auto policy = [&] { return m_dialogConfig->property("profileColorSchemePolicy").toString(); };
+    const QString apply = QStringLiteral("applyColorScheme:#123456,#abcdef");
+    m_dialogConfig->setProperty("profileColorSchemePolicy", QStringLiteral("ask"));
+    applied();
+
+    const struct {
+        const char* button;
+        bool remember;
+        const char* policyAfter;
+        bool applies;
+    } cases[] = { { "No", false, "ask", false }, { "No", true, "never", false },
+                  { "Apply", false, "ask", true }, { "Apply", true, "always", true } };
+    for (const auto& c : cases) {
+        const QString tag = QLatin1String(c.button) + (c.remember ? QStringLiteral(" + Remember: ") : QStringLiteral(": "));
+        m_dialogConfig->setProperty("profileColorSchemePolicy", QStringLiteral("ask"));
+        QVERIFY(openDialog(dialog));
+        QCOMPARE(dialog->property("width").toReal(), 450.0);
+        QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+        QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+        QVERIFY(withText(content, "QQuickLabel",
+                         QStringLiteral("The template \"HUD Sonar Reticle\" comes with a color scheme.\n\nApply it to the dive profile "
+                                        "(curve, indicator, grid and deco zone colors)?")));
+        QQuickItem* remember = withText(content, "QQuickCheckBox", QStringLiteral("Remember my choice for all templates"));
+        QVERIFY(remember);
+        QVERIFY2(!remember->property("checked").toBool(), qPrintable(tag + QStringLiteral("Remember is checked at opening")));
+        QVERIFY(dialogButton(dialog, QStringLiteral("Apply"))->property("highlighted").toBool());
+        if (c.remember)
+            clickAt(remember);
+        QCOMPARE(remember->property("checked").toBool(), c.remember);
+        clickAt(dialogButton(dialog, QLatin1String(c.button)));
+        QTRY_VERIFY2(!dialog->property("visible").toBool(), qPrintable(tag + QStringLiteral("still open")));
+        QVERIFY2(policy() == QLatin1String(c.policyAfter), qPrintable(tag + QStringLiteral("policy ") + policy()));
+        const QStringList calls = applied();
+        QVERIFY2(calls == (c.applies ? QStringList { apply } : QStringList()), qPrintable(tag + calls.join(QStringLiteral(", "))));
+    }
+    // Remember checked, then Escape / a click outside: closed, nothing
+    // written, nothing applied — and Remember is unchecked at the next opening.
+    m_dialogConfig->setProperty("profileColorSchemePolicy", QStringLiteral("ask"));
+    QVERIFY(openDialog(dialog));
+    clickAt(withText(dialog->property("contentItem").value<QQuickItem*>(), "QQuickCheckBox", QStringLiteral("Remember my choice for all templates")));
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    checkEscapeAndOutsideClick(dialog, true);
+    QCOMPARE(policy(), QStringLiteral("ask"));
+    QVERIFY(applied().isEmpty());
+}
+
+// The Select Dive dialog: 500 x 400; show() lists the dives and resets the
+// selection; a click selects (the highlighted row); OK with a row chosen
+// selects that dive; a double click selects and accepts; Cancel, Escape
+// and a click outside close it with nothing selected.
+void SettingsChromeTest::diveSelectionDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("light"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("DiveSelectionDialog", scene);
+    QVERIFY(dialog);
+    QCOMPARE(dialog->property("title").toString(), QStringLiteral("Select Dive"));
+    const auto selected = [&] {
+        const QStringList calls = m_dialogMainWindow->property("calls").toStringList();
+        m_dialogMainWindow->setProperty("calls", QVariantList());
+        return calls;
+    };
+    selected();
+    const QVariantList dives = { dive(441, QStringLiteral("Lobos"), 10), dive(442, QStringLiteral("Monastery"), 11),
+                                 dive(443, QStringLiteral("Point Lobos"), 12) };
+    const auto show = [&] {
+        QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, QVariant(dives)));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        settle();
+    };
+    const auto rows = [&] {
+        QList<QQuickItem*> out;
+        for (QQuickItem* it : descendants(dialog->property("contentItem").value<QQuickItem*>()))
+            if (it->inherits("QQuickItemDelegate") && it->isVisible())
+                out << it;
+        std::sort(out.begin(), out.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() < b->y(); });
+        return out;
+    };
+    const auto highlightedRows = [&] {
+        int n = 0;
+        for (QQuickItem* r : rows())
+            n += r->property("highlighted").toBool() ? 1 : 0;
+        return n;
+    };
+
+    show();
+    QCOMPARE(dialog->property("width").toReal(), 500.0);
+    QCOMPARE(dialog->property("height").toReal(), 400.0);
+    QCOMPARE(rows().size(), 3);
+    QVERIFY(withText(rows().at(1), "QQuickLabel", QStringLiteral("Dive #442")));
+    QVERIFY(withText(rows().at(1), "QQuickLabel", QStringLiteral("2026-07-11 10:00 - Monastery")));
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), -1);
+    QCOMPARE(highlightedRows(), 0);
+    // A click selects; OK loads that dive.
+    clickAt(rows().at(1));
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 1);
+    QVERIFY(rows().at(1)->property("highlighted").toBool());
+    QCOMPARE(highlightedRows(), 1);
+    QVERIFY(dialog->property("visible").toBool());
+    QVERIFY(selected().isEmpty());
+    clickAt(dialogButton(dialog, QStringLiteral("OK")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(selected(), QStringList { QStringLiteral("selectDiveByIndex:11") });
+    // show() again: the selection is reset.
+    show();
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), -1);
+    QCOMPARE(highlightedRows(), 0);
+    // A click, then Cancel: nothing loaded.
+    clickAt(rows().at(2));
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 2);
+    clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(selected().isEmpty());
+    // A double click selects and accepts.
+    show();
+    QSignalSpy accepted(dialog, SIGNAL(accepted()));
+    QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows().at(2)).toPoint());
+    settle();
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 1);
+    QCOMPARE(selected(), QStringList { QStringLiteral("selectDiveByIndex:12") });
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, m_window->height() - 4));
+    // Escape and a click outside reject, with a row chosen (open() keeps
+    // the selection, show() would reset it): nothing loaded.
+    show();
+    clickAt(rows().at(0));
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    checkEscapeAndOutsideClick(dialog, true);
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
+    QVERIFY(selected().isEmpty());
+}
+
+// What stayed in main.qml when the dialogs moved out (source pins): every
+// opener sets what it set before, through the same property names; the
+// image Cancel stops the image exporter; the video Cancel keeps its batch
+// gap branch (reset the queue, say so) before stopping the video exporter;
+// the batch line follows the clip export queue.
+void SettingsChromeTest::mainQmlKeepsTheDialogsOpenersAndCancelPaths()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    QVERIFY(!main.isEmpty());
+    // The message box: 11 openers, each setting title and message first.
+    static const QRegularExpression messageOpener(QStringLiteral(
+        "messageDialog\\.title = qsTr\\(\"[^\"]+\"\\);?\\s*messageDialog\\.message = [^\\n]+\\n(\\s*\\.arg\\([^\\n]*\\n)*\\s*messageDialog\\.open\\(\\);?"));
+    QCOMPARE(main.count(QLatin1String("messageDialog.open()")), 11);
+    QCOMPARE(main.count(messageOpener), 11);
+    // The update notice: two openers (the update check, and the notice
+    // held back while What's New was open), each setting both properties.
+    static const QRegularExpression updateOpener(QStringLiteral(
+        "updateDialog\\.latestVersion = [^\\n]+\\n\\s*updateDialog\\.releaseUrl = [^\\n]+\\n(\\s*[^\\n]*\\n)?\\s*updateDialog\\.open\\(\\)"));
+    QCOMPARE(main.count(QLatin1String("updateDialog.open()")), 2);
+    QCOMPARE(main.count(updateOpener), 2);
+    // The template-colours question and the Select Dive dialog.
+    QVERIFY(main.contains(QRegularExpression(QStringLiteral(
+        "templateColorsDialog\\.templateName = overlayGenerator\\.templateDisplayName\\(filePath\\)\\s*templateColorsDialog\\.open\\(\\)"))));
+    QCOMPARE(main.count(QLatin1String("diveSelectionDialog.show(dives)")), 1);
+    // The progress dialogs: fed by the exporters' handlers.
+    QVERIFY(main.contains(QLatin1String("exportProgressDialog.value = progress")));
+    QVERIFY(main.contains(QLatin1String("videoExportProgressDialog.value = progress")));
+    QVERIFY(main.contains(QLatin1String("videoExportProgressDialog.statusText = message")));
+
+    // The Cancel paths, in main.qml.
+    const QString image = objectBlock(main, QStringLiteral("exportProgressDialog"));
+    QVERIFY2(image.contains(QRegularExpression(QStringLiteral("onRejected: \\{\\s*imageExporter\\.cancelExport\\(\\)\\s*\\}"))),
+             "the image progress Cancel no longer stops the image exporter");
+    const QString video = objectBlock(main, QStringLiteral("videoExportProgressDialog"));
+    static const QRegularExpression videoCancel(QStringLiteral(
+        "onRejected: \\{\\s*if \\(clipExportQueue\\.active && !videoExporter\\.busy\\) \\{\\s*"
+        "var done = clipExportQueue\\.exported\\s*var total = clipExportQueue\\.paths\\.length\\s*clipExportQueue\\.reset\\(\\)\\s*"
+        "toast\\.show\\(qsTr\\(\"Export cancelled after %1 of %2 clips\\.\"\\)\\s*\\.arg\\(done\\)\\.arg\\(total\\)\\)\\s*return\\s*\\}\\s*"
+        "videoExporter\\.cancelExport\\(\\);?\\s*\\}"));
+    QVERIFY2(video.contains(videoCancel), "the video progress Cancel lost its batch-gap branch or its exporter cancel");
+    for (const char* binding : { "batchActive: clipExportQueue.active", "batchPosition: clipExportQueue.position",
+                                 "batchTotal: clipExportQueue.paths.length", "batchName: clipExportQueue.currentName" })
+        QVERIFY2(video.contains(QLatin1String(binding)), binding);
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

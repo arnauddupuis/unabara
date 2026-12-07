@@ -102,6 +102,7 @@ T.Dialog {
     // whose user acts elsewhere first (a name field to fill, its own footer)
     // moves the focus in its own onOpened, which runs after this one.
     onOpened: {
+        control.focusArrivalPending = true
         const box = control.footer as DialogButtonBox
         const button = box ? box.acceptButton() : null
         if (button && button.enabled) {
@@ -113,6 +114,37 @@ T.Dialog {
             button.forceActiveFocus(Qt.TabFocusReason)
         } else if (control.contentItem) {
             control.contentItem.forceActiveFocus()
+        }
+    }
+
+    // The focus given at the opening SHOWS, also when the dialog opens while
+    // another window has the keyboard: in the app, Qt's own file dialog,
+    // closing — the import then raises the error box or the dive list before
+    // the main window is active again. The window's activation hands the
+    // focus back with its OWN reason, which draws no ring. So the first time
+    // the focus arrives in the dialog after an opening, an arrival by
+    // activation is given the keyboard reason the opening gave (taken off the
+    // item first: a focus request on the item that has it changes nothing).
+    // Later activations (the user switching windows) are Qt's, untouched.
+    property bool focusArrivalPending: false
+    onClosed: focusArrivalPending = false
+    Connections {
+        target: control.contentItem ? control.contentItem.Window.window : null
+        enabled: control.focusArrivalPending
+        function onActiveFocusItemChanged() {
+            const item = control.contentItem.Window.window.activeFocusItem
+            const popupItem = control.contentItem.parent
+            let inside = false
+            for (let p = item; p && !inside; p = p.parent)
+                inside = p === popupItem
+            if (!inside)
+                return
+            control.focusArrivalPending = false
+            const focused = item as T.Control
+            if (focused && focused.focusReason === Qt.ActiveWindowFocusReason) {
+                control.contentItem.forceActiveFocus()
+                focused.forceActiveFocus(Qt.TabFocusReason)
+            }
         }
     }
 

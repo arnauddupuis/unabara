@@ -83,6 +83,10 @@ private slots:
     void exportFrameRatesTakeTypingAndReachTheExporter();
     void loadTemplateReportsAFileThatFailsToLoad();
 
+    // Chunk 7, pass L: the look of the Settings tab and the dialogs.
+    void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
+    void selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow();
+
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
 
@@ -98,6 +102,8 @@ private:
     QQuickItem* dialogButton(QObject* dialog, const QString& text);
     void checkEscapeAndOutsideClick(QObject* dialog, bool rejects);
     bool platformPutsFirstLeft(const char* first, const char* second);
+    void openBehindAnotherWindow(const std::function<void()>& openIt);
+    QString focusName() const;
     QQmlContext* m_dialogContext = nullptr;
     QObject* m_dialogConfig = nullptr;
     QObject* m_dialogOverlayGenerator = nullptr;
@@ -1995,6 +2001,101 @@ void SettingsChromeTest::loadTemplateReportsAFileThatFailsToLoad()
     const QString main = qmlCode(QStringLiteral("main.qml"));
     QCOMPARE(main.count(QLatin1String("onTemplateLoadFailed:")), 1);
     QCOMPARE(main.count(QLatin1String("The file may be corrupt or unreadable.")), 1);
+}
+
+// ── chunk 7, pass L: the look ───────────────────────────────────────────
+
+// L0. In the real app the error box and Select Dive open right after Qt's
+// own file dialog — another window — has closed, before the main window is
+// active again; the window's activation then hands the focus back with its
+// own reason, which draws no ring. The focus the dialog gave at its opening
+// shows anyway: the message box's OK its ring, Select Dive's first row the
+// row's 1 px accent border (not a chosen row: no accent ground).
+// Opens with `openIt` while another window is the active one, then makes
+// the gallery window active again.
+void SettingsChromeTest::openBehindAnotherWindow(const std::function<void()>& openIt)
+{
+    QWindow other;
+    other.setGeometry(0, 0, 40, 40);
+    other.show();
+    other.requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(&other));
+    openIt();
+    other.hide();
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    settle();
+}
+
+QString SettingsChromeTest::focusName() const
+{
+    QQuickItem* f = m_window->activeFocusItem();
+    return f ? QStringLiteral("%1 \"%2\" (ring %3)")
+                   .arg(QLatin1String(f->metaObject()->className()), f->property("text").toString())
+                   .arg(f->property("visualFocus").toBool())
+             : QStringLiteral("nothing");
+}
+
+void SettingsChromeTest::messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    // The message box: OK with its ring.
+    {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog("InfoDialog", scene);
+        QVERIFY(dialog);
+        dialog->setProperty("title", QStringLiteral("Import Error"));
+        dialog->setProperty("message", QStringLiteral("Unsupported file format: junk.ssrf"));
+        openBehindAnotherWindow([&] { QVERIFY(openDialog(dialog)); });
+        QQuickItem* ok = dialogButton(dialog, QStringLiteral("OK"));
+        QVERIFY(ok);
+        QVERIFY2(m_window->activeFocusItem() == ok && ok->property("visualFocus").toBool(),
+                 qPrintable(QStringLiteral("message box opened behind another window: the focus is on ") + focusName()));
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+}
+
+void SettingsChromeTest::selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog("DiveSelectionDialog", scene);
+        QVERIFY(dialog);
+        const QVariantList dives = { dive(441, QStringLiteral("Lobos"), 10), dive(442, QStringLiteral("Monastery"), 11) };
+        openBehindAnotherWindow([&] {
+            QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, QVariant(dives)));
+            QTRY_VERIFY(dialog->property("opened").toBool());
+        });
+        QQuickItem* row = m_window->activeFocusItem();
+        QVERIFY2(row && row->inherits("QQuickItemDelegate") && row->property("visualFocus").toBool()
+                     && !row->property("highlighted").toBool(),
+                 qPrintable(QStringLiteral("Select Dive opened behind another window: the focus is on ") + focusName()));
+        QVERIFY2(qFuzzyIsNull(row->y() - firstOfClass(dialog->property("contentItem").value<QQuickItem*>(), "QQuickListView")
+                                              ->property("originY").toReal()),
+                 "the focused row is not the first one");
+        QQuickItem* ground = row->property("background").value<QQuickItem*>();
+        QVERIFY(ground);
+        const QColor accent = m_theme->property("accent").value<QColor>();
+        QCOMPARE(ground->property("border").value<QObject*>()->property("width").toReal(), 1.0);
+        QCOMPARE(ground->property("border").value<QObject*>()->property("color").value<QColor>(), accent);
+        // ...and on screen: the row's top edge, mid-width, is the accent.
+        const QImage shot = m_window->grabWindow();
+        const QPointF top = row->mapToScene(QPointF(row->width() / 2, 0.5));
+        const QColor seen(shot.pixel(int(top.x() * shot.devicePixelRatio()), int(top.y() * shot.devicePixelRatio())));
+        QVERIFY2(seen == accent, qPrintable(QStringLiteral("the focused row's top edge is %1, not the accent %2").arg(seen.name(), accent.name())));
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+    m_window->contentItem()->forceActiveFocus();
+    settle();
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

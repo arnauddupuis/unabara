@@ -72,6 +72,8 @@ T.Button {
                       : control.flat && !control.down && !control.hovered ? "transparent"
                       : Theme.ctlBorder
 
-        FocusRing { shown: control.visualFocus }
+        // An accent-filled button's edge is the accent already: its ring
+        // is the strong one (accent, 2 px clear of it).
+        FocusRing { shown: control.visualFocus; strong: control.accentFill }
     }
 }

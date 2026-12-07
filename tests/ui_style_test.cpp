@@ -76,6 +76,7 @@
 #include <QSignalSpy>
 #include <QStyleHints>
 #include <QWheelEvent>
+#include <QWindow>
 #include <QXmlStreamReader>
 #include <QtTest>
 
@@ -320,6 +321,7 @@ private slots:
     void comboHighlightedRowReadable();
     void hoverAndPressStates();
     void focusRingOnEveryControl();
+    void accentButtonsShowAStrongFocusRing();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
     void wheelScrollsNeverSteps();
@@ -1231,6 +1233,75 @@ void UiStyleTest::focusRingOnEveryControl()
         QVERIFY(propertyAt(rings.constFirst(), { "border" }, "width").toReal() >= 2);
     }
     clearFocus();
+}
+
+// Chunk 7, pass L (L0): on an accent-filled Button (highlighted = the
+// dialogs' accept button, or checked) the tint halo vanishes against the
+// accent edge, which is there with or without focus. Its keyboard focus is
+// an ACCENT ring, 2 px wide, standing 2 px clear of the button (the ground
+// shows between them), in all six looks x schemes; the ring stands out
+// from the panels a dialog sits on (>= 3:1). A plain button keeps the halo
+// hugging it (focusRingOnEveryControl checks its colour).
+void UiStyleTest::accentButtonsShowAStrongFocusRing()
+{
+    QVERIFY(requireActiveWindow());
+    moveMouseAway();
+    for (const UiGallery::Combo& c : UiGallery::allCombos()) {
+        setLookAndScheme(c.look, c.scheme);
+        const QString combo = c.look + QLatin1Char('-') + c.scheme;
+        const QColor accent = theme("accent").value<QColor>();
+        for (const char* token : { "panel", "bg" }) {
+            const double ratio = contrast(accent, theme(token).value<QColor>());
+            qInfo("%s: focus ring (accent %s) on %s %s: %.2f:1", qPrintable(combo), qPrintable(accent.name()), token,
+                  qPrintable(theme(token).value<QColor>().name()), ratio);
+            QVERIFY2(ratio >= 3.0, qPrintable(QStringLiteral("%1: the accent ring is %2:1 on %3").arg(combo).arg(ratio).arg(QLatin1String(token))));
+        }
+        for (const char* name : { "probe_highlightedButton", "probe_checkedButton", "ratchet_Button" }) {
+            const QString tag = combo + QLatin1Char(' ') + QLatin1String(name);
+            QQuickItem* button = item(QLatin1String(name));
+            QVERIFY2(button, name);
+            const bool strong = qstrcmp(name, "ratchet_Button") != 0;
+            QCOMPARE(button->property("highlighted").toBool() || button->property("checked").toBool(), strong);
+            clearFocus();
+            settle();
+            const QImage before = m_window->grabWindow();
+            button->forceActiveFocus(Qt::TabFocusReason);
+            settle();
+            QVERIFY2(button->property("visualFocus").toBool(), qPrintable(tag));
+            QList<QQuickItem*> rings;
+            for (QQuickItem* d : descendants(button))
+                if (d->property("shown").isValid() && d->isVisible())
+                    rings << d;
+            QVERIFY2(rings.size() == 1, qPrintable(QStringLiteral("%1: %2 visible focus rings").arg(tag).arg(rings.size())));
+            QQuickItem* ring = rings.constFirst();
+            const QRectF r = ring->mapRectToItem(button, QRectF(0, 0, ring->width(), ring->height()));
+            const qreal out = strong ? 4 : 2;
+            QVERIFY2(r == QRectF(-out, -out, button->width() + 2 * out, button->height() + 2 * out),
+                     qPrintable(QStringLiteral("%1: ring at %2,%3 %4x%5, want %6 px outside the button")
+                                    .arg(tag).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(out)));
+            QCOMPARE(propertyAt(ring, { "border" }, "width").toReal(), 2.0);
+            const QColor ink = propertyAt(ring, { "border" }, "color").value<QColor>();
+            QVERIFY2(ink == (strong ? accent : theme("tint").value<QColor>()),
+                     qPrintable(QStringLiteral("%1: ring colour %2").arg(tag, ink.name(QColor::HexArgb))));
+            if (!strong)
+                continue;
+            // On screen: the ring's pixels are the accent, the 2 px between
+            // ring and button are the ground as it was before the focus.
+            const QImage after = m_window->grabWindow();
+            const qreal dpr = after.devicePixelRatio();
+            const QPointF left = button->mapToScene(QPointF(0, button->height() / 2));
+            const auto at = [&](const QImage& img, qreal dx) {
+                return QColor(img.pixel(int((left.x() + dx) * dpr), int(left.y() * dpr)));
+            };
+            QVERIFY2(at(after, -3.5) == accent,
+                     qPrintable(QStringLiteral("%1: the ring pixel is %2, not the accent").arg(tag, at(after, -3.5).name())));
+            QVERIFY2(at(after, -1.5) == at(before, -1.5),
+                     qPrintable(QStringLiteral("%1: the gap between ring and button is %2, was %3")
+                                    .arg(tag, at(after, -1.5).name(), at(before, -1.5).name())));
+        }
+    }
+    clearFocus();
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
 }
 
 // The SpinBox contract (see SpinBox.qml), through real key events. Uses
@@ -3115,6 +3186,29 @@ Item {
              qPrintable(QStringLiteral("OK disabled: the focus at the opening is on ") + focusName()));
     QVERIFY(shut(form));
     ok->setEnabled(true);
+
+    // Opened while ANOTHER window has the keyboard (the real app: Qt's own
+    // file dialog, closing, after which the import raises the error box or
+    // the dive list): the window's activation then hands the focus back with
+    // its own reason, which shows no ring — the dialog gives it back with a
+    // keyboard reason (pass L, L0).
+    {
+        QWindow other;
+        other.setGeometry(0, 0, 40, 40);
+        other.show();
+        other.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&other));
+        QVERIFY(open(form));
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+        settle();
+        QVERIFY2(m_window->activeFocusItem() == ok && ok->property("visualFocus").toBool(),
+                 qPrintable(QStringLiteral("opened behind another window: the focus is on %1 (ring: %2)")
+                                .arg(focusName()).arg(ok->property("visualFocus").toBool())));
+        QVERIFY(shut(form));
+        other.hide();
+        QVERIFY(requireActiveWindow());
+    }
 
     // Cancel only: never on Cancel at the opening, even after the user gave
     // it the focus last time; Space then presses nothing.

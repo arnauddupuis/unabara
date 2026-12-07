@@ -159,8 +159,8 @@ ApplicationWindow {
                             spacing: 6
                             Button { objectName: "ratchet_Button"; text: "Normal" }
                             Button { objectName: "probe_disabledButton"; text: "Disabled"; enabled: false }
-                            Button { text: "Highlighted"; highlighted: true }
-                            Button { text: "Checked"; checkable: true; checked: true }
+                            Button { objectName: "probe_highlightedButton"; text: "Highlighted"; highlighted: true }
+                            Button { objectName: "probe_checkedButton"; text: "Checked"; checkable: true; checked: true }
                             Button { text: "Flat"; flat: true }
                             Button {
                                 text: "Focused"

@@ -85,6 +85,7 @@ private slots:
 
     // Chunk 7, pass L: the look of the Settings tab and the dialogs.
     void settingsLookFollowsTheTheme();
+    void exportDialogSpeaksTheTabsVocabulary();
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
     void selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow();
 
@@ -2100,6 +2101,51 @@ void SettingsChromeTest::settingsLookFollowsTheTheme()
         }
     }
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+}
+
+// L2 (source pins: the export dialog cannot be loaded outside the app). Its
+// rows in the side panels' vocabulary: RowLabel (dim, no colon, the 112 px
+// column) for "Frame rate" (both), "Codec" and "Quality", their controls 10 px
+// after it (the panels' column spacing); the image and the video frame-rate
+// boxes laid out alike — the Settings tab's number rows: the label, then the
+// box at its own width (neither fills the row). Hints and the detail lines
+// under the radios 12 px Theme.dim; the three italic warnings in
+// Theme.warnText (no "#FF8800"); the footer at the style's padding.
+void SettingsChromeTest::exportDialogSpeaksTheTabsVocabulary()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    const QString dialog = objectBlock(main, QStringLiteral("exportImagesDialog"));
+    QVERIFY(!dialog.isEmpty());
+    // Row labels.
+    QVERIFY2(!dialog.contains(QRegularExpression(QStringLiteral("qsTr\\(\"(Frame rate|Codec|Quality):\"\\)"))), "a row label still ends with a colon");
+    const auto rowLabels = [&](const QString& text) {
+        return dialog.count(QRegularExpression(QStringLiteral("RowLabel \\{\\s*text: qsTr\\(\"%1\"\\)\\s*\\}").arg(text)));
+    };
+    QCOMPARE(rowLabels(QStringLiteral("Frame rate")), 2);
+    QCOMPARE(rowLabels(QStringLiteral("Codec")), 1);
+    QCOMPARE(rowLabels(QStringLiteral("Quality")), 1);
+    QVERIFY2(!dialog.contains(QLatin1String("Layout.preferredWidth: 100")), "the old 100 px label column is still there");
+    // Each labelled row: a RowLayout with the panels' 10 px spacing, the
+    // RowLabel first; the frame-rate boxes at their own width.
+    static const QRegularExpression row(QStringLiteral("RowLayout \\{[^{}]*?spacing: 10\\s*RowLabel \\{\\s*text: qsTr\\(\"(Frame rate|Codec|Quality)\"\\)"));
+    QCOMPARE(dialog.count(row), 4);
+    for (const char* id : { "frameRateSpinBox", "videoFrameRateSpinBox" }) {
+        const QString box = objectBlock(main, QLatin1String(id));
+        QVERIFY2(!box.isEmpty(), id);
+        QVERIFY2(!box.contains(QLatin1String("Layout.fillWidth")), qPrintable(QLatin1String(id) + QStringLiteral(" fills its row")));
+    }
+    // Hints and detail lines: 12 px, dim.
+    QVERIFY2(!dialog.contains(QLatin1String("font.pixelSize: 11")), "an 11 px hint is left in the export dialog");
+    QCOMPARE(dialog.count(QRegularExpression(QStringLiteral("font\\.pixelSize: 12\\s*color: Theme\\.dim"))), 9);
+    // Warnings: warnText, italic.
+    QVERIFY2(!dialog.contains(QLatin1String("#FF8800"), Qt::CaseInsensitive), "an #FF8800 warning is left");
+    QCOMPARE(dialog.count(QRegularExpression(QStringLiteral("color: Theme\\.warnText\\s*font\\.italic: true"))), 3);
+    // The footer: the style's padding (12), not its own 10.
+    const QString footer = dialog.mid(dialog.indexOf(QLatin1String("footer: DialogButtonBox {")));
+    QVERIFY(!footer.isEmpty());
+    QVERIFY(footer.indexOf(QLatin1String("\n        }\n")) > 0);
+    QVERIFY2(!footer.left(footer.indexOf(QLatin1String("\n        }\n"))).contains(QRegularExpression(QStringLiteral("^\\s*padding:"), QRegularExpression::MultilineOption)),
+             "the export dialog's footer keeps its own padding");
 }
 
 // L0. In the real app the error box and Select Dive open right after Qt's

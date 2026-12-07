@@ -183,7 +183,6 @@ const Allowed kAllowed[] = {
     { "main.qml", "\"#66000000\"", 1, "chunk 7: drop-target veil (40 % black; Theme.scrim is 50 %)" },
     { "main.qml", "\"#ff8c00\"", 1, "chunk 7: drop-target frame" },
     { "main.qml", "\"white\"", 1, "chunk 7: drop-target text, on the veil" },
-    { "main.qml", "\"#ff8800\"", 3, "chunk 7: export dialog warnings" },
     { "VideoExportProgressDialog.qml", "Qt.rgba(1, 1, 1, 0.25)", 1, "chunk 7: export progress pulse" },
     { "ShowMeFlash.qml", "\"#3498db\"", 1, "chunk 7: \"Show me\" flash frame" },
     // Template data: what the editor shows / the canvas cell draws while the

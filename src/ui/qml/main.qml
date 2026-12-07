@@ -1674,7 +1674,6 @@ ApplicationWindow {
                 handleExport();
             }
             onRejected: exportImagesDialog.reject()
-            padding: 10
         }
 
         // The dialog height is a declarative binding (see `height` above):
@@ -1833,7 +1832,7 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             text: {
                                 if (exportModeComposited.checked && exportImagesDialog.compositeCapable)
@@ -1876,7 +1875,7 @@ ApplicationWindow {
                             // Aligned with the checkbox's text column.
                             leftPadding: exportImagesDialog.radioTextIndent(exportEveryClipCheckbox)
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             text: exportImagesDialog.enabledClipCount === 0
                                   ? qsTr("No clips are enabled — enable at least one clip to export a batch.")
@@ -1958,7 +1957,7 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(compositeRangeWhole)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
@@ -1994,7 +1993,7 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(compositeRangeVisible)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
@@ -2061,7 +2060,7 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(exportVideoRangeOnly)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
@@ -2085,13 +2084,15 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: exportTypeImages.checked && !exportImagesDialog.compositeMode
                     
+                    // A labelled row of the side panels (RowLabel, 112 px, 10 px
+                    // to the control); the box at its own width, as the
+                    // Settings tab's number rows and the video rate below.
                     RowLayout {
                         Layout.fillWidth: true
-                        
-                        Label {
-                            text: qsTr("Frame rate:")
-                        }
-                        
+                        spacing: 10
+
+                        RowLabel { text: qsTr("Frame rate") }
+
                         SpinBox {
                             id: frameRateSpinBox
                             value: config ? Math.round(config.frameRate) : 10
@@ -2153,19 +2154,17 @@ ApplicationWindow {
                             // rate — the dialog rate only drives overlay-only
                             // video exports (config.videoFrameRate default).
                             visible: !exportImagesDialog.compositeMode
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Frame rate:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Frame rate") }
 
+                            // At its own width, like the image rate above.
                             SpinBox {
                                 id: videoFrameRateSpinBox
                                 value: config ? Math.round(config.videoFrameRate) : 30
                                 from: 1
                                 to: 60
                                 editable: true   // as frameRateSpinBox
-                                Layout.fillWidth: true
                                 onValueModified: {
                                     if (config)
                                         config.videoFrameRate = value
@@ -2189,7 +2188,7 @@ ApplicationWindow {
                                      && clipList.activeClip !== null
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             // Batch mode exports many clips, each at its own
                             // geometry — the active clip's numbers would lie.
@@ -2207,11 +2206,9 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Codec:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Codec") }
 
                             ComboBox {
                                 id: codecComboBox
@@ -2297,7 +2294,7 @@ ApplicationWindow {
                             visible: !exportImagesDialog.compositeMode
                                      && !videoExporter.codecSupportsAlpha(codecComboBox.currentText)
                             text: qsTr("This codec does not support transparency. The overlay background will be opaque.")
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2305,11 +2302,9 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Quality:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Quality") }
 
                             // Quality tier combo (PR B3) — replaced the bitrate
                             // slider, which never worked for h264/hevc (the
@@ -2345,7 +2340,7 @@ ApplicationWindow {
                                      && clipList.activeClip !== null
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                             // Keyed on the dialog's visibility like the grade
                             // row below: the invokable reads the clip's probed
@@ -2373,7 +2368,7 @@ ApplicationWindow {
                                          || clipList.activeClip.colorTransfer === "smpte2084"
                                          || clipList.activeClip.colorTransfer === "arib-std-b67")
                             text: qsTr("10-bit/HDR source — exported as 8-bit SDR in v0.4")
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2399,7 +2394,7 @@ ApplicationWindow {
                                         clipList.activeClip.colorSpace,
                                         clipList.activeClip.height)
                                   : ""
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2436,7 +2431,7 @@ ApplicationWindow {
                                   : ""
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                         }
 
@@ -2450,7 +2445,7 @@ ApplicationWindow {
                             text: qsTr("Colour grades: applied per clip where enabled")
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
+                            font.pixelSize: 12
                             color: Theme.dim
                         }
 

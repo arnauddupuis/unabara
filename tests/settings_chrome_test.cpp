@@ -95,6 +95,7 @@ private:
     bool openDialog(QObject* dialog);
     QQuickItem* dialogButton(QObject* dialog, const QString& text);
     void checkEscapeAndOutsideClick(QObject* dialog, bool rejects);
+    bool platformPutsFirstLeft(const char* first, const char* second);
     QQmlContext* m_dialogContext = nullptr;
     QObject* m_dialogConfig = nullptr;
     QObject* m_dialogOverlayGenerator = nullptr;
@@ -1096,6 +1097,29 @@ QQuickItem* SettingsChromeTest::dialogButton(QObject* dialog, const QString& tex
     return nullptr;
 }
 
+// The x order the PLATFORM gives two standard buttons (`first` / `second`,
+// DialogButtonBox enum names, e.g. "Ok" / "Cancel"): true when `first` sits
+// left of `second` in a reference box laid out like any dialog footer.
+// Tests compare with this, never with a literal order (code.md 1.6).
+bool SettingsChromeTest::platformPutsFirstLeft(const char* first, const char* second)
+{
+    QScopedPointer<QQuickItem> scene(createScene(
+        QStringLiteral("import QtQuick\nimport QtQuick.Controls\nItem {\n    width: 400; height: 60\n    property alias box: b\n"
+                       "    DialogButtonBox { id: b; width: 400; standardButtons: DialogButtonBox.%1 | DialogButtonBox.%2\n"
+                       "        function x0() { return standardButton(DialogButtonBox.%1).x }\n"
+                       "        function x1() { return standardButton(DialogButtonBox.%2).x } }\n}\n")
+            .arg(QLatin1String(first), QLatin1String(second)).toUtf8(),
+        QStringLiteral("settings_chrome_test_reference_box.qml")));
+    QObject* box = scene ? scene->property("box").value<QObject*>() : nullptr;
+    if (!box)
+        return false;
+    settle();
+    QVariant a, b;
+    QMetaObject::invokeMethod(box, "x0", Q_RETURN_ARG(QVariant, a));
+    QMetaObject::invokeMethod(box, "x1", Q_RETURN_ARG(QVariant, b));
+    return a.toReal() < b.toReal();
+}
+
 // Escape, then a click outside the dialog (on the modal scrim): both reject
 // and close it — or, for a NoAutoClose dialog, both do nothing.
 void SettingsChromeTest::checkEscapeAndOutsideClick(QObject* dialog, bool rejects)
@@ -1160,9 +1184,12 @@ void SettingsChromeTest::infoDialogKeepsItsContract()
     checkEscapeAndOutsideClick(dialog, true);
 }
 
-// The update notice: 450 x 200, the two versions in its text, Dismiss
-// closes, "Open Downloads" opens releaseUrl and closes; Escape and a click
-// outside close it.
+// The update notice: 450 wide and as tall as its content (B5: no fixed
+// 200 px), the two versions in its text; its two buttons are the footer's
+// (B5), in the PLATFORM's order for an accept / reject pair, "Open
+// Downloads" the highlighted one with the keyboard focus at the opening
+// (B2) and pressed by Return (B1); Dismiss closes, "Open Downloads" opens
+// releaseUrl and closes; Escape and a click outside close it.
 void SettingsChromeTest::updateDialogKeepsItsContract()
 {
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("light"));
@@ -1178,14 +1205,28 @@ void SettingsChromeTest::updateDialogKeepsItsContract()
     dialog->setProperty("releaseUrl", QStringLiteral("unabara-test://releases/9.9.9"));
     QVERIFY(openDialog(dialog));
     QCOMPARE(dialog->property("width").toReal(), 450.0);
-    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    QVERIFY2(dialog->property("height").toReal() < 200.0, "the update notice still has its fixed 200 px height");
     QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
     QVERIFY2(withText(content, "QQuickLabel", QStringLiteral("A new version of Unabara (9.9.9) is available!\n\nYou are currently running version 1.2.3.")),
              "the notice does not show the two versions");
-    QQuickItem* dismiss = dialogButton(dialog, QStringLiteral("Dismiss"));
-    QQuickItem* download = dialogButton(dialog, QStringLiteral("Open Downloads"));
-    QVERIFY(dismiss && download);
+    QQuickItem* footer = dialog->property("footer").value<QQuickItem*>();
+    QQuickItem* dismiss = withText(footer, "QQuickAbstractButton", QStringLiteral("Dismiss"));
+    QQuickItem* download = withText(footer, "QQuickAbstractButton", QStringLiteral("Open Downloads"));
+    QVERIFY2(dismiss && download, "the two buttons are not the footer's");
+    QVERIFY(!withText(content, "QQuickAbstractButton", QStringLiteral("Dismiss")));
     QVERIFY(download->property("highlighted").toBool() && !dismiss->property("highlighted").toBool());
+    QVERIFY2((download->x() < dismiss->x()) == platformPutsFirstLeft("Ok", "Cancel"),
+             "Open Downloads / Dismiss are not in the platform's accept / reject order");
+    QVERIFY2(m_window->activeFocusItem() == download && download->property("visualFocus").toBool(),
+             "Open Downloads does not have the focus (with its ring) at the opening");
+    // Return presses Open Downloads (once).
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(m_openedUrls, QStringList { QStringLiteral("unabara-test://releases/9.9.9") });
+    m_openedUrls.clear();
+    QVERIFY(openDialog(dialog));
     clickAt(dismiss);
     QTRY_VERIFY(!dialog->property("visible").toBool());
     QVERIFY(m_openedUrls.isEmpty());
@@ -1297,7 +1338,10 @@ void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
 }
 
 // The template-colours question: 450 wide, as tall as its content, the
-// template's name in its text; "Remember" is unchecked at every opening;
+// template's name in its text; its two buttons are the footer's (B5), in
+// the PLATFORM's order for a yes / no pair, Apply the highlighted one with
+// the keyboard focus at the opening (B2) and pressed by Return (B1);
+// "Remember" is unchecked at every opening;
 // No writes "never" only when remembered and never applies; Apply applies
 // the overlay generator's two colours and writes "always" only when
 // remembered; Escape and a click outside close it with nothing written.
@@ -1341,7 +1385,15 @@ void SettingsChromeTest::templateColorsDialogKeepsItsContract()
         QQuickItem* remember = withText(content, "QQuickCheckBox", QStringLiteral("Remember my choice for all templates"));
         QVERIFY(remember);
         QVERIFY2(!remember->property("checked").toBool(), qPrintable(tag + QStringLiteral("Remember is checked at opening")));
-        QVERIFY(dialogButton(dialog, QStringLiteral("Apply"))->property("highlighted").toBool());
+        QQuickItem* footer = dialog->property("footer").value<QQuickItem*>();
+        QQuickItem* applyButton = withText(footer, "QQuickAbstractButton", QStringLiteral("Apply"));
+        QQuickItem* noButton = withText(footer, "QQuickAbstractButton", QStringLiteral("No"));
+        QVERIFY2(applyButton && noButton, "the two buttons are not the footer's");
+        QVERIFY(applyButton->property("highlighted").toBool() && !noButton->property("highlighted").toBool());
+        QVERIFY2((applyButton->x() < noButton->x()) == platformPutsFirstLeft("Yes", "No"),
+                 "Apply / No are not in the platform's yes / no order");
+        QVERIFY2(m_window->activeFocusItem() == applyButton && applyButton->property("visualFocus").toBool(),
+                 qPrintable(tag + QStringLiteral("Apply does not have the focus (with its ring) at the opening")));
         if (c.remember)
             clickAt(remember);
         QCOMPARE(remember->property("checked").toBool(), c.remember);
@@ -1350,6 +1402,31 @@ void SettingsChromeTest::templateColorsDialogKeepsItsContract()
         QVERIFY2(policy() == QLatin1String(c.policyAfter), qPrintable(tag + QStringLiteral("policy ") + policy()));
         const QStringList calls = applied();
         QVERIFY2(calls == (c.applies ? QStringList { apply } : QStringList()), qPrintable(tag + calls.join(QStringLiteral(", "))));
+    }
+    // Return applies (Apply has the focus), Remember unchecked: nothing written.
+    m_dialogConfig->setProperty("profileColorSchemePolicy", QStringLiteral("ask"));
+    QVERIFY(openDialog(dialog));
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(policy(), QStringLiteral("ask"));
+    QCOMPARE(applied(), QStringList { apply });
+    // Remember checked, then Escape, then a click outside: each closes it
+    // with nothing written (No's role is a reject too: its "never" must stay
+    // in No's own click, B5), nothing applied.
+    for (const bool escape : { true, false }) {
+        m_dialogConfig->setProperty("profileColorSchemePolicy", QStringLiteral("ask"));
+        QVERIFY(openDialog(dialog));
+        clickAt(withText(dialog->property("contentItem").value<QQuickItem*>(), "QQuickCheckBox", QStringLiteral("Remember my choice for all templates")));
+        if (escape)
+            QTest::keyClick(m_window, Qt::Key_Escape);
+        else
+            QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, QPoint(3, 3));
+        settle();
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY2(policy() == QLatin1String("ask"), qPrintable(QStringLiteral("Remember + %1 wrote the policy '%2'")
+                                                                  .arg(escape ? QStringLiteral("Escape") : QStringLiteral("a click outside"), policy())));
+        QVERIFY(applied().isEmpty());
     }
     // Remember checked, then Escape / a click outside: closed, nothing
     // written, nothing applied — and Remember is unchecked at the next opening.

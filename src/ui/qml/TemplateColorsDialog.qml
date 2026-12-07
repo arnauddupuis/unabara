@@ -35,30 +35,31 @@ Dialog {
             text: qsTr("Remember my choice for all templates")
             checked: false
         }
+    }
 
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: 10
-
-            Button {
-                text: qsTr("No")
-                onClicked: {
-                    if (rememberColorChoiceCheck.checked)
-                        config.profileColorSchemePolicy = "never"
-                    templateColorsDialog.close()
-                }
+    // The footer's buttons, with their roles: the PLATFORM orders them (a
+    // yes / no pair). The roles close the dialog — No's role is a reject,
+    // like Escape and a click outside — so each button's effect stays in
+    // its own onClicked: "never" is written by No itself (when
+    // remembered), never by a reject.
+    footer: DialogButtonBox {
+        Button {
+            text: qsTr("No")
+            DialogButtonBox.buttonRole: DialogButtonBox.NoRole
+            onClicked: {
+                if (rememberColorChoiceCheck.checked)
+                    config.profileColorSchemePolicy = "never"
             }
-
-            Button {
-                text: qsTr("Apply")
-                highlighted: true
-                onClicked: {
-                    if (rememberColorChoiceCheck.checked)
-                        config.profileColorSchemePolicy = "always"
-                    profileGenerator.applyColorScheme(overlayGenerator.primaryColor,
-                                                      overlayGenerator.secondaryColor)
-                    templateColorsDialog.close()
-                }
+        }
+        Button {
+            text: qsTr("Apply")
+            highlighted: true
+            DialogButtonBox.buttonRole: DialogButtonBox.YesRole
+            onClicked: {
+                if (rememberColorChoiceCheck.checked)
+                    config.profileColorSchemePolicy = "always"
+                profileGenerator.applyColorScheme(overlayGenerator.primaryColor,
+                                                  overlayGenerator.secondaryColor)
             }
         }
     }

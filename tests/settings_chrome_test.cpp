@@ -79,6 +79,7 @@ private slots:
     void returnPressesTheAcceptButton();
     void dialogsOpenWithAVisibleFocus();
     void selectDiveNeedsAChosenRowAndStartsAtTheTop();
+    void exportOverlayContentKeepsARangeChecked();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -932,7 +933,7 @@ void SettingsChromeTest::exportButtonResetsTheDialogBeforeOpening()
         QStringLiteral("exportEveryClipCheckbox\\.checked = false"),
         QStringLiteral("if \\(exportImagesDialog\\.compositeCapable\\) \\{\\s*exportModeComposited\\.checked = true\\s*"
                        "compositeRangeWhole\\.checked = true\\s*\\} else \\{\\s*exportContentComputer\\.checked = true\\s*"
-                       "if \\(exportVideoRangeOnly\\.enabled\\)\\s*exportVideoRangeOnly\\.checked = true\\s*\\}"),
+                       "exportImagesDialog\\.checkDefaultOverlayRange\\(\\)\\s*\\}"),
     };
     for (const QString& w : videoWrites)
         QVERIFY2(has(video, w), qPrintable(QStringLiteral("tab 2: missing ") + w));
@@ -1807,6 +1808,46 @@ void SettingsChromeTest::selectDiveNeedsAChosenRowAndStartsAtTheTop()
     QVERIFY(calls().isEmpty());
     m_window->contentItem()->forceActiveFocus();
     settle();
+}
+
+// B4 (source pins: the export dialog cannot be loaded outside the app). The
+// five range radios are ONE exclusive group; the composite modes hide the
+// three overlay ones and check "whole clip". Switching back to "Dive
+// computer / profile only" must leave one overlay range checked — the
+// default the Export button gives a Video-tab open without a composite
+// clip (the active clip's range when there is one, else the full dive),
+// through ONE function both use — and must keep a range the user picked
+// while staying within overlay content.
+void SettingsChromeTest::exportOverlayContentKeepsARangeChecked()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    const QString dialog = objectBlock(main, QStringLiteral("exportImagesDialog"));
+    QVERIFY(!dialog.isEmpty());
+    static const QRegularExpression rule(QStringLiteral(
+        "function checkDefaultOverlayRange\\(\\) \\{\\s*if \\(exportVideoRangeOnly\\.enabled\\)\\s*exportVideoRangeOnly\\.checked = true\\s*"
+        "else\\s*exportFullDive\\.checked = true\\s*\\}"));
+    static const QRegularExpression keep(QStringLiteral(
+        "function keepAnOverlayRange\\(\\) \\{\\s*if \\(!exportFullDive\\.checked && !exportRangeOnly\\.checked && !exportVideoRangeOnly\\.checked\\)\\s*"
+        "checkDefaultOverlayRange\\(\\)\\s*\\}"));
+    QVERIFY2(dialog.count(rule) == 1, "the export dialog lost its one default-overlay-range rule");
+    QVERIFY2(dialog.count(keep) == 1, "the export dialog lost keepAnOverlayRange()");
+    // Both overlay-content radios keep a range checked, inside their
+    // chooseContent gate (a tab-0/1 open never runs it).
+    for (const char* id : { "exportContentComputer", "exportContentProfile" }) {
+        static const QRegularExpression gated(QStringLiteral(
+            "onCheckedChanged: \\{\\s*if \\(checked && exportImagesDialog\\.chooseContent\\) \\{[^}]*exportImagesDialog\\.keepAnOverlayRange\\(\\)\\s*\\}\\s*\\}"));
+        QVERIFY2(objectBlock(main, QLatin1String(id)).contains(gated),
+                 qPrintable(QLatin1String(id) + QStringLiteral(": does not keep an overlay range checked when it is chosen")));
+    }
+    // The rule is written once: no other site checks the video range or
+    // the full dive on its own for a Video-tab open.
+    QCOMPARE(main.count(QLatin1String("exportVideoRangeOnly.checked = true")), 1);
+    // The five range radios still share one ColumnLayout (one exclusive
+    // group: the premise of the fix).
+    const QString range = dialog.mid(dialog.indexOf(QLatin1String("title: qsTr(\"Export Range\")")));
+    QVERIFY(!range.isEmpty());
+    for (const char* id : { "compositeRangeWhole", "compositeRangeVisible", "exportFullDive", "exportRangeOnly", "exportVideoRangeOnly" })
+        QVERIFY2(range.contains(QRegularExpression(QStringLiteral("RadioButton \\{[^{}]*\\bid: %1\\b").arg(QLatin1String(id)))), id);
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

@@ -663,8 +663,7 @@ ApplicationWindow {
                             compositeRangeWhole.checked = true
                         } else {
                             exportContentComputer.checked = true
-                            if (exportVideoRangeOnly.enabled)
-                                exportVideoRangeOnly.checked = true
+                            exportImagesDialog.checkDefaultOverlayRange()
                         }
                     } else if (contentTabs.currentIndex === 1) {
                         exportImagesDialog.targetGenerator = profileGenerator
@@ -1440,6 +1439,27 @@ ApplicationWindow {
             chooseContent && compositeCapable
             && (exportModeComposited.checked || exportModePlaced.checked)
 
+        // The overlay-content range a Video-tab export starts on: the active
+        // clip's range when there is one, else the whole dive. ONE rule for
+        // the two places that need it: the Export button (an open without
+        // a probed clip) and a switch from a composite mode to DC / Profile
+        // only, whose range radios the composite modes hide — the five
+        // range radios are one exclusive group, so leaving Composited or
+        // Placed left none of the three visible ones checked (and OK then
+        // exported the whole dive).
+        function checkDefaultOverlayRange() {
+            if (exportVideoRangeOnly.enabled)
+                exportVideoRangeOnly.checked = true
+            else
+                exportFullDive.checked = true
+        }
+        // ...only when none of the three overlay ranges is checked: a range
+        // the user picked while staying within overlay content is kept.
+        function keepAnOverlayRange() {
+            if (!exportFullDive.checked && !exportRangeOnly.checked && !exportVideoRangeOnly.checked)
+                checkDefaultOverlayRange()
+        }
+
         // Export range in CLIP seconds for the composite modes: the whole
         // clip, or the visible timeline range clipped to the clip.
         function compositeRange() {
@@ -1786,6 +1806,7 @@ ApplicationWindow {
                                 if (checked && exportImagesDialog.chooseContent) {
                                     exportImagesDialog.targetGenerator = overlayGenerator
                                     exportImagesDialog.contentType = "dive_computer"
+                                    exportImagesDialog.keepAnOverlayRange()
                                 }
                             }
                         }
@@ -1798,6 +1819,7 @@ ApplicationWindow {
                                 if (checked && exportImagesDialog.chooseContent) {
                                     exportImagesDialog.targetGenerator = profileGenerator
                                     exportImagesDialog.contentType = "dive_profile"
+                                    exportImagesDialog.keepAnOverlayRange()
                                 }
                             }
                         }

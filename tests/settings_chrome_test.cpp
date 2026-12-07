@@ -80,6 +80,7 @@ private slots:
     void dialogsOpenWithAVisibleFocus();
     void selectDiveNeedsAChosenRowAndStartsAtTheTop();
     void exportOverlayContentKeepsARangeChecked();
+    void exportFrameRatesTakeTypingAndReachTheExporter();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -1925,6 +1926,44 @@ void SettingsChromeTest::exportOverlayContentKeepsARangeChecked()
     QVERIFY(!range.isEmpty());
     for (const char* id : { "compositeRangeWhole", "compositeRangeVisible", "exportFullDive", "exportRangeOnly", "exportVideoRangeOnly" })
         QVERIFY2(range.contains(QRegularExpression(QStringLiteral("RadioButton \\{[^{}]*\\bid: %1\\b").arg(QLatin1String(id)))), id);
+}
+
+// B6a (source pins). The export dialog's two frame-rate boxes take typing
+// like the Settings ones: editable, typed text committed on Return / focus
+// loss by the style's SpinBox (clamped to 1-60), and a click on OK commits a
+// half-typed rate before handleExport() reads the box — the footer is the
+// style's DialogButtonBox (its buttons take the focus on click; proven on
+// the gallery by ui_style_test dialogsCentreAndCommit) and no footer button
+// overrides its focusPolicy. Their resync Connections stay (pinned by
+// exportDialogKeepsItsResyncChannels). And the image export reads the
+// rate from the box: the box's onValueChanged feeds the exporter only
+// while the Images radio is checked, so a rate changed in the Settings tab
+// while the radio stood on Video was never passed on.
+void SettingsChromeTest::exportFrameRatesTakeTypingAndReachTheExporter()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    for (const char* id : { "frameRateSpinBox", "videoFrameRateSpinBox" }) {
+        const QString block = objectBlock(main, QLatin1String(id));
+        QVERIFY2(!block.isEmpty(), id);
+        QVERIFY2(block.contains(QRegularExpression(QStringLiteral("^\\s*editable: true\\b"), QRegularExpression::MultilineOption)),
+                 qPrintable(QLatin1String(id) + QStringLiteral(" is not editable")));
+        QVERIFY2(block.contains(QRegularExpression(QStringLiteral("^\\s*from: 1\\s*to: 60\\s"), QRegularExpression::MultilineOption)),
+                 qPrintable(QLatin1String(id) + QStringLiteral(" lost its 1-60 range")));
+    }
+    const QString dialog = objectBlock(main, QStringLiteral("exportImagesDialog"));
+    const qsizetype footerAt = dialog.indexOf(QLatin1String("footer: DialogButtonBox {"));
+    QVERIFY2(footerAt > 0, "the export dialog's footer is no longer the style's DialogButtonBox");
+    QVERIFY2(!dialog.contains(QLatin1String("focusPolicy")), "a control of the export dialog overrides its focus policy");
+    // The image path: the box's rate reaches the exporter before the export.
+    const QString body = functionBody(main, QStringLiteral("handleExport"));
+    const qsizetype imagesAt = body.indexOf(QLatin1String("else if (exportTypeImages.checked)"));
+    QVERIFY(imagesAt > 0);
+    const QString images = body.mid(imagesAt);
+    const qsizetype rate = images.indexOf(QLatin1String("imageExporter.frameRate = frameRateSpinBox.value"));
+    const qsizetype first = images.indexOf(QLatin1String("imageExporter.exportImageRange("));
+    const qsizetype full = images.indexOf(QLatin1String("imageExporter.exportImages("));
+    QVERIFY2(rate > 0, "the image export does not take its frame rate from the box");
+    QVERIFY2(first > rate && full > rate, "the image export starts before it takes the box's frame rate");
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

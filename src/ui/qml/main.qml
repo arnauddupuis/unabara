@@ -1563,7 +1563,13 @@ ApplicationWindow {
                         messageDialog.open();
                     }
                 } else if (exportTypeImages.checked) {
-                    // Images export mode
+                    // Images export mode. The rate the box shows, set here
+                    // as the video path sets its own: the box's
+                    // onValueChanged feeds the exporter only while the
+                    // Images radio is checked, so a rate changed in the
+                    // Settings tab while the radio stood on Video left the
+                    // exporter at the old one.
+                    imageExporter.frameRate = frameRateSpinBox.value;
                     let path = imageExporter.createDefaultExportDir(mainWindow.currentDive, videoFile, contentType);
                     if (path) {
                         imageExporter.exportPath = path;
@@ -2091,6 +2097,14 @@ ApplicationWindow {
                             value: config ? Math.round(config.frameRate) : 10
                             from: 1
                             to: 60
+                            // Typed text commits on Return / focus loss,
+                            // clamped to 1-60 (the style's SpinBox); a click
+                            // on OK takes the focus first, so a half-typed
+                            // rate is committed before handleExport reads it.
+                            // (Editable is the style's default too: said here,
+                            // as the Settings boxes say it, so the export
+                            // dialog never depends on that default.)
+                            editable: true
                             
                             onValueChanged: {
                                 if (exportTypeImages.checked) {
@@ -2150,6 +2164,7 @@ ApplicationWindow {
                                 value: config ? Math.round(config.videoFrameRate) : 30
                                 from: 1
                                 to: 60
+                                editable: true   // as frameRateSpinBox
                                 Layout.fillWidth: true
                                 onValueModified: {
                                     if (config)

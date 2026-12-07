@@ -24,12 +24,18 @@ import UnabaraTheme
 // at least one control (Theme.ctlHeight, 28 px) high, so rows of check
 // boxes and sliders keep the pitch of the rows with fields.
 //
+// `columnWidth`: the column's width — 112 in the inspectors (the default:
+// tabs 0-2 never set it). The Settings tab, one centred 640 px column with
+// longer labels, gives all its rows ONE wider column (SettingsPanel.qml).
+//
 // objectName "rowLabel" is what app_chrome_test looks the labels up by.
 Label {
+    property real columnWidth: 112
+
     objectName: "rowLabel"
-    Layout.preferredWidth: 112
-    Layout.minimumWidth: 112
-    Layout.maximumWidth: 112
+    Layout.preferredWidth: columnWidth
+    Layout.minimumWidth: columnWidth
+    Layout.maximumWidth: columnWidth
     Layout.minimumHeight: Theme.ctlHeight
     verticalAlignment: Text.AlignVCenter
     wrapMode: Text.WordWrap

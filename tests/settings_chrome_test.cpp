@@ -84,6 +84,7 @@ private slots:
     void loadTemplateReportsAFileThatFailsToLoad();
 
     // Chunk 7, pass L: the look of the Settings tab and the dialogs.
+    void settingsLookFollowsTheTheme();
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
     void selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow();
 
@@ -432,8 +433,8 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
     };
 
     // Appearance: the two combos, by keyboard.
-    QQuickItem* scheme = afterLabel(panel, QStringLiteral("Theme:"));
-    QQuickItem* look = afterLabel(panel, QStringLiteral("Style:"));
+    QQuickItem* scheme = afterLabel(panel, QStringLiteral("Theme"));
+    QQuickItem* look = afterLabel(panel, QStringLiteral("Style"));
     QVERIFY(scheme && scheme->inherits("QQuickComboBox") && look && look->inherits("QQuickComboBox"));
     showInPanel(panel, scheme);
     QCOMPARE(scheme->property("currentIndex").toInt(), 2);
@@ -481,7 +482,7 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
     expect(QStringLiteral("Show What's New"), {});
 
     // Templates: the colour-scheme policy combo.
-    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors:"));
+    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors"));
     QVERIFY(policy && policy->inherits("QQuickComboBox"));
     showInPanel(panel, policy);
     comboKey(policy, Qt::Key_Down);
@@ -508,7 +509,7 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
     // folder dialog.
     QQuickItem* exportBrowse = withText(panel, "QQuickButton", QStringLiteral("Browse..."), 1);
     QVERIFY(exportBrowse);
-    QCOMPARE(afterLabel(panel, QStringLiteral("Export directory:")), exportBrowse->parentItem());
+    QCOMPARE(afterLabel(panel, QStringLiteral("Export directory")), exportBrowse->parentItem());
     showInPanel(panel, exportBrowse);
     clickAt(exportBrowse);
     QCOMPARE(scene->property("exportDir").toInt(), 1);
@@ -520,7 +521,7 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
         const char* label;
         const char* key;
         int start;
-    } boxes[] = { { "Image sequence frame rate:", "frameRate", 10 }, { "Video frame rate:", "videoFrameRate", 30 } };
+    } boxes[] = { { "Image sequence frame rate", "frameRate", 10 }, { "Video frame rate", "videoFrameRate", 30 } };
     for (const auto& b : boxes) {
         QQuickItem* box = afterLabel(panel, QLatin1String(b.label));
         QVERIFY2(box && box->inherits("QQuickSpinBox"), b.label);
@@ -550,8 +551,8 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
     }
 
     // The codec combo writes the codec's NAME; the quality combo its tier id.
-    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec:"));
-    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality:"));
+    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec"));
+    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality"));
     QVERIFY(codec && codec->inherits("QQuickComboBox") && quality && quality->inherits("QQuickComboBox"));
     showInPanel(panel, codec);
     QCOMPARE(codec->property("currentText").toString(), QStringLiteral("vp9"));
@@ -611,8 +612,8 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
         const char* label;
         const char* key;
         const char* ids[3];
-    } combos[] = { { "Theme:", "uiColorScheme", { "system", "light", "dark" } },
-                   { "Style:", "uiLook", { "unabara", "deepblue", "neutral" } } };
+    } combos[] = { { "Theme", "uiColorScheme", { "system", "light", "dark" } },
+                   { "Style", "uiLook", { "unabara", "deepblue", "neutral" } } };
     for (const auto& c : combos) {
         QQuickItem* combo = afterLabel(panel, QLatin1String(c.label));
         QVERIFY2(combo, c.label);
@@ -635,7 +636,7 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
     // The codec combo: an outside change moves it; a new codec list keeps
     // the CODEC (not the numeric index); later outside changes still move
     // it (the Connections, the binding being gone).
-    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec:"));
+    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec"));
     QVERIFY(codec);
     m_configStub->setProperty("videoCodec", QStringLiteral("prores"));
     settle();
@@ -663,7 +664,7 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
     const struct {
         const char* label;
         const char* key;
-    } boxes[] = { { "Image sequence frame rate:", "frameRate" }, { "Video frame rate:", "videoFrameRate" } };
+    } boxes[] = { { "Image sequence frame rate", "frameRate" }, { "Video frame rate", "videoFrameRate" } };
     for (const auto& b : boxes) {
         QQuickItem* box = afterLabel(panel, QLatin1String(b.label));
         QVERIFY2(box, b.label);
@@ -716,8 +717,8 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
     settle();
     QVERIFY(!updates->property("checked").toBool() && !reopen->property("checked").toBool());
 
-    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors:"));
-    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality:"));
+    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors"));
+    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality"));
     QVERIFY(policy && quality);
     comboKey(policy, Qt::Key_Down);
     m_configStub->setProperty("profileColorSchemePolicy", QStringLiteral("never"));
@@ -2004,6 +2005,102 @@ void SettingsChromeTest::loadTemplateReportsAFileThatFailsToLoad()
 }
 
 // ── chunk 7, pass L: the look ───────────────────────────────────────────
+
+// L1. The Settings tab in the tabs' vocabulary, in all six looks x schemes:
+// the gridded rows (Appearance, Templates, Export Defaults — the three other
+// groups have no labelled rows) share ONE label column: RowLabel (dim, no
+// colon), 200 px, at one x, so every control of those rows starts at one x;
+// "Image sequence frame rate" holds on one line, "When a template carries
+// profile colors" wraps on two. Hints 12 px dim in the UI face; the camera
+// offset and the FFmpeg encoder line in the number role; the rules on
+// Theme.border; "Units" a bold caption in the UI face. The six groups stay
+// one centred 640 px column.
+void SettingsChromeTest::settingsLookFollowsTheTheme()
+{
+    QScopedPointer<QQuickItem> scene(createSettingsScene());
+    QVERIFY(scene);
+    auto* panel = scene->property("panel").value<QQuickItem*>();
+    QVERIFY(panel);
+    const auto sceneX = [](QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).x(); };
+    const auto fontOf = [](QQuickItem* it) { return it->property("font").value<QFont>(); };
+    const QStringList wantLabels = { QStringLiteral("Theme"), QStringLiteral("Style"), QStringLiteral("Template directory"),
+                                     QStringLiteral("When a template carries profile colors"), QStringLiteral("Export directory"),
+                                     QStringLiteral("Image sequence frame rate"), QStringLiteral("Video codec"),
+                                     QStringLiteral("Video quality"), QStringLiteral("Video frame rate") };
+    for (const UiGallery::Combo& c : UiGallery::allCombos()) {
+        setLookAndScheme(c.look, c.scheme);
+        settle();
+        const QString combo = c.look + QLatin1Char('-') + c.scheme;
+        const QColor dim = m_theme->property("dim").value<QColor>();
+        const QString ui = m_theme->property("uiFamily").toString();
+
+        // The six groups: one centred column, 640 px.
+        QList<QQuickItem*> groups;
+        for (QQuickItem* it : descendants(panel))
+            if (it->inherits("QQuickGroupBox"))
+                groups << it;
+        QCOMPARE(groups.size(), 6);
+        for (QQuickItem* g : groups) {
+            QCOMPARE(g->width(), 640.0);
+            QCOMPARE(sceneX(g), sceneX(groups.first()));
+        }
+
+        // The label column and the controls after it.
+        const QList<QQuickItem*> labels = namedItems(panel, QStringLiteral("rowLabel"));
+        QStringList texts;
+        for (QQuickItem* l : labels)
+            texts << l->property("text").toString();
+        QVERIFY2(texts == wantLabels, qPrintable(combo + QStringLiteral(": row labels [") + texts.join(QStringLiteral(", ")) + QLatin1Char(']')));
+        for (QQuickItem* l : labels) {
+            const QString tag = combo + QStringLiteral(" \"") + l->property("text").toString() + QLatin1Char('"');
+            QVERIFY2(l->property("color").value<QColor>() == dim, qPrintable(tag + QStringLiteral(": not Theme.dim")));
+            QVERIFY2(fontOf(l).family() == ui && !fontOf(l).bold(), qPrintable(tag + QStringLiteral(": not the UI face, regular")));
+            QVERIFY2(qFuzzyCompare(l->width(), 200.0), qPrintable(tag + QStringLiteral(": %1 px wide").arg(l->width())));
+            QVERIFY2(qFuzzyCompare(sceneX(l), sceneX(labels.first())), qPrintable(tag + QStringLiteral(": not in the one column")));
+            QQuickItem* control = afterLabel(panel, l->property("text").toString());
+            QVERIFY2(control, qPrintable(tag));
+            QVERIFY2(qFuzzyCompare(sceneX(control), sceneX(labels.first()) + 210),
+                     qPrintable(tag + QStringLiteral(": its control starts at %1, not %2").arg(sceneX(control)).arg(sceneX(labels.first()) + 210)));
+        }
+        QVERIFY2(withText(panel, "QQuickLabel", QStringLiteral("Image sequence frame rate"))->property("lineCount").toInt() == 1,
+                 qPrintable(combo + QStringLiteral(": \"Image sequence frame rate\" does not hold on one line")));
+        QVERIFY2(withText(panel, "QQuickLabel", QStringLiteral("When a template carries profile colors"))->property("lineCount").toInt() == 2,
+                 qPrintable(combo + QStringLiteral(": \"When a template carries profile colors\" is not on two lines")));
+
+        // Hints, readouts, rules, the Units caption.
+        const QList<QQuickItem*> hints = namedItems(panel, QStringLiteral("settingsHint"));
+        QCOMPARE(hints.size(), 5);
+        for (QQuickItem* h : hints) {
+            QVERIFY2(fontOf(h).pixelSize() == 12 && fontOf(h).family() == ui && h->property("color").value<QColor>() == dim,
+                     qPrintable(combo + QStringLiteral(": hint \"%1\": %2 px %3, %4")
+                                    .arg(h->property("text").toString().left(30)).arg(fontOf(h).pixelSize())
+                                    .arg(fontOf(h).family(), h->property("color").value<QColor>().name())));
+        }
+        const QList<QQuickItem*> readouts = namedItems(panel, QStringLiteral("settingsReadout"));
+        QCOMPARE(readouts.size(), 3);   // two camera offsets, the FFmpeg encoders
+        for (QQuickItem* r : readouts) {
+            QVERIFY2(fontOf(r).family() == m_theme->property("numFamily").toString()
+                         && fontOf(r).pixelSize() == m_theme->property("numPx").toInt()
+                         && r->property("color").value<QColor>() == dim,
+                     qPrintable(combo + QStringLiteral(": readout \"%1\": %2 %3 px").arg(r->property("text").toString(), fontOf(r).family())
+                                    .arg(fontOf(r).pixelSize())));
+        }
+        const QList<QQuickItem*> rules = namedItems(panel, QStringLiteral("settingsRule"));
+        QCOMPARE(rules.size(), 2);
+        for (QQuickItem* r : rules)
+            QCOMPARE(r->property("color").value<QColor>(), m_theme->property("border").value<QColor>());
+        QQuickItem* units = withText(panel, "QQuickLabel", QStringLiteral("Units"));
+        QVERIFY(units && fontOf(units).bold() && fontOf(units).family() == ui);
+        if (c.look == QLatin1String("unabara") && c.scheme == QLatin1String("dark")) {
+            QStringList heights;
+            for (QQuickItem* g : groups)
+                heights << QString::number(g->height());
+            qInfo("group heights: %s; \"Image sequence frame rate\" needs %.1f px", qPrintable(heights.join(QStringLiteral(" / "))),
+                  withText(panel, "QQuickLabel", QStringLiteral("Image sequence frame rate"))->property("implicitWidth").toReal());
+        }
+    }
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+}
 
 // L0. In the real app the error box and Select Dive open right after Qt's
 // own file dialog — another window — has closed, before the main window is

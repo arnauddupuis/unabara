@@ -136,6 +136,8 @@ const QStringList kChromeMigrated = {
     QStringLiteral("VideoExportProgressDialog.qml"),
     QStringLiteral("TemplateColorsDialog.qml"),
     QStringLiteral("DiveSelectionDialog.qml"),
+    // chunk 7, pass L: the Settings tab.
+    QStringLiteral("SettingsPanel.qml"),
 };
 
 // Every src/ui/qml file chunk 5 migrated (its seven files and the app
@@ -157,6 +159,16 @@ const QStringList kChunk6Files = {
     QStringLiteral("VideoOverlayItem.qml"),  QStringLiteral("VideoInspector.qml"),
     QStringLiteral("SyncSection.qml"),       QStringLiteral("ColorPanel.qml"),
     QStringLiteral("PercentField.qml"),
+};
+
+// The src/ui/qml files chunk 7 has migrated so far (the dialogs pass 0
+// moved out of main.qml, then the Settings tab and What's New; main.qml
+// itself was already listed): the same guard as kChunk5Files.
+const QStringList kChunk7Files = {
+    QStringLiteral("InfoDialog.qml"),        QStringLiteral("UpdateDialog.qml"),
+    QStringLiteral("ExportProgressDialog.qml"), QStringLiteral("VideoExportProgressDialog.qml"),
+    QStringLiteral("TemplateColorsDialog.qml"), QStringLiteral("DiveSelectionDialog.qml"),
+    QStringLiteral("SettingsPanel.qml"),
 };
 
 // Colour literals a migrated file may still hold, each with its exact count
@@ -535,6 +547,9 @@ void AppChromeTest::appChromeUsesThemeTokens()
         if (!kChromeMigrated.contains(name))
             failures << name + QStringLiteral(" is no longer in kChromeMigrated");
     for (const QString& name : kChunk6Files)
+        if (!kChromeMigrated.contains(name))
+            failures << name + QStringLiteral(" is no longer in kChromeMigrated");
+    for (const QString& name : kChunk7Files)
         if (!kChromeMigrated.contains(name))
             failures << name + QStringLiteral(" is no longer in kChromeMigrated");
     // Every migrated file is served by the app (resources.qrc, bare alias):

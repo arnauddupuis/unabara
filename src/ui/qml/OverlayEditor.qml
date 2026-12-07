@@ -1309,7 +1309,9 @@ Item {
                         templateSelector.currentIndex = idx
                     }
                 } else {
-                    console.error("Failed to load template")
+                    // The same report as a template picked in the list
+                    // that fails to load (main.qml's message box).
+                    root.templateLoadFailed(localPath)
                 }
             }
         }

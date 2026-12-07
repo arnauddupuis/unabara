@@ -81,6 +81,7 @@ private slots:
     void selectDiveNeedsAChosenRowAndStartsAtTheTop();
     void exportOverlayContentKeepsARangeChecked();
     void exportFrameRatesTakeTypingAndReachTheExporter();
+    void loadTemplateReportsAFileThatFailsToLoad();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -1964,6 +1965,25 @@ void SettingsChromeTest::exportFrameRatesTakeTypingAndReachTheExporter()
     const qsizetype full = images.indexOf(QLatin1String("imageExporter.exportImages("));
     QVERIFY2(rate > 0, "the image export does not take its frame rate from the box");
     QVERIFY2(first > rate && full > rate, "the image export starts before it takes the box's frame rate");
+}
+
+// B6b (source pins: the FileDialog accept path cannot be driven offscreen).
+// "Load Template..." on a file that fails to load reports it through the
+// editor's templateLoadFailed signal — the one the template list already
+// uses — which main.qml turns into the message box: one report, one text.
+void SettingsChromeTest::loadTemplateReportsAFileThatFailsToLoad()
+{
+    const QString editor = qmlCode(QStringLiteral("OverlayEditor.qml"));
+    const QString dialog = objectBlock(editor, QStringLiteral("loadTemplateDialog"));
+    QVERIFY2(!dialog.isEmpty(), "no loadTemplateDialog in OverlayEditor.qml");
+    static const QRegularExpression failed(QStringLiteral(
+        "var success = generator\\.loadTemplateFromFile\\(localPath\\)\\s*if \\(success\\) \\{.*\\} else \\{\\s*root\\.templateLoadFailed\\(localPath\\)\\s*\\}"),
+        QRegularExpression::DotMatchesEverythingOption);
+    QVERIFY2(dialog.contains(failed), "\"Load Template...\" no longer reports a file that fails to load");
+    QCOMPARE(editor.count(QRegularExpression(QStringLiteral("\\btemplateLoadFailed\\("))), 3);   // the signal + its two emitters
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    QCOMPARE(main.count(QLatin1String("onTemplateLoadFailed:")), 1);
+    QCOMPARE(main.count(QLatin1String("The file may be corrupt or unreadable.")), 1);
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

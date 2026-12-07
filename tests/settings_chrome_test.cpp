@@ -1113,8 +1113,12 @@ bool SettingsChromeTest::platformPutsFirstLeft(const char* first, const char* se
             .arg(QLatin1String(first), QLatin1String(second)).toUtf8(),
         QStringLiteral("settings_chrome_test_reference_box.qml")));
     QObject* box = scene ? scene->property("box").value<QObject*>() : nullptr;
-    if (!box)
+    if (!box) {
+        // No reference, no verdict: a silent `false` would turn the order
+        // check into a fixed "accept on the right".
+        QTest::qFail("the reference button box did not load", __FILE__, __LINE__);
         return false;
+    }
     settle();
     QVariant a, b;
     QMetaObject::invokeMethod(box, "x0", Q_RETURN_ARG(QVariant, a));
@@ -1837,7 +1841,7 @@ void SettingsChromeTest::selectDiveNeedsAChosenRowAndStartsAtTheTop()
     // (The list hands the keyboard to its first row, with the row's focus
     // ring: what the user sees at the opening.)
     QVERIFY2(m_window->activeFocusItem()->inherits("QQuickItemDelegate") && m_window->activeFocusItem()->property("visualFocus").toBool(),
-             qPrintable(QStringLiteral("the list's focus is not on a row with its ring: ") + focusName()));
+             qPrintable(QStringLiteral("the list's focus is not on a row: ") + focusName()));
     // Neither Return nor a click on the disabled OK closes it.
     key(Qt::Key_Return);
     clickAt(ok);
@@ -1882,6 +1886,13 @@ void SettingsChromeTest::selectDiveNeedsAChosenRowAndStartsAtTheTop()
     QTRY_VERIFY(!dialog->property("visible").toBool());
     show();
     QCOMPARE(list->property("contentY").toReal(), list->property("originY").toReal());
+    // ...and the keyboard is on the first row again, although that row was
+    // scrolled out (and released by the list) when the dialog closed.
+    QVERIFY2(m_window->activeFocusItem() && m_window->activeFocusItem()->inherits("QQuickItemDelegate")
+                 && m_window->activeFocusItem()->property("visualFocus").toBool(),
+             qPrintable(QStringLiteral("after a scrolled visit the list's focus is not on a row: ") + focusName()));
+    key(Qt::Key_Down);
+    QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
     QMetaObject::invokeMethod(dialog, "close");
     QTRY_VERIFY(!dialog->property("visible").toBool());
     QVERIFY(calls().isEmpty());

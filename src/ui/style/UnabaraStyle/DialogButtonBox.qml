@@ -71,9 +71,12 @@ T.DialogButtonBox {
     // Return / keypad Enter on a button of this row (the rest of a dialog:
     // Dialog.qml's shortcut): the accept button's click — not from another
     // focused button (Return on a focused Cancel must not accept), not for a
-    // held key (auto-repeat: it would accept the NEXT dialog too). Where the
-    // platform presses a focused button with Return (GTK), the button takes
-    // the key first and this never runs: one click either way.
+    // held key (auto-repeat: it would accept the NEXT dialog too). In those
+    // two cases the key is used up here all the same (a Keys handler takes
+    // the event unless it says otherwise): nothing above a dialog's footer
+    // wants Return. Where the platform presses a focused button with Return
+    // (GTK), the button takes the key first and this never runs: one click
+    // either way.
     function pressAcceptButton(event) {
         if (event.isAutoRepeat)
             return

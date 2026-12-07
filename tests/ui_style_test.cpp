@@ -2959,26 +2959,22 @@ Item {
     key(Qt::Key_Return);
     QVERIFY2(isOpen(form), "Return accepted through a disabled OK");
     ok->setEnabled(true);
-    // A held Return (auto-repeat) accepts nothing.
-    {
-        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
-        QCoreApplication::sendEvent(m_window, &press);
-        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
-        QCoreApplication::sendEvent(m_window, &release);
+    // A held Return (auto-repeat) accepts nothing. The repeated press goes
+    // the window system's way (QTest::simulateEvent), as a real key does:
+    // an event sent straight to the window never reaches a Shortcut, and
+    // the check would pass whatever the Shortcut's autoRepeat says.
+    const auto heldReturn = [&] {
+        QTest::simulateEvent(m_window, true, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
+        QTest::simulateEvent(m_window, false, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
         settle();
-    }
+    };
+    heldReturn();
     QVERIFY2(isOpen(form), "an auto-repeated Return accepted the dialog");
     QCOMPARE(accepted(), 4);
     // ...also with the keyboard on OK itself (the footer's own handling).
     ok->forceActiveFocus(Qt::TabFocusReason);
     settle();
-    {
-        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
-        QCoreApplication::sendEvent(m_window, &press);
-        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
-        QCoreApplication::sendEvent(m_window, &release);
-        settle();
-    }
+    heldReturn();
     QVERIFY2(isOpen(form), "an auto-repeated Return on OK accepted the dialog");
     QCOMPARE(accepted(), 4);
     shut(form);
@@ -2997,9 +2993,9 @@ Item {
     key(Qt::Key_Return);
     QVERIFY2(isOpen(cancelOnly), "Return on the focused Cancel closed the dialog");
     QCOMPARE(cancelOnly->property("rejectedCount").toInt(), 0);
-    // The style's content item (the one that takes Return) still sizes the
-    // dialog to its single child, also when that child grows (the video
-    // progress dialog's batch line).
+    // The dialog still sizes to its content's single child, also when that
+    // child grows (the video progress dialog's batch line): a first version
+    // of the Return handling replaced the content item and lost this.
     const qreal before = cancelOnly->property("height").toReal();
     cancelOnly->setProperty("extraLine", true);
     settle();

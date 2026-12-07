@@ -43,13 +43,17 @@ Dialog {
     }
 
     // No row chosen yet (every opening, as show() resets the choice): the
-    // keyboard goes to the list — to its FIRST row, with that row's focus
-    // ring (the list itself would hand it back to whichever row had it
-    // when the dialog last closed). The arrow keys then move the chosen
-    // row; Space chooses the focused one. Runs after the style's own
-    // onOpened (which skips a disabled OK).
+    // keyboard goes to the list — to its FIRST row (the list itself would
+    // hand it back to whichever row had it when the dialog last closed).
+    // The style paints no focus ring on a row inside a list: the arrow keys
+    // then move the chosen row, which is highlighted; Space chooses the
+    // focused one. Runs after the style's own onOpened (which skips a
+    // disabled OK) and INSIDE show()'s open(): the list is put back at its
+    // top here first, or the first row of a list left scrolled down does
+    // not exist yet.
     onOpened: {
         if (!rowChosen) {
+            listView.positionViewAtBeginning()
             const first = listView.itemAtIndex(0)
             if (first)
                 first.forceActiveFocus(Qt.TabFocusReason)

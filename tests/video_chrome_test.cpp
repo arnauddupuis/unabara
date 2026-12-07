@@ -201,6 +201,8 @@ private slots:
     void videoInspectorFollowsTheMock();
     void videoInspectorFitsItsPanel();
     void percentFieldKeepsItsContract();
+    // Chunk 7, pass B (B2): the Save-preset dialog takes typing at once.
+    void savePresetNameFieldTakesTypingAtOnce();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -2645,6 +2647,79 @@ Item {
         text.replace(line, "");
     }
     QCOMPARE(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex(), QByteArray(kPercentFieldHeadSha256));
+}
+
+// Chunk 7, pass B (B2, with B1): "Save as…" opens the Save-preset dialog
+// with its name field focused — typing goes into it at once, with nothing
+// clicked first — and Return saves exactly ONE preset (the field's
+// onAccepted accepts; the dialog's Return handling must not save twice).
+// The presets go to a scratch folder, never the repository's.
+void VideoChromeTest::savePresetNameFieldTakesTypingAtOnce()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("light"));
+    prepareInspector();
+    VideoClip* a = addClip(QStringLiteral("ct_GX010042.MP4"));
+    QVERIFY(a);
+    m_clips->setActiveIndex(0);
+    m_grade->setClip(a);
+    m_grade->setEnabled(true);   // the preset row follows it (not depth-linked: no Config door)
+    QTemporaryDir presets;
+    QVERIFY(presets.isValid());
+    m_grade->setPresetDirectory(presets.path());
+    QScopedPointer<QQuickItem> split(createInspectorScene(400));
+    QVERIFY(split);
+    auto* panel = split->property("panel").value<QQuickItem*>();
+    auto* inspector = split->property("inspector").value<QQuickItem*>();
+    QVERIFY(panel && inspector);
+    for (QQuickItem* s : sectionsOf(inspector))
+        QMetaObject::invokeMethod(s, "expandNow");
+    settle();
+    QQuickItem* saveAs = withText(inspector, "QQuickButton", QStringLiteral("Save as…"));
+    QVERIFY(saveAs);
+    QMetaObject::invokeMethod(panel, "ensureItemVisible", Q_ARG(QVariant, QVariant::fromValue<QObject*>(saveAs)));
+    settle();
+    const auto ucpFiles = [&] { return QDir(presets.path()).entryList({ QStringLiteral("*.ucp") }, QDir::Files, QDir::Name); };
+    QVERIFY(ucpFiles().isEmpty());
+
+    QVERIFY2(saveAs->isEnabled() && saveAs->isVisible(), "\"Save as…\" cannot be clicked");
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(saveAs).toPoint());
+    settle();
+    const auto focusName = [&] {
+        QQuickItem* f = m_window->activeFocusItem();
+        return f ? QStringLiteral("%1 \"%2\" (%3)").arg(QLatin1String(f->metaObject()->className()), f->property("text").toString(),
+                                                         f->parentItem() ? QLatin1String(f->parentItem()->metaObject()->className()) : QString())
+                 : QStringLiteral("nothing");
+    };
+    QTRY_VERIFY2(m_window->activeFocusItem() && m_window->activeFocusItem()->inherits("QQuickTextField"),
+                 qPrintable(QStringLiteral("the Save-preset name field does not have the focus at the opening: ") + focusName()));
+    QQuickItem* field = m_window->activeFocusItem();
+    QVERIFY2(field->property("text").toString().isEmpty(), "the name field is not empty at the opening");
+    typeText(m_window, QStringLiteral("Typed"));
+    settle();
+    QCOMPARE(field->property("text").toString(), QStringLiteral("Typed"));
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QTRY_VERIFY2(!field->isVisible(), "Return in the name field does not close the dialog");
+    QCOMPARE(ucpFiles(), QStringList { QStringLiteral("Typed.ucp") });
+
+    // Reopened: the field is cleared and has the focus again.
+    QMetaObject::invokeMethod(panel, "ensureItemVisible", Q_ARG(QVariant, QVariant::fromValue<QObject*>(saveAs)));
+    settle();
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(saveAs).toPoint());
+    settle();
+    QTRY_VERIFY2(m_window->activeFocusItem() == field, "the name field does not have the focus at the second opening");
+    QVERIFY(field->property("text").toString().isEmpty());
+    QTest::keyClick(m_window, Qt::Key_Escape);
+    settle();
+    QTRY_VERIFY(!field->isVisible());
+    QCOMPARE(ucpFiles().size(), 1);
+
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+    split.reset();
+    m_grade->setPresetDirectory(QStringLiteral(APP_QML_DIR "/../../../resources/color_presets"));
+    removeAllClips();
+    resetGrade();
 }
 
 void VideoChromeTest::noQtWarningsDuringRun()

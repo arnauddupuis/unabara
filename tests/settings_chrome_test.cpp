@@ -77,6 +77,7 @@ private slots:
 
     // Chunk 7, pass B: the owner's behaviour changes.
     void returnPressesTheAcceptButton();
+    void dialogsOpenWithAVisibleFocus();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -1608,6 +1609,101 @@ void SettingsChromeTest::returnPressesTheAcceptButton()
         QVERIFY2(dialog->property("visible").toBool(), "Return closed What's New");
         QMetaObject::invokeMethod(dialog, "close");
         QVERIFY(closed(dialog));
+    }
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+}
+
+// B2: at every opening the keyboard focus is where the user can act on it,
+// with the focus ring showing: the accept button (the message box),
+// What's New's Close (its own footer) — also after the focus was
+// elsewhere when it last closed. The progress dialogs: never on Cancel,
+// and Space presses nothing.
+void SettingsChromeTest::dialogsOpenWithAVisibleFocus()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("light"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    const auto focusName = [&] {
+        QQuickItem* f = m_window->activeFocusItem();
+        return f ? QStringLiteral("%1 \"%2\"").arg(QLatin1String(f->metaObject()->className()), f->property("text").toString())
+                 : QStringLiteral("nothing");
+    };
+    const auto hasRing = [&](QQuickItem* b, const QString& what) {
+        return m_window->activeFocusItem() == b && b->property("visualFocus").toBool()
+                   ? QString()
+                   : QStringLiteral("%1: the focus at the opening is on %2 (want %3 with a ring)")
+                         .arg(what, focusName(), b ? b->property("text").toString() : QStringLiteral("?"));
+    };
+    const auto closed = [](QObject* d) {
+        return QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+    };
+
+    // The message box: OK, twice (the second time after the focus was moved).
+    {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog("InfoDialog", scene);
+        QVERIFY(dialog);
+        dialog->setProperty("title", QStringLiteral("Template Error"));
+        dialog->setProperty("message", QStringLiteral("Could not load the template."));
+        for (int round = 0; round < 3; ++round) {
+            QVERIFY(openDialog(dialog));
+            const QString problem = hasRing(dialogButton(dialog, QStringLiteral("OK")), QStringLiteral("message box, round %1").arg(round));
+            QVERIFY2(problem.isEmpty(), qPrintable(problem));
+            if (round == 0) {        // the focus moved elsewhere before it closed
+                dialog->property("contentItem").value<QQuickItem*>()->forceActiveFocus();
+                QMetaObject::invokeMethod(dialog, "close");
+            } else {                 // OK clicked with the mouse (it keeps a mouse-reason focus)
+                clickAt(dialogButton(dialog, QStringLiteral("OK")));
+            }
+            QVERIFY(closed(dialog));
+        }
+    }
+
+    // What's New: Close, at every opening (it used to come back on the last
+    // focused "Show me").
+    {
+        QScopedPointer<QQuickItem> scene(createScene(kWhatsNewScene, QStringLiteral("settings_chrome_test_whatsnew_scene.qml")));
+        QVERIFY(scene);
+        QObject* dialog = scene->property("dialog").value<QObject*>();
+        QVERIFY(dialog);
+        dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"),
+                                                               QVariantList { highlight(QStringLiteral("Videos"), QStringLiteral("video")) }, 1) });
+        for (int round = 0; round < 2; ++round) {
+            QVERIFY(openDialog(dialog));
+            QQuickItem* close = withText(dialog->property("footer").value<QQuickItem*>(), "QQuickButton", QStringLiteral("Close"));
+            const QString problem = hasRing(close, QStringLiteral("What's New"));
+            QVERIFY2(problem.isEmpty(), qPrintable(problem));
+            QQuickItem* showMe = withText(dialog->property("contentItem").value<QQuickItem*>(), "QQuickButton", QStringLiteral("Show me"));
+            QVERIFY(showMe);
+            showMe->forceActiveFocus(Qt::TabFocusReason);
+            settle();
+            QMetaObject::invokeMethod(dialog, "close");
+            QVERIFY(closed(dialog));
+        }
+    }
+
+    // The progress dialogs: the focus never on Cancel at the opening (also
+    // after the user gave it the focus last time); Space presses nothing.
+    for (const QByteArray type : { QByteArray("ExportProgressDialog"), QByteArray("VideoExportProgressDialog") }) {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog(type, scene);
+        QVERIFY(dialog);
+        QSignalSpy rejected(dialog, SIGNAL(rejected()));
+        for (int round = 0; round < 2; ++round) {
+            QVERIFY(openDialog(dialog));
+            QQuickItem* cancel = dialogButton(dialog, QStringLiteral("Cancel"));
+            QVERIFY(cancel);
+            QVERIFY2(m_window->activeFocusItem() != cancel, qPrintable(type + ": Cancel has the focus at the opening"));
+            QTest::keyClick(m_window, Qt::Key_Space);
+            settle();
+            QVERIFY2(dialog->property("visible").toBool(), qPrintable(type + ": Space at the opening closed it"));
+            QCOMPARE(rejected.size(), 0);
+            cancel->forceActiveFocus(Qt::TabFocusReason);
+            settle();
+            QMetaObject::invokeMethod(dialog, "close");
+            QVERIFY(closed(dialog));
+        }
     }
     m_window->contentItem()->forceActiveFocus();
     settle();

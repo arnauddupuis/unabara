@@ -93,6 +93,29 @@ T.Dialog {
         onActivated: (control.footer as DialogButtonBox).clickAcceptButton()
     }
 
+    // At EVERY opening (not only the first: the popup's focus scope would
+    // hand the keyboard back to whatever had it when the dialog last
+    // closed), the focus goes to the accept button with the focus ring
+    // showing (a keyboard focus reason). Without an enabled accept button
+    // it stays on the content item, off every button: the Cancel of a
+    // progress dialog must never take an accidental Space or Return. A site
+    // whose user acts elsewhere first (a name field to fill, its own footer)
+    // moves the focus in its own onOpened, which runs after this one.
+    onOpened: {
+        const box = control.footer as DialogButtonBox
+        const button = box ? box.acceptButton() : null
+        if (button && button.enabled) {
+            // A button the mouse clicked last time gets the focus back with
+            // that click's reason (no ring), and a focus request on the item
+            // that has it changes nothing: take it off the button first.
+            if (button.activeFocus && control.contentItem)
+                control.contentItem.forceActiveFocus()
+            button.forceActiveFocus(Qt.TabFocusReason)
+        } else if (control.contentItem) {
+            control.contentItem.forceActiveFocus()
+        }
+    }
+
     background: Rectangle {
         color: Theme.panel
         border.width: 1

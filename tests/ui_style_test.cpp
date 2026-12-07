@@ -347,6 +347,7 @@ private slots:
     void menuRowsKeysAndFocus();
     void dialogsCentreAndCommit();
     void dialogReturnPressesTheAcceptButton();
+    void dialogOpensWithItsAcceptButtonFocused();
     void everyUsedControlTypeHasAFile();
     void styleSourcesFollowTheRules();
 
@@ -3007,6 +3008,131 @@ Item {
     settle();
     QCOMPARE(cancelOnly->property("height").toReal(), before);
     shut(cancelOnly);
+
+    QVERIFY2(g_warnings.size() == warningsBefore, qPrintable(g_warnings.mid(warningsBefore).join(QLatin1Char('\n'))));
+    moveMouseAway();
+    clearFocus();
+}
+
+// At EVERY opening the keyboard focus is on the accept button, with the
+// focus ring showing (a keyboard focus reason) — not on the button that
+// had it when the dialog last closed; Return then accepts exactly once.
+// A dialog without an enabled accept button keeps the focus off its
+// buttons: an accidental Space or Return must not press Cancel (the
+// progress dialogs).
+void UiStyleTest::dialogOpensWithItsAcceptButtonFocused()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("light"));
+    QVERIFY(requireActiveWindow());
+    moveMouseAway();
+    clearFocus();
+    const qsizetype warningsBefore = g_warnings.size();
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 0; y: 0; width: 10; height: 10
+    property alias form: form
+    property alias cancelOnly: cancelOnly
+    Dialog {
+        id: form
+        title: "Form"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int acceptedCount: 0
+        onAccepted: acceptedCount++
+        function okButton() { return standardButton(Dialog.Ok) }
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        CheckBox { objectName: "check"; text: "Remember" }
+    }
+    Dialog {
+        id: cancelOnly
+        title: "Working"
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.Cancel
+        property int rejectedCount: 0
+        onRejected: rejectedCount++
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        Label { text: "Busy" }
+    }
+}
+)QML"));
+    QVERIFY(probe);
+    QObject* form = probe->property("form").value<QObject*>();
+    QObject* cancelOnly = probe->property("cancelOnly").value<QObject*>();
+    QVERIFY(form && cancelOnly);
+    auto* ok = qobject_cast<QQuickItem*>(returnedObject(form, "okButton"));
+    auto* cancel = qobject_cast<QQuickItem*>(returnedObject(form, "cancelButton"));
+    auto* onlyCancel = qobject_cast<QQuickItem*>(returnedObject(cancelOnly, "cancelButton"));
+    QVERIFY(ok && cancel && onlyCancel);
+    const auto open = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "open");
+        const bool up = QTest::qWaitFor([d] { return d->property("opened").toBool(); }, 3000);
+        settle();
+        return up;
+    };
+    const auto shut = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "close");
+        return QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+    };
+    const auto focusName = [&] {
+        QQuickItem* f = m_window->activeFocusItem();
+        return f ? QStringLiteral("%1 \"%2\"").arg(QLatin1String(f->metaObject()->className()), f->property("text").toString())
+                 : QStringLiteral("nothing");
+    };
+
+    for (int round = 0; round < 2; ++round) {
+        QVERIFY(open(form));
+        QVERIFY2(m_window->activeFocusItem() == ok, qPrintable(QStringLiteral("round %1: the focus at the opening is on %2, not OK")
+                                                                   .arg(round).arg(focusName())));
+        QVERIFY2(ok->property("visualFocus").toBool(), "OK has the focus but no focus ring (not a keyboard focus reason)");
+        // The user moves on (Tab to Cancel), the dialog closes: the next
+        // opening must not start on Cancel.
+        cancel->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QVERIFY(shut(form));
+    }
+    // Focus on OK: Return accepts once.
+    QVERIFY(open(form));
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QTRY_VERIFY(!form->property("visible").toBool());
+    QCOMPARE(form->property("acceptedCount").toInt(), 1);
+    // OK clicked with the MOUSE last time (it kept the focus, from a mouse
+    // reason): the next opening still shows the ring on it.
+    QVERIFY(open(form));
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(ok).toPoint());
+    settle();
+    QTRY_VERIFY(!form->property("visible").toBool());
+    QCOMPARE(form->property("acceptedCount").toInt(), 2);
+    QVERIFY(open(form));
+    QVERIFY2(m_window->activeFocusItem() == ok && ok->property("visualFocus").toBool(),
+             qPrintable(QStringLiteral("after a mouse click on OK, the next opening has the focus on %1 (ring: %2)")
+                            .arg(focusName()).arg(ok->property("visualFocus").toBool())));
+    QVERIFY(shut(form));
+    moveMouseAway();
+    // OK disabled: the focus stays off both buttons.
+    ok->setEnabled(false);
+    QVERIFY(open(form));
+    QVERIFY2(m_window->activeFocusItem() != ok && m_window->activeFocusItem() != cancel,
+             qPrintable(QStringLiteral("OK disabled: the focus at the opening is on ") + focusName()));
+    QVERIFY(shut(form));
+    ok->setEnabled(true);
+
+    // Cancel only: never on Cancel at the opening, even after the user gave
+    // it the focus last time; Space then presses nothing.
+    for (int round = 0; round < 2; ++round) {
+        QVERIFY(open(cancelOnly));
+        QVERIFY2(m_window->activeFocusItem() != onlyCancel, qPrintable(QStringLiteral("round %1: Cancel has the focus at the opening").arg(round)));
+        QTest::keyClick(m_window, Qt::Key_Space);
+        settle();
+        QVERIFY2(cancelOnly->property("visible").toBool(), "Space at the opening closed a Cancel-only dialog");
+        QCOMPARE(cancelOnly->property("rejectedCount").toInt(), 0);
+        onlyCancel->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QVERIFY(shut(cancelOnly));
+    }
 
     QVERIFY2(g_warnings.size() == warningsBefore, qPrintable(g_warnings.mid(warningsBefore).join(QLatin1Char('\n'))));
     moveMouseAway();

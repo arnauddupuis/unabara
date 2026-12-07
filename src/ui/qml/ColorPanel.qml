@@ -601,6 +601,9 @@ ColumnLayout {
             anchors.centerIn: parent
             standardButtons: Dialog.Save | Dialog.Cancel
             onAccepted: colorGrade.savePreset(presetNameField.text)
+            // The name is what the user types first: the field has the
+            // keyboard focus at every opening (Return in it saves).
+            onOpened: presetNameField.forceActiveFocus(Qt.TabFocusReason)
 
             ColumnLayout {
                 anchors.fill: parent

@@ -26,6 +26,11 @@ Dialog {
 
     signal showMeRequested(string target)
 
+    // Its own footer (no accept button): the keyboard focus goes to Close
+    // at every opening, with the focus ring showing — not back to the
+    // button that had it when the dialog last closed.
+    onOpened: closeButton.forceActiveFocus(Qt.TabFocusReason)
+
     implicitHeight: Math.min(680, contentColumn.implicitHeight + 120)
 
     // The notes usually overflow the dialog and the transient scrollbar is
@@ -64,6 +69,7 @@ Dialog {
             }
 
             Button {
+                id: closeButton
                 text: qsTr("Close")
                 icon.name: "window-close"
                 onClicked: root.close()

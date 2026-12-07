@@ -307,6 +307,57 @@ inline QQuickItem* firstOfClass(QQuickItem* it, const char* className)
     return nullptr;
 }
 
+// The `{ ... }` block of the QML object whose `id` is `id` in `code` (a
+// codeOfFile() text: no comments), or an empty string.
+inline QString objectBlock(const QString& code, const QString& id)
+{
+    const QRegularExpressionMatch m =
+        QRegularExpression(QStringLiteral("\\bid:\\s*%1\\b").arg(QRegularExpression::escape(id))).match(code);
+    if (!m.hasMatch())
+        return QString();
+    int depth = 0;
+    qsizetype open = -1;
+    for (qsizetype i = m.capturedStart() - 1; i >= 0; --i) {
+        if (code.at(i) == QLatin1Char('}'))
+            ++depth;
+        else if (code.at(i) == QLatin1Char('{') && depth-- == 0) {
+            open = i;
+            break;
+        }
+    }
+    if (open < 0)
+        return QString();
+    depth = 0;
+    for (qsizetype i = open; i < code.size(); ++i) {
+        if (code.at(i) == QLatin1Char('{'))
+            ++depth;
+        else if (code.at(i) == QLatin1Char('}') && --depth == 0)
+            return code.mid(open, i - open + 1);
+    }
+    return QString();
+}
+
+// The resync channel of a control a user gesture writes (sites.md 7c): ONE
+// Binding element on `id`.`property` with `value` (a `restoreMode:` line
+// after the value is allowed), and no plain `property:` binding on the
+// control itself. Under the tests' style a plain binding survives a click /
+// key step too, so the runtime checks cannot tell them apart; a style that
+// writes from JS (KDE's) could.
+inline QString bindingChannelProblem(const QString& code, const QString& id, const QString& property, const QString& value)
+{
+    const QRegularExpression binding(QStringLiteral("Binding\\s*\\{[\\s;]*target:\\s*%1[\\s;]+property:\\s*\"%2\"[\\s;]+value:\\s*%3"
+                                                    "([\\s;]+restoreMode:\\s*Binding\\.\\w+)?[\\s;]*\\}")
+                                         .arg(id, property, QRegularExpression::escape(value)));
+    const QString block = objectBlock(code, id);
+    if (block.isEmpty())
+        return id + QStringLiteral(": no object with that id");
+    if (code.count(binding) != 1)
+        return id + QStringLiteral(": no Binding { target: %1; property: \"%2\"; value: %3 }").arg(id, property, value);
+    if (block.contains(QRegularExpression(QStringLiteral("(^|[\\s;{])%1\\s*:").arg(property))))
+        return id + QStringLiteral(": `%1` bound directly on the control (keep the Binding element)").arg(property);
+    return QString();
+}
+
 } // namespace AppChrome
 
 // What TimelineView reads from the app's `mainWindow` context property.

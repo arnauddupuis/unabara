@@ -1,0 +1,977 @@
+// settings_chrome_test — the Settings tab and the dialogs (unified UI,
+// chunk 7): what a restyle of them must not break, locked on the files as
+// they are BEFORE the restyle.
+//
+// What it proves:
+//   1. SettingsPanel.qml, loaded BY SOURCE PATH with QML stubs of `config`,
+//      `ffmpegInfo` and `mainWindow` (never the real Config): every row
+//      calls its Config setter once per gesture with the right value
+//      (combos by keyboard, radios / check boxes / buttons by mouse, the two
+//      frame-rate SpinBoxes by typed text committed on Return or focus loss
+//      and clamped to 1-60); the two signals main.qml handles; every resync
+//      channel works config -> control, including after the binding it
+//      backs is gone (a model change, a JS write such as the KDE style's
+//      SpinBox does); the unit radios' Binding elements (a source pin: a
+//      click cannot tell them from a plain binding under this style).
+//   2. WhatsNewDialog.qml through a wrapper scene: opens, "Show me" emits
+//      showMeRequested(target), Close / Escape close it, the reading-progress
+//      track shows only when the notes overflow.
+//   3. Source pins on main.qml's export flow (it cannot be loaded outside the
+//      app): codec / quality / frame rate set BEFORE createDefaultExportFile
+//      on every path, the compositeMode / batchMode gates, the "What to
+//      Export" handlers gated on chooseContent, onAccepted closing the dialog
+//      before handleExport(), the toolbar's pre-open writes, the export
+//      dialog's resync channels, and the progress dialogs' NoAutoClose.
+//   4. no Qt/QML warning during the whole run (last slot).
+//
+// Known faults are NOT pinned here (Return accepting no dialog, the focus at
+// open, the Select Dive scroll position, the Save-preset focus): they are
+// open questions, not wanted behaviour.
+//
+// A separate executable (as video_chrome_test): app_chrome_test already
+// takes most of its ctest TIMEOUT on the Windows CI job. The source scans of
+// these files (appChromeUsesThemeTokens, appThemeTokensExist) stay in
+// app_chrome_test.
+
+#include <QtTest>
+
+#include "app_chrome_harness.h"
+
+#include "include/core/units.h"
+
+using namespace AppChrome;
+
+class SettingsChromeTest : public AppChromeHarness
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void cleanupTestCase();
+
+    // The Settings tab (SettingsPanel.qml).
+    void settingsRowsCallTheirSetters();
+    void settingsFollowConfigFromElsewhere();
+    void settingsUnitRadiosKeepTheirBindingElements();
+
+    // The release notes (WhatsNewDialog.qml).
+    void whatsNewDialogKeepsItsContract();
+
+    // main.qml's export flow (source pins).
+    void exportSetsCodecQualityAndRateBeforeTheFileName();
+    void exportDialogKeepsItsGates();
+    void exportButtonResetsTheDialogBeforeOpening();
+    void exportDialogKeepsItsResyncChannels();
+    void progressDialogsIgnoreEscapeAndOutsideClicks();
+
+    // Last on purpose (Qt Test runs slots in declaration order).
+    void noQtWarningsDuringRun();
+
+private:
+    QQmlContext* settingsContext();
+    void resetConfigStub();
+    QStringList takeWrites();
+    QQuickItem* createSettingsScene();
+    void showInPanel(QQuickItem* panel, QQuickItem* item);
+    void clickAt(QQuickItem* item);
+    void comboKey(QQuickItem* combo, Qt::Key key);
+    void typeInto(QQuickItem* box, const QString& text);
+
+    QQmlContext* m_settingsContext = nullptr;
+    QObject* m_configStub = nullptr;
+    QObject* m_ffmpegStub = nullptr;
+};
+
+namespace {
+
+// ── what SettingsPanel reads besides the harness's context ──────────────
+// `config`: every property a Settings row binds and writes, and the camera
+// pairings API. Each change of a written property is noted in `writes`
+// (the test's own outside writes are noted too: it clears the list after
+// them).
+const char kSettingsConfigStub[] = R"QML(import QtQuick
+QtObject {
+    property var writes: []
+    function note(k, v) { writes.push(k + "=" + v) }
+    property string uiColorScheme
+    property string uiLook
+    property int unitSystem
+    property bool checkUpdatesOnStartup
+    property bool reopenLastDiveOnStartup
+    property string templateDirectory
+    property string profileColorSchemePolicy
+    property string lastExportPath
+    property double frameRate
+    property string videoCodec
+    property string videoQuality
+    property double videoFrameRate
+    property string ffmpegPath
+    onUiColorSchemeChanged: note("uiColorScheme", uiColorScheme)
+    onUiLookChanged: note("uiLook", uiLook)
+    onUnitSystemChanged: note("unitSystem", unitSystem)
+    onCheckUpdatesOnStartupChanged: note("checkUpdatesOnStartup", checkUpdatesOnStartup)
+    onReopenLastDiveOnStartupChanged: note("reopenLastDiveOnStartup", reopenLastDiveOnStartup)
+    onTemplateDirectoryChanged: note("templateDirectory", templateDirectory)
+    onProfileColorSchemePolicyChanged: note("profileColorSchemePolicy", profileColorSchemePolicy)
+    onLastExportPathChanged: note("lastExportPath", lastExportPath)
+    onFrameRateChanged: note("frameRate", frameRate)
+    onVideoCodecChanged: note("videoCodec", videoCodec)
+    onVideoQualityChanged: note("videoQuality", videoQuality)
+    onVideoFrameRateChanged: note("videoFrameRate", videoFrameRate)
+    onFfmpegPathChanged: note("ffmpegPath", ffmpegPath)
+    signal cameraPairingsChanged()
+    property var pairs: ({})
+    function cameraPairingNames() { return Object.keys(pairs) }
+    function cameraCalibrationConstant(n) { return pairs[n] !== undefined ? pairs[n] : 0 }
+    function removeCameraPairing(n) { note("removeCameraPairing", n); var p = pairs; delete p[n]; pairs = p; cameraPairingsChanged() }
+    function reset(dir) {
+        uiColorScheme = "dark"; uiLook = "unabara"; unitSystem = 0
+        checkUpdatesOnStartup = true; reopenLastDiveOnStartup = true
+        templateDirectory = dir; profileColorSchemePolicy = "ask"; lastExportPath = dir
+        frameRate = 10; videoCodec = "vp9"; videoQuality = "standard"; videoFrameRate = 30
+        ffmpegPath = "/opt/ffmpeg/bin/ffmpeg"
+        pairs = ({ "GoPro Hero 12": 3.5, "Osmo Action": -1.25 })
+        cameraPairingsChanged()
+        writes = []
+    }
+}
+)QML";
+
+// `ffmpegInfo`: the FFmpeg row's texts and the codec list (FfmpegInfo's
+// order: vp9, prores, h264, hevc).
+const char kFfmpegInfoStub[] = R"QML(import QtQuick
+QtObject {
+    property bool available: true
+    property string summaryText: "FFmpeg 8.1.2"
+    property string capabilitiesText: "vp9 prores h264 hevc"
+    property var availableCodecs: ["vp9", "prores", "h264", "hevc"]
+}
+)QML";
+
+// `mainWindow`: the two path converters the folder / file dialogs use.
+const char kMainWindowStub[] = R"QML(import QtQuick
+QtObject {
+    function urlToLocalFile(u) { return String(u).replace(/^file:\/\/\/?/, "/") }
+    function localFileToUrl(p) { return "file:///" + String(p).replace(/^\/+/, "") }
+}
+)QML";
+
+const char kSettingsScene[] = R"QML(import QtQuick
+import QtQuick.Controls
+Item {
+    id: scene
+    width: 900; height: 1060
+    property alias panel: p
+    property alias sink: s
+    property int whatsNew: 0
+    property int exportDir: 0
+    SettingsPanel {
+        id: p
+        width: 900; height: 1000
+        onShowWhatsNew: scene.whatsNew++
+        onChooseExportDirectory: scene.exportDir++
+    }
+    TextField { id: s; x: 0; y: 1010; width: 100 }
+}
+)QML";
+
+const char kWhatsNewScene[] = R"QML(import QtQuick
+Item {
+    width: 10; height: 10
+    property alias dialog: d
+    WhatsNewDialog { id: d }
+}
+)QML";
+
+// The first descendant of `root` of class `cls` whose `text` is `text`
+// (the `nth` one, in tree order).
+QQuickItem* withText(QQuickItem* root, const char* cls, const QString& text, int nth = 0)
+{
+    for (QQuickItem* it : descendants(root))
+        if (it->inherits(cls) && it->property("text").toString() == text && nth-- == 0)
+            return it;
+    return nullptr;
+}
+
+// The control declared right after the Label `text` (a GridLayout row).
+QQuickItem* afterLabel(QQuickItem* root, const QString& text)
+{
+    QQuickItem* label = withText(root, "QQuickLabel", text);
+    if (!label)
+        return nullptr;
+    const QList<QQuickItem*> siblings = label->parentItem()->childItems();
+    const qsizetype at = siblings.indexOf(label);
+    return at >= 0 && at + 1 < siblings.size() ? siblings.at(at + 1) : nullptr;
+}
+
+QList<QQuickItem*> visibleWithText(QQuickItem* root, const char* cls, const QString& text)
+{
+    QList<QQuickItem*> out;
+    for (QQuickItem* it : descendants(root))
+        if (it->inherits(cls) && it->isVisible() && it->property("text").toString() == text)
+            out << it;
+    return out;
+}
+
+// A src/ui/qml file's code: comments out, CRLF normalised.
+QString qmlCode(const QString& name)
+{
+    bool ok = false;
+    QString code = codeOfFile(QDir(QStringLiteral(APP_QML_DIR)).filePath(name), &ok);
+    if (!ok)
+        return QString();
+    code.remove(QLatin1Char('\r'));
+    return code;
+}
+
+// The code of the dialog main.qml declares under `id`: its block in
+// main.qml and, when that block instantiates an app type (a file of
+// src/ui/qml) instead of a plain Dialog, that file's code after it — a pin
+// follows the dialog into its own file.
+QString dialogCode(const QString& main, const QString& id)
+{
+    const QString block = objectBlock(main, id);
+    if (block.isEmpty())
+        return QString();
+    static const QRegularExpression typeBefore(QStringLiteral("([A-Z]\\w*)\\s*$"));
+    const QString type = typeBefore.match(main.left(main.indexOf(block))).captured(1);
+    if (type.isEmpty() || type == QLatin1String("Dialog"))
+        return block;
+    const QString file = qmlCode(type + QStringLiteral(".qml"));
+    return file.isEmpty() ? QString() : block + QLatin1Char('\n') + file;
+}
+
+// QTest::keyClicks() takes a QWidget only.
+void typeText(QQuickWindow* window, const QString& text)
+{
+    for (const QChar c : text)
+        QTest::keyClick(window, c.toLatin1());
+}
+
+QVariantMap release(const QString& version, const QVariantList& highlights, int changes)
+{
+    QStringList list;
+    for (int i = 0; i < changes; ++i)
+        list << QStringLiteral("Change number %1 of this release, long enough to wrap a little in the dialog.").arg(i + 1);
+    QVariantMap r;
+    r.insert(QStringLiteral("version"), version);
+    r.insert(QStringLiteral("highlights"), highlights);
+    r.insert(QStringLiteral("changes"), list);
+    return r;
+}
+
+QVariantMap highlight(const QString& title, const QString& showMe)
+{
+    QVariantMap h;
+    h.insert(QStringLiteral("title"), title);
+    h.insert(QStringLiteral("description"), QStringLiteral("What it does, in one sentence."));
+    h.insert(QStringLiteral("showMe"), showMe);
+    return h;
+}
+
+} // namespace
+
+void SettingsChromeTest::initTestCase()
+{
+    initHarness([] {
+        // SettingsPanel's unit radios read Units.Metric / Units.Imperial.
+        qmlRegisterUncreatableMetaObject(Units::staticMetaObject, "Unabara.Core", 1, 0, "Units", QStringLiteral("enum only"));
+    });
+}
+
+void SettingsChromeTest::cleanupTestCase()
+{
+    cleanupHarness();
+}
+
+// ── set-up ──────────────────────────────────────────────────────────────
+
+QQmlContext* SettingsChromeTest::settingsContext()
+{
+    if (!m_settingsContext) {
+        m_configStub = create(kSettingsConfigStub);
+        m_ffmpegStub = create(kFfmpegInfoStub);
+        QObject* mainWindow = create(kMainWindowStub);
+        for (QObject* o : { m_configStub, m_ffmpegStub, mainWindow })
+            if (o)
+                o->setParent(this);
+        m_settingsContext = new QQmlContext(m_engine->rootContext(), this);
+        m_settingsContext->setContextProperty(QStringLiteral("config"), m_configStub);
+        m_settingsContext->setContextProperty(QStringLiteral("ffmpegInfo"), m_ffmpegStub);
+        m_settingsContext->setContextProperty(QStringLiteral("mainWindow"), mainWindow);
+        resetConfigStub();
+    }
+    return m_settingsContext;
+}
+
+void SettingsChromeTest::resetConfigStub()
+{
+    QMetaObject::invokeMethod(m_configStub, "reset", Q_ARG(QVariant, QVariant(QDir(m_dir.path()).absolutePath())));
+    m_ffmpegStub->setProperty("availableCodecs",
+                              QStringList { QStringLiteral("vp9"), QStringLiteral("prores"), QStringLiteral("h264"), QStringLiteral("hevc") });
+    settle();
+    takeWrites();
+}
+
+QStringList SettingsChromeTest::takeWrites()
+{
+    const QStringList writes = m_configStub->property("writes").toStringList();
+    m_configStub->setProperty("writes", QVariantList());
+    return writes;
+}
+
+QQuickItem* SettingsChromeTest::createSettingsScene()
+{
+    QQmlContext* context = settingsContext();
+    resetConfigStub();
+    QQuickItem* scene = createScene(kSettingsScene, QStringLiteral("settings_chrome_test_settings_scene.qml"), context);
+    takeWrites();
+    return scene;
+}
+
+// Scrolls the Settings page so that `item` is inside the viewport.
+void SettingsChromeTest::showInPanel(QQuickItem* panel, QQuickItem* item)
+{
+    QQuickItem* flick = firstOfClass(panel, "QQuickFlickable");
+    if (!flick)
+        return;
+    QQuickItem* content = flick->property("contentItem").value<QQuickItem*>();
+    const qreal y = item->mapToItem(content, QPointF(0, 0)).y();
+    const qreal maxY = qMax(0.0, flick->property("contentHeight").toReal() - flick->height());
+    flick->setProperty("contentY", qBound(0.0, y - 60, maxY));
+    settle();
+}
+
+void SettingsChromeTest::clickAt(QQuickItem* item)
+{
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(item).toPoint());
+    settle();
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, m_window->height() - 4));
+    settle();
+}
+
+void SettingsChromeTest::comboKey(QQuickItem* combo, Qt::Key key)
+{
+    combo->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QTest::keyClick(m_window, key);
+    settle();
+}
+
+// Replaces a SpinBox's text by `text` (typed, not committed).
+void SettingsChromeTest::typeInto(QQuickItem* box, const QString& text)
+{
+    box->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+    typeText(m_window, text);
+    settle();
+}
+
+// ── the Settings tab (SettingsPanel.qml) ────────────────────────────────
+
+// sites.md 6b: each row calls its own Config setter, once per gesture, with
+// the right value; the two buttons that main.qml answers emit their signals.
+void SettingsChromeTest::settingsRowsCallTheirSetters()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene(createSettingsScene());
+    QVERIFY(scene);
+    auto* panel = scene->property("panel").value<QQuickItem*>();
+    auto* sink = scene->property("sink").value<QQuickItem*>();
+    QVERIFY(panel && sink);
+    const auto expect = [&](const QString& step, const QStringList& want) {
+        const QStringList got = takeWrites();
+        QVERIFY2(got == want, qPrintable(step + QStringLiteral(": wrote [") + got.join(QStringLiteral(", "))
+                                         + QStringLiteral("], want [") + want.join(QStringLiteral(", ")) + QLatin1Char(']')));
+    };
+
+    // Appearance: the two combos, by keyboard.
+    QQuickItem* scheme = afterLabel(panel, QStringLiteral("Theme:"));
+    QQuickItem* look = afterLabel(panel, QStringLiteral("Style:"));
+    QVERIFY(scheme && scheme->inherits("QQuickComboBox") && look && look->inherits("QQuickComboBox"));
+    showInPanel(panel, scheme);
+    QCOMPARE(scheme->property("currentIndex").toInt(), 2);
+    comboKey(scheme, Qt::Key_Up);
+    expect(QStringLiteral("Theme Up"), { QStringLiteral("uiColorScheme=light") });
+    comboKey(scheme, Qt::Key_Up);
+    expect(QStringLiteral("Theme Up again"), { QStringLiteral("uiColorScheme=system") });
+    comboKey(scheme, Qt::Key_Down);
+    comboKey(scheme, Qt::Key_Down);
+    expect(QStringLiteral("Theme Down x2"), { QStringLiteral("uiColorScheme=light"), QStringLiteral("uiColorScheme=dark") });
+    QCOMPARE(look->property("currentIndex").toInt(), 0);
+    comboKey(look, Qt::Key_Down);
+    expect(QStringLiteral("Style Down"), { QStringLiteral("uiLook=deepblue") });
+    comboKey(look, Qt::Key_Down);
+    expect(QStringLiteral("Style Down again"), { QStringLiteral("uiLook=neutral") });
+
+    // General: the unit radios and the two check boxes, by mouse.
+    QQuickItem* metric = withText(panel, "QQuickRadioButton", QStringLiteral("Metric (m, °C, bar)"));
+    QQuickItem* imperial = withText(panel, "QQuickRadioButton", QStringLiteral("Imperial (ft, °F, psi)"));
+    QVERIFY(metric && imperial);
+    showInPanel(panel, metric);
+    clickAt(imperial);
+    expect(QStringLiteral("Imperial"), { QStringLiteral("unitSystem=1") });
+    QVERIFY(imperial->property("checked").toBool() && !metric->property("checked").toBool());
+    clickAt(metric);
+    expect(QStringLiteral("Metric"), { QStringLiteral("unitSystem=0") });
+    QVERIFY(metric->property("checked").toBool() && !imperial->property("checked").toBool());
+    QQuickItem* updates = withText(panel, "QQuickCheckBox", QStringLiteral("Check for updates at startup"));
+    QQuickItem* reopen = withText(panel, "QQuickCheckBox", QStringLiteral("Reopen the last dive at startup"));
+    QVERIFY(updates && reopen);
+    clickAt(updates);
+    expect(QStringLiteral("Check for updates"), { QStringLiteral("checkUpdatesOnStartup=false") });
+    clickAt(updates);
+    expect(QStringLiteral("Check for updates again"), { QStringLiteral("checkUpdatesOnStartup=true") });
+    clickAt(reopen);
+    expect(QStringLiteral("Reopen last dive"), { QStringLiteral("reopenLastDiveOnStartup=false") });
+    clickAt(reopen);
+    expect(QStringLiteral("Reopen last dive again"), { QStringLiteral("reopenLastDiveOnStartup=true") });
+
+    // "Show What's New..." asks main.qml to open the notes.
+    QQuickItem* whatsNew = withText(panel, "QQuickButton", QStringLiteral("Show What's New..."));
+    QVERIFY(whatsNew);
+    clickAt(whatsNew);
+    QCOMPARE(scene->property("whatsNew").toInt(), 1);
+    expect(QStringLiteral("Show What's New"), {});
+
+    // Templates: the colour-scheme policy combo.
+    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors:"));
+    QVERIFY(policy && policy->inherits("QQuickComboBox"));
+    showInPanel(panel, policy);
+    comboKey(policy, Qt::Key_Down);
+    expect(QStringLiteral("Policy Down"), { QStringLiteral("profileColorSchemePolicy=always") });
+    comboKey(policy, Qt::Key_Down);
+    expect(QStringLiteral("Policy Down again"), { QStringLiteral("profileColorSchemePolicy=never") });
+    comboKey(policy, Qt::Key_Up);
+    comboKey(policy, Qt::Key_Up);
+    expect(QStringLiteral("Policy Up x2"), { QStringLiteral("profileColorSchemePolicy=always"), QStringLiteral("profileColorSchemePolicy=ask") });
+
+    // Camera Profiles: Delete removes THAT profile, and its row goes.
+    QCOMPARE(visibleWithText(panel, "QQuickButton", QStringLiteral("Delete")).size(), 2);
+    QQuickItem* osmoName = withText(panel, "QQuickLabel", QStringLiteral("Osmo Action"));
+    QVERIFY(osmoName);
+    QQuickItem* osmoDelete = withText(osmoName->parentItem(), "QQuickButton", QStringLiteral("Delete"));
+    QVERIFY(osmoDelete);
+    showInPanel(panel, osmoDelete);
+    clickAt(osmoDelete);
+    expect(QStringLiteral("Delete Osmo Action"), { QStringLiteral("removeCameraPairing=Osmo Action") });
+    QCOMPARE(visibleWithText(panel, "QQuickButton", QStringLiteral("Delete")).size(), 1);
+    QVERIFY(!withText(panel, "QQuickLabel", QStringLiteral("Osmo Action")));
+
+    // Export Defaults: Browse... (the second one) asks main.qml for its
+    // folder dialog.
+    QQuickItem* exportBrowse = withText(panel, "QQuickButton", QStringLiteral("Browse..."), 1);
+    QVERIFY(exportBrowse);
+    QCOMPARE(afterLabel(panel, QStringLiteral("Export directory:")), exportBrowse->parentItem());
+    showInPanel(panel, exportBrowse);
+    clickAt(exportBrowse);
+    QCOMPARE(scene->property("exportDir").toInt(), 1);
+    expect(QStringLiteral("Export directory Browse"), {});
+
+    // The two frame-rate boxes: typed text commits on Return or on focus
+    // loss only, clamped to 1-60.
+    const struct {
+        const char* label;
+        const char* key;
+        int start;
+    } boxes[] = { { "Image sequence frame rate:", "frameRate", 10 }, { "Video frame rate:", "videoFrameRate", 30 } };
+    for (const auto& b : boxes) {
+        QQuickItem* box = afterLabel(panel, QLatin1String(b.label));
+        QVERIFY2(box && box->inherits("QQuickSpinBox"), b.label);
+        showInPanel(panel, box);
+        const QString key = QLatin1String(b.key) + QLatin1Char('=');
+        QCOMPARE(box->property("value").toInt(), b.start);
+        typeInto(box, QStringLiteral("25"));
+        expect(QLatin1String(b.key) + QStringLiteral(" typed"), {});
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" Return"), { key + QStringLiteral("25") });
+        typeInto(box, QStringLiteral("99"));
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" 99 Return"), { key + QStringLiteral("60") });
+        QCOMPARE(box->property("value").toInt(), 60);
+        typeInto(box, QStringLiteral("0"));
+        expect(QLatin1String(b.key) + QStringLiteral(" 0 typed"), {});
+        sink->forceActiveFocus();
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" 0 focus loss"), { key + QStringLiteral("1") });
+        QCOMPARE(box->property("value").toInt(), 1);
+        typeInto(box, QStringLiteral("12"));
+        sink->forceActiveFocus();
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" 12 focus loss"), { key + QStringLiteral("12") });
+    }
+
+    // The codec combo writes the codec's NAME; the quality combo its tier id.
+    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec:"));
+    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality:"));
+    QVERIFY(codec && codec->inherits("QQuickComboBox") && quality && quality->inherits("QQuickComboBox"));
+    showInPanel(panel, codec);
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("vp9"));
+    comboKey(codec, Qt::Key_Down);
+    expect(QStringLiteral("Codec Down"), { QStringLiteral("videoCodec=prores") });
+    comboKey(codec, Qt::Key_Down);
+    expect(QStringLiteral("Codec Down again"), { QStringLiteral("videoCodec=h264") });
+    QCOMPARE(quality->property("currentIndex").toInt(), 2);
+    comboKey(quality, Qt::Key_Down);
+    expect(QStringLiteral("Quality Down"), { QStringLiteral("videoQuality=small") });
+    comboKey(quality, Qt::Key_Up);
+    comboKey(quality, Qt::Key_Up);
+    comboKey(quality, Qt::Key_Up);
+    expect(QStringLiteral("Quality Up x3"), { QStringLiteral("videoQuality=standard"), QStringLiteral("videoQuality=high"),
+                                              QStringLiteral("videoQuality=best") });
+
+    // FFmpeg: Clear empties the override, then disables itself.
+    QQuickItem* clear = withText(panel, "QQuickButton", QStringLiteral("Clear"));
+    QVERIFY(clear);
+    showInPanel(panel, clear);
+    QVERIFY(clear->isEnabled());
+    clickAt(clear);
+    expect(QStringLiteral("FFmpeg Clear"), { QStringLiteral("ffmpegPath=") });
+    QVERIFY(!clear->isEnabled());
+    clickAt(clear);
+    expect(QStringLiteral("FFmpeg Clear while empty"), {});
+
+    sink->forceActiveFocus();
+    settle();
+}
+
+// sites.md 6a, config -> control: every row follows a setting changed from
+// elsewhere — after a user gesture, and where a resync channel backs it,
+// after the binding it backs is gone.
+void SettingsChromeTest::settingsFollowConfigFromElsewhere()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene(createSettingsScene());
+    QVERIFY(scene);
+    auto* panel = scene->property("panel").value<QQuickItem*>();
+    auto* sink = scene->property("sink").value<QQuickItem*>();
+    QVERIFY(panel && sink);
+    // A JS assignment, as the KDE style's SpinBox makes while typing: it
+    // removes the plain binding of that property.
+    const auto jsWrite = [](QQuickItem* item, const QString& assignment) {
+        QQmlExpression e(qmlContext(item), item, assignment);
+        e.evaluate();
+        QVERIFY2(!e.hasError(), qPrintable(e.error().toString()));
+    };
+
+    // The Theme / Style combos: an outside change moves them; a new model
+    // (re-translation) re-derives the index (a JS write: the currentIndex
+    // binding is gone), and the Connections still moves them afterwards.
+    const struct {
+        const char* label;
+        const char* key;
+        const char* ids[3];
+    } combos[] = { { "Theme:", "uiColorScheme", { "system", "light", "dark" } },
+                   { "Style:", "uiLook", { "unabara", "deepblue", "neutral" } } };
+    for (const auto& c : combos) {
+        QQuickItem* combo = afterLabel(panel, QLatin1String(c.label));
+        QVERIFY2(combo, c.label);
+        m_configStub->setProperty(c.key, QLatin1String(c.ids[1]));
+        settle();
+        QVERIFY2(combo->property("currentIndex").toInt() == 1, c.key);
+        const QStringList model = combo->property("model").toStringList();
+        QCOMPARE(model.size(), 3);
+        combo->setProperty("model", QStringList(model));
+        settle();
+        QVERIFY2(combo->property("currentIndex").toInt() == 1, qPrintable(QLatin1String(c.key) + QStringLiteral(" after a model change")));
+        m_configStub->setProperty(c.key, QLatin1String(c.ids[2]));
+        settle();
+        QVERIFY2(combo->property("currentIndex").toInt() == 2, qPrintable(QLatin1String(c.key) + QStringLiteral(" no longer follows config after a model change")));
+        m_configStub->setProperty(c.key, QLatin1String(c.ids[0]));
+        settle();
+        QVERIFY2(combo->property("currentIndex").toInt() == 0, c.key);
+    }
+
+    // The codec combo: an outside change moves it; a new codec list keeps
+    // the CODEC (not the numeric index); later outside changes still move
+    // it (the Connections, the binding being gone).
+    QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec:"));
+    QVERIFY(codec);
+    m_configStub->setProperty("videoCodec", QStringLiteral("prores"));
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    QCOMPARE(codec->property("currentIndex").toInt(), 1);
+    m_ffmpegStub->setProperty("availableCodecs", QStringList { QStringLiteral("prores"), QStringLiteral("vp9") });
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    m_ffmpegStub->setProperty("availableCodecs", QStringList { QStringLiteral("h264"), QStringLiteral("vp9"), QStringLiteral("prores") });
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    m_configStub->setProperty("videoCodec", QStringLiteral("vp9"));
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("vp9"));
+    // ... and after a JS write of its index (the binding certainly gone).
+    jsWrite(codec, QStringLiteral("currentIndex = 0"));
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("h264"));
+    m_configStub->setProperty("videoCodec", QStringLiteral("prores"));
+    settle();
+    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+
+    // The frame-rate boxes: an outside change moves them after a typed
+    // commit, and after a JS write of `value` (the KDE style's typing).
+    const struct {
+        const char* label;
+        const char* key;
+    } boxes[] = { { "Image sequence frame rate:", "frameRate" }, { "Video frame rate:", "videoFrameRate" } };
+    for (const auto& b : boxes) {
+        QQuickItem* box = afterLabel(panel, QLatin1String(b.label));
+        QVERIFY2(box, b.label);
+        showInPanel(panel, box);
+        typeInto(box, QStringLiteral("17"));
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        QVERIFY2(m_configStub->property(b.key).toInt() == 17, b.key);
+        m_configStub->setProperty(b.key, 25.0);
+        settle();
+        QVERIFY2(box->property("value").toInt() == 25, qPrintable(QLatin1String(b.key) + QStringLiteral(" after a typed commit")));
+        jsWrite(box, QStringLiteral("value = 7"));
+        settle();
+        QVERIFY2(box->property("value").toInt() == 7, b.key);
+        m_configStub->setProperty(b.key, 33.0);
+        settle();
+        QVERIFY2(box->property("value").toInt() == 33, qPrintable(QLatin1String(b.key) + QStringLiteral(" after a JS write of value")));
+        sink->forceActiveFocus();
+        settle();
+    }
+
+    // The radios after a click; the check boxes, the policy and quality
+    // combos after a gesture (their plain bindings survive it).
+    QQuickItem* metric = withText(panel, "QQuickRadioButton", QStringLiteral("Metric (m, °C, bar)"));
+    QQuickItem* imperial = withText(panel, "QQuickRadioButton", QStringLiteral("Imperial (ft, °F, psi)"));
+    QVERIFY(metric && imperial);
+    showInPanel(panel, metric);
+    clickAt(imperial);
+    QCOMPARE(m_configStub->property("unitSystem").toInt(), 1);
+    m_configStub->setProperty("unitSystem", 0);
+    settle();
+    QVERIFY2(metric->property("checked").toBool() && !imperial->property("checked").toBool(), "the radios no longer follow config after a click");
+    clickAt(imperial);
+    clickAt(metric);
+    m_configStub->setProperty("unitSystem", 1);
+    settle();
+    QVERIFY2(imperial->property("checked").toBool() && !metric->property("checked").toBool(), "the radios no longer follow config after a click");
+
+    QQuickItem* updates = withText(panel, "QQuickCheckBox", QStringLiteral("Check for updates at startup"));
+    QQuickItem* reopen = withText(panel, "QQuickCheckBox", QStringLiteral("Reopen the last dive at startup"));
+    QVERIFY(updates && reopen);
+    clickAt(updates);
+    clickAt(reopen);
+    m_configStub->setProperty("checkUpdatesOnStartup", true);
+    m_configStub->setProperty("reopenLastDiveOnStartup", true);
+    settle();
+    QVERIFY(updates->property("checked").toBool() && reopen->property("checked").toBool());
+    m_configStub->setProperty("checkUpdatesOnStartup", false);
+    m_configStub->setProperty("reopenLastDiveOnStartup", false);
+    settle();
+    QVERIFY(!updates->property("checked").toBool() && !reopen->property("checked").toBool());
+
+    QQuickItem* policy = afterLabel(panel, QStringLiteral("When a template carries profile colors:"));
+    QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality:"));
+    QVERIFY(policy && quality);
+    comboKey(policy, Qt::Key_Down);
+    m_configStub->setProperty("profileColorSchemePolicy", QStringLiteral("never"));
+    settle();
+    QCOMPARE(policy->property("currentIndex").toInt(), 2);
+    comboKey(quality, Qt::Key_Down);
+    m_configStub->setProperty("videoQuality", QStringLiteral("best"));
+    settle();
+    QCOMPARE(quality->property("currentIndex").toInt(), 0);
+
+    // The read-only path fields show config.
+    m_configStub->setProperty("ffmpegPath", QStringLiteral("/usr/local/bin/ffmpeg"));
+    settle();
+    QVERIFY(withText(panel, "QQuickTextField", QStringLiteral("/usr/local/bin/ffmpeg")));
+
+    // Camera profiles: the list follows cameraPairingsChanged (its model is
+    // a plain property the Connections reassigns).
+    QCOMPARE(visibleWithText(panel, "QQuickButton", QStringLiteral("Delete")).size(), 2);
+    QMetaObject::invokeMethod(m_configStub, "removeCameraPairing", Q_ARG(QVariant, QVariant(QStringLiteral("GoPro Hero 12"))));
+    settle();
+    QCOMPARE(visibleWithText(panel, "QQuickButton", QStringLiteral("Delete")).size(), 1);
+    QVERIFY(!withText(panel, "QQuickLabel", QStringLiteral("GoPro Hero 12")));
+    QMetaObject::invokeMethod(m_configStub, "removeCameraPairing", Q_ARG(QVariant, QVariant(QStringLiteral("Osmo Action"))));
+    settle();
+    QVERIFY(visibleWithText(panel, "QQuickButton", QStringLiteral("Delete")).isEmpty());
+    QCOMPARE(visibleWithText(panel, "QQuickLabel", QStringLiteral("No camera profiles saved yet.")).size(), 1);
+
+    sink->forceActiveFocus();
+    settle();
+    resetConfigStub();
+}
+
+// The unit radios: a click assigns `checked`, so they follow config through
+// Binding elements. Under this test's style a click does not break a plain
+// `checked:` binding either, so only the source can tell them apart.
+void SettingsChromeTest::settingsUnitRadiosKeepTheirBindingElements()
+{
+    const QString code = qmlCode(QStringLiteral("SettingsPanel.qml"));
+    QVERIFY(!code.isEmpty());
+    QStringList problems;
+    problems << bindingChannelProblem(code, QStringLiteral("metricRadio"), QStringLiteral("checked"),
+                                      QStringLiteral("config ? config.unitSystem === Units.Metric : true"));
+    problems << bindingChannelProblem(code, QStringLiteral("imperialRadio"), QStringLiteral("checked"),
+                                      QStringLiteral("config ? config.unitSystem === Units.Imperial : false"));
+    problems.removeAll(QString());
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1Char('\n'))));
+}
+
+// ── the release notes (WhatsNewDialog.qml) ──────────────────────────────
+
+void SettingsChromeTest::whatsNewDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene(createScene(kWhatsNewScene, QStringLiteral("settings_chrome_test_whatsnew_scene.qml")));
+    QVERIFY(scene);
+    QObject* dialog = scene->property("dialog").value<QObject*>();
+    QVERIFY(dialog);
+    QSignalSpy showMe(dialog, SIGNAL(showMeRequested(QString)));
+    QVERIFY(showMe.isValid());
+    const auto open = [&] {
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        settle();
+    };
+    const auto track = [&]() -> QQuickItem* {
+        // The reading-progress track: the 6 px rounded bar of the footer row.
+        for (QQuickItem* it : descendants(dialog->property("footer").value<QQuickItem*>()))
+            if (it->inherits("QQuickRectangle") && qFuzzyCompare(it->property("radius").toReal(), 3.0)
+                    && it->parentItem()->inherits("QQuickRowLayout"))
+                return it;
+        return nullptr;
+    };
+
+    // Short notes: one "Show me" (the empty one hidden), no progress track.
+    dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"),
+                                                           QVariantList { highlight(QStringLiteral("Videos"), QStringLiteral("video")),
+                                                                          highlight(QStringLiteral("Quiet"), QString()) },
+                                                           1) });
+    open();
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(content);
+    QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Version 9.9.0")));
+    const QList<QQuickItem*> showMeButtons = visibleWithText(content, "QQuickButton", QStringLiteral("Show me"));
+    QCOMPARE(showMeButtons.size(), 1);
+    QVERIFY(track());
+    QVERIFY2(!track()->isVisible(), "the reading-progress track shows although the notes fit");
+    clickAt(showMeButtons.first());
+    QCOMPARE(showMe.size(), 1);
+    QCOMPARE(showMe.first().first().toString(), QStringLiteral("video"));
+    // Close closes.
+    QQuickItem* close = withText(dialog->property("footer").value<QQuickItem*>(), "QQuickButton", QStringLiteral("Close"));
+    QVERIFY(close);
+    clickAt(close);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    // Escape closes.
+    open();
+    QTest::keyClick(m_window, Qt::Key_Escape);
+    settle();
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    // Long notes: the track shows.
+    dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"), QVariantList(), 40),
+                                                   release(QStringLiteral("9.8.0"), QVariantList(), 40) });
+    open();
+    QVERIFY(track());
+    QVERIFY2(track()->isVisible(), "the reading-progress track is hidden although the notes overflow");
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(showMe.size(), 1);
+    m_window->contentItem()->forceActiveFocus();
+    settle();
+}
+
+// ── main.qml's export flow (source pins) ────────────────────────────────
+
+// sites.md 6c: codec / quality / frame rate reach the exporter BEFORE
+// createDefaultExportFile() names the file (its extension follows the
+// codec) on each path, the batch queue's included; the dialog closes before
+// the export runs (an image export runs synchronously inside handleExport).
+void SettingsChromeTest::exportSetsCodecQualityAndRateBeforeTheFileName()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    QVERIFY(!main.isEmpty());
+    const QString body = functionBody(main, QStringLiteral("handleExport"));
+    QVERIFY2(!body.isEmpty(), "no handleExport() in main.qml");
+    const qsizetype compositeAt = body.indexOf(QLatin1String("if (exportImagesDialog.compositeMode)"));
+    const qsizetype imagesAt = body.indexOf(QLatin1String("else if (exportTypeImages.checked)"));
+    QVERIFY2(compositeAt >= 0 && imagesAt > compositeAt, "handleExport() lost its composite / images / video branches");
+    const QString composite = body.mid(compositeAt, imagesAt - compositeAt);
+    const QString rest = body.mid(imagesAt);
+
+    // The composite path (single clip and batch).
+    const qsizetype quality = composite.indexOf(QLatin1String("videoExporter.videoQuality = config.videoQuality"));
+    const qsizetype codec = composite.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.currentText"));
+    const qsizetype size = composite.indexOf(QLatin1String("videoExporter.customResolution = Qt.size(0, 0)"));
+    const qsizetype batch = composite.indexOf(QLatin1String("clipExportQueue.start(overlaysOnly)"));
+    const qsizetype file = composite.indexOf(QLatin1String("videoExporter.createDefaultExportFile("));
+    QVERIFY2(quality >= 0 && codec >= 0 && size >= 0, "the composite path no longer sets quality, codec and size");
+    QVERIFY2(batch > 0 && file > 0, "the composite path no longer starts the batch / names the file");
+    QVERIFY2(qMax(quality, qMax(codec, size)) < qMin(batch, file), "the composite path names the file / starts the batch before setting codec and quality");
+    static const QRegularExpression batchBranch(QStringLiteral(
+        "if \\(exportImagesDialog\\.batchMode\\) \\{\\s*clipExportQueue\\.start\\(overlaysOnly\\);?\\s*return;?\\s*\\}"));
+    QVERIFY2(composite.contains(batchBranch), "the batch branch is no longer gated on batchMode");
+    // ... and the queue names each clip's file before exporting it.
+    const QString next = functionBody(main, QStringLiteral("startNext"));
+    const qsizetype nextFile = next.indexOf(QLatin1String("videoExporter.createDefaultExportFile("));
+    const qsizetype nextExport = next.indexOf(QLatin1String("videoExporter.exportComposite("));
+    QVERIFY2(nextFile > 0 && nextExport > nextFile, "the batch queue no longer names a clip's file before its export");
+
+    // The overlay-only video path (after the images path).
+    const qsizetype dir = rest.indexOf(QLatin1String("imageExporter.createDefaultExportDir("));
+    const qsizetype rate = rest.indexOf(QLatin1String("videoExporter.frameRate = videoFrameRateSpinBox.value"));
+    const qsizetype vQuality = rest.indexOf(QLatin1String("videoExporter.videoQuality = config.videoQuality"));
+    const qsizetype vCodec = rest.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.currentText"));
+    const qsizetype vFile = rest.indexOf(QLatin1String("videoExporter.createDefaultExportFile("));
+    QVERIFY2(dir > 0 && vFile > dir, "handleExport() lost its images or overlay-video path");
+    QVERIFY2(rate > dir && vQuality > dir && vCodec > dir, "the overlay-video path no longer sets frame rate, quality and codec");
+    QVERIFY2(qMax(rate, qMax(vQuality, vCodec)) < vFile, "the overlay-video path names the file before setting frame rate, quality and codec");
+
+    // The dialog closes, then the export runs.
+    static const QRegularExpression accepted(QStringLiteral(
+        "onAccepted: \\{\\s*exportImagesDialog\\.accept\\(\\);?\\s*handleExport\\(\\);?\\s*\\}"));
+    QVERIFY2(objectBlock(main, QStringLiteral("exportImagesDialog")).contains(accepted),
+             "the export dialog's onAccepted no longer closes the dialog before handleExport()");
+}
+
+// sites.md 6c: compositeMode is gated on chooseContent && compositeCapable
+// (stale radio state can never flip a tab-0/1 export into composite mode),
+// batchMode on compositeMode; the four "What to Export" radios act only in
+// a chooser (tab 2) open.
+void SettingsChromeTest::exportDialogKeepsItsGates()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    const QString dialog = objectBlock(main, QStringLiteral("exportImagesDialog"));
+    QVERIFY(!dialog.isEmpty());
+    static const QRegularExpression compositeMode(QStringLiteral(
+        "readonly property bool compositeMode:\\s*chooseContent && compositeCapable\\s*"
+        "&& \\(exportModeComposited\\.checked \\|\\| exportModePlaced\\.checked\\)\\s"));
+    static const QRegularExpression batchMode(QStringLiteral(
+        "readonly property bool batchMode:\\s*compositeMode && exportEveryClipCheckbox\\.checked\\s"));
+    QVERIFY2(dialog.contains(compositeMode), "compositeMode lost its chooseContent && compositeCapable gate");
+    QVERIFY2(dialog.contains(batchMode), "batchMode lost its compositeMode gate");
+    static const QRegularExpression gated(QStringLiteral("onCheckedChanged: \\{\\s*if \\(checked && exportImagesDialog\\.chooseContent\\)"));
+    for (const char* id : { "exportModeComposited", "exportModePlaced", "exportContentComputer", "exportContentProfile" }) {
+        const QString block = objectBlock(main, QLatin1String(id));
+        QVERIFY2(!block.isEmpty(), id);
+        QVERIFY2(block.contains(gated), qPrintable(QLatin1String(id) + QStringLiteral(": its change handler is not gated on chooseContent")));
+    }
+}
+
+// sites.md 6c: the toolbar's Export button sets every dialog property and
+// resets every inner control it resets today, per tab, BEFORE open().
+void SettingsChromeTest::exportButtonResetsTheDialogBeforeOpening()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    const qsizetype start = main.indexOf(QLatin1String("exportImagesDialog.chooseContent = contentTabs.currentIndex === 2"));
+    QVERIFY2(start > 0, "the Export button no longer sets chooseContent first");
+    const qsizetype openAt = main.indexOf(QLatin1String("exportImagesDialog.open()"), start);
+    QVERIFY(openAt > start);
+    const QString handler = main.mid(start, openAt - start);
+    const qsizetype tab1 = handler.indexOf(QLatin1String("} else if (contentTabs.currentIndex === 1) {"));
+    const qsizetype tab0 = handler.indexOf(QLatin1String("} else {"), tab1);
+    QVERIFY2(handler.contains(QLatin1String("if (contentTabs.currentIndex === 2) {")) && tab1 > 0 && tab0 > tab1,
+             "the Export button lost its per-tab branches");
+    const QString video = handler.left(tab1);
+    const QString profile = handler.mid(tab1, tab0 - tab1);
+    const QString overlay = handler.mid(tab0);
+    const auto has = [](const QString& where, const QString& pattern) {
+        return where.contains(QRegularExpression(pattern));
+    };
+    // Tab 2 (Video): capability, generator, content, title, clip count, the
+    // batch box unchecked, and the mode / range radios by capability.
+    const QStringList videoWrites = {
+        QStringLiteral("exportImagesDialog\\.compositeCapable =\\s*clipList\\.activeClip !== null\\s*&& clipList\\.activeClip\\.width > 0\\s*"
+                       "&& clipList\\.activeClip\\.durationSeconds > 0"),
+        QStringLiteral("exportImagesDialog\\.targetGenerator = overlayGenerator"),
+        QStringLiteral("exportImagesDialog\\.contentType = \"dive_computer\""),
+        QStringLiteral("exportImagesDialog\\.title = qsTr\\(\"Export for Video\"\\)"),
+        QStringLiteral("exportImagesDialog\\.enabledClipCount =\\s*clipList\\.clipsInDiveOrder\\(true\\)\\.length"),
+        QStringLiteral("exportEveryClipCheckbox\\.checked = false"),
+        QStringLiteral("if \\(exportImagesDialog\\.compositeCapable\\) \\{\\s*exportModeComposited\\.checked = true\\s*"
+                       "compositeRangeWhole\\.checked = true\\s*\\} else \\{\\s*exportContentComputer\\.checked = true\\s*"
+                       "if \\(exportVideoRangeOnly\\.enabled\\)\\s*exportVideoRangeOnly\\.checked = true\\s*\\}"),
+    };
+    for (const QString& w : videoWrites)
+        QVERIFY2(has(video, w), qPrintable(QStringLiteral("tab 2: missing ") + w));
+    const QStringList profileWrites = {
+        QStringLiteral("exportImagesDialog\\.targetGenerator = profileGenerator"),
+        QStringLiteral("exportImagesDialog\\.contentType = \"dive_profile\""),
+        QStringLiteral("exportImagesDialog\\.title = qsTr\\(\"Export Dive Profile\"\\)"),
+        QStringLiteral("exportFullDive\\.checked = true"),
+    };
+    for (const QString& w : profileWrites)
+        QVERIFY2(has(profile, w), qPrintable(QStringLiteral("tab 1: missing ") + w));
+    const QStringList overlayWrites = {
+        QStringLiteral("exportImagesDialog\\.targetGenerator = overlayGenerator"),
+        QStringLiteral("exportImagesDialog\\.contentType = \"dive_computer\""),
+        QStringLiteral("exportImagesDialog\\.title = qsTr\\(\"Export Dive Computer Overlay\"\\)"),
+        QStringLiteral("exportFullDive\\.checked = true"),
+    };
+    for (const QString& w : overlayWrites)
+        QVERIFY2(has(overlay, w), qPrintable(QStringLiteral("tab 0: missing ") + w));
+}
+
+// sites.md 6a / 6c: the export dialog's resync channels (its two frame-rate
+// boxes, the codec combo re-deriving its index on a model change and
+// following config.videoCodec) and the quality combo writing config (the
+// export reads config.videoQuality, not the combo).
+void SettingsChromeTest::exportDialogKeepsItsResyncChannels()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    const struct {
+        const char* id;
+        const char* pattern;
+    } channels[] = {
+        { "frameRateSpinBox", "Connections \\{\\s*target: config\\s*enabled: config !== null\\s*function onFrameRateChanged\\(\\) \\{\\s*"
+                              "frameRateSpinBox\\.value = Math\\.round\\(config\\.frameRate\\)\\s*\\}\\s*\\}" },
+        { "videoFrameRateSpinBox", "Connections \\{\\s*target: config\\s*enabled: config !== null\\s*function onVideoFrameRateChanged\\(\\) \\{\\s*"
+                                   "videoFrameRateSpinBox\\.value = Math\\.round\\(config\\.videoFrameRate\\)\\s*\\}\\s*\\}" },
+        { "videoFrameRateSpinBox", "onValueModified: \\{\\s*if \\(config\\)\\s*config\\.videoFrameRate = value\\s*\\}" },
+        { "codecComboBox", "function syncToConfig\\(\\) \\{\\s*var idx = model\\.indexOf\\(config \\? config\\.videoCodec : \"vp9\"\\)\\s*"
+                           "currentIndex = idx >= 0 \\? idx : 0\\s*\\}" },
+        { "codecComboBox", "onModelChanged: syncToConfig\\(\\)" },
+        { "codecComboBox", "Connections \\{\\s*target: config\\s*enabled: config !== null\\s*"
+                           "function onVideoCodecChanged\\(\\) \\{ codecComboBox\\.syncToConfig\\(\\) \\}\\s*\\}" },
+        { "codecComboBox", "onActivated: \\{\\s*if \\(config\\)\\s*config\\.videoCodec = currentText\\s*\\}" },
+        { "qualityCombo", "readonly property var tiers: \\[\"best\", \"high\", \"standard\", \"small\"\\]" },
+        { "qualityCombo", "onActivated: \\{\\s*if \\(config\\)\\s*config\\.videoQuality = tiers\\[currentIndex\\]\\s*\\}" },
+    };
+    for (const auto& c : channels) {
+        const QString block = objectBlock(main, QLatin1String(c.id));
+        QVERIFY2(!block.isEmpty(), c.id);
+        QVERIFY2(block.contains(QRegularExpression(QLatin1String(c.pattern))),
+                 qPrintable(QLatin1String(c.id) + QStringLiteral(": missing ") + QLatin1String(c.pattern)));
+    }
+}
+
+// sites.md 6d: the two progress dialogs ignore Escape and a click outside
+// (closePolicy NoAutoClose): their Cancel button is the only way to stop an
+// export.
+void SettingsChromeTest::progressDialogsIgnoreEscapeAndOutsideClicks()
+{
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    static const QRegularExpression noAutoClose(QStringLiteral("\\bclosePolicy: Popup\\.NoAutoClose\\b"));
+    for (const char* id : { "exportProgressDialog", "videoExportProgressDialog" }) {
+        const QString code = dialogCode(main, QLatin1String(id));
+        QVERIFY2(!code.isEmpty(), id);
+        QVERIFY2(code.count(noAutoClose) == 1, qPrintable(QLatin1String(id) + QStringLiteral(": not closePolicy: Popup.NoAutoClose")));
+    }
+}
+
+void SettingsChromeTest::noQtWarningsDuringRun()
+{
+    QVERIFY2(g_warnings.isEmpty(), qPrintable(g_warnings.join(QStringLiteral("\n"))));
+}
+
+QTEST_MAIN(SettingsChromeTest)
+#include "settings_chrome_test.moc"

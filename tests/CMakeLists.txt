@@ -225,6 +225,19 @@ target_compile_definitions(video_chrome_test PRIVATE
 add_test(NAME video_chrome_test COMMAND video_chrome_test)
 set_tests_properties(video_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
 
+# The Settings tab and the dialogs (unified UI, chunk 7): SettingsPanel and
+# the dialog files loaded by source path on the same harness, plus source
+# pins on main.qml's export flow. Its own executable and ctest entry, as
+# video_chrome_test.
+add_executable(settings_chrome_test settings_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED})
+target_include_directories(settings_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(settings_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(settings_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME settings_chrome_test COMMAND settings_chrome_test)
+set_tests_properties(settings_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
+
 # Golden-render regression test: every bundled template rendered through
 # render_utp and SHA-256-compared against tests/golden/renders.sha256.
 # Renders depend on the Qt/FreeType version, so the driver enforces only when

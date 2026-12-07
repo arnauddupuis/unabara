@@ -75,6 +75,9 @@ private slots:
     void diveSelectionDialogKeepsItsContract();
     void mainQmlKeepsTheDialogsOpenersAndCancelPaths();
 
+    // Chunk 7, pass B: the owner's behaviour changes.
+    void returnPressesTheAcceptButton();
+
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
 
@@ -1490,6 +1493,124 @@ void SettingsChromeTest::mainQmlKeepsTheDialogsOpenersAndCancelPaths()
     for (const char* binding : { "batchActive: clipExportQueue.active", "batchPosition: clipExportQueue.position",
                                  "batchTotal: clipExportQueue.paths.length", "batchName: clipExportQueue.currentName" })
         QVERIFY2(video.contains(QLatin1String(binding)), binding);
+}
+
+// ── chunk 7, pass B: what the owner asked for ───────────────────────────
+
+// B1: Return / keypad Enter in an app dialog = a click on its accept button
+// — at the opening, with nothing focused by hand. Not on a focused Cancel;
+// never in the progress dialogs (Cancel only: an accidental Return must not
+// stop an export); What's New (its own footer, no accept button) unchanged.
+void SettingsChromeTest::returnPressesTheAcceptButton()
+{
+    setLookAndScheme(QStringLiteral("deepblue"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    const auto key = [&](Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        QTest::keyClick(m_window, k, m);
+        settle();
+    };
+    const auto closed = [](QObject* d) {
+        return QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+    };
+
+    // The message box: Return, then keypad Enter, each accepts once.
+    {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog("InfoDialog", scene);
+        QVERIFY(dialog);
+        dialog->setProperty("title", QStringLiteral("Import Error"));
+        dialog->setProperty("message", QStringLiteral("Unsupported file format: junk.ssrf"));
+        QSignalSpy accepted(dialog, SIGNAL(accepted()));
+        QVERIFY(openDialog(dialog));
+        key(Qt::Key_Return);
+        QVERIFY2(closed(dialog), "Return does not accept the message box");
+        QCOMPARE(accepted.size(), 1);
+        QVERIFY(openDialog(dialog));
+        key(Qt::Key_Enter, Qt::KeypadModifier);
+        QVERIFY2(closed(dialog), "keypad Enter does not accept the message box");
+        QCOMPARE(accepted.size(), 2);
+    }
+
+    // Select Dive with a row chosen: Return loads that dive; on the focused
+    // Cancel it does nothing.
+    {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog("DiveSelectionDialog", scene);
+        QVERIFY(dialog);
+        m_dialogMainWindow->setProperty("calls", QVariantList());
+        const QVariantList dives = { dive(441, QStringLiteral("Lobos"), 10), dive(442, QStringLiteral("Monastery"), 11) };
+        const auto show = [&] {
+            QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, QVariant(dives)));
+            QTRY_VERIFY(dialog->property("opened").toBool());
+            settle();
+        };
+        const auto row = [&](int i) -> QQuickItem* {
+            QList<QQuickItem*> rows;
+            for (QQuickItem* it : descendants(dialog->property("contentItem").value<QQuickItem*>()))
+                if (it->inherits("QQuickItemDelegate") && it->isVisible())
+                    rows << it;
+            std::sort(rows.begin(), rows.end(), [](QQuickItem* a, QQuickItem* b) { return a->y() < b->y(); });
+            return i < rows.size() ? rows.at(i) : nullptr;
+        };
+        show();
+        clickAt(row(1));
+        key(Qt::Key_Return);
+        QVERIFY2(closed(dialog), "Return does not accept Select Dive with a row chosen");
+        QCOMPARE(m_dialogMainWindow->property("calls").toStringList(), QStringList { QStringLiteral("selectDiveByIndex:11") });
+        m_dialogMainWindow->setProperty("calls", QVariantList());
+        show();
+        clickAt(row(0));
+        QQuickItem* cancel = dialogButton(dialog, QStringLiteral("Cancel"));
+        QVERIFY(cancel);
+        cancel->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        key(Qt::Key_Return);
+        QVERIFY2(dialog->property("visible").toBool(), "Return on the focused Cancel closed Select Dive");
+        QVERIFY(m_dialogMainWindow->property("calls").toStringList().isEmpty());
+        QMetaObject::invokeMethod(dialog, "close");
+        QVERIFY(closed(dialog));
+    }
+
+    // The two progress dialogs: Return and Enter neither cancel nor close
+    // them, at the opening or on the focused Cancel.
+    for (const QByteArray type : { QByteArray("ExportProgressDialog"), QByteArray("VideoExportProgressDialog") }) {
+        QScopedPointer<QQuickItem> scene;
+        QObject* dialog = createDialog(type, scene);
+        QVERIFY(dialog);
+        QSignalSpy rejected(dialog, SIGNAL(rejected()));
+        QSignalSpy accepted(dialog, SIGNAL(accepted()));
+        QVERIFY(openDialog(dialog));
+        key(Qt::Key_Return);
+        key(Qt::Key_Enter, Qt::KeypadModifier);
+        QVERIFY2(dialog->property("visible").toBool(), qPrintable(type + " closed on Return"));
+        QQuickItem* cancel = dialogButton(dialog, QStringLiteral("Cancel"));
+        QVERIFY(cancel);
+        cancel->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        key(Qt::Key_Return);
+        QVERIFY2(dialog->property("visible").toBool(), qPrintable(type + " closed on Return on its focused Cancel"));
+        QCOMPARE(rejected.size(), 0);
+        QCOMPARE(accepted.size(), 0);
+        QMetaObject::invokeMethod(dialog, "close");
+        QVERIFY(closed(dialog));
+    }
+
+    // What's New: Return does nothing (no accept button), as before.
+    {
+        QScopedPointer<QQuickItem> scene(createScene(kWhatsNewScene, QStringLiteral("settings_chrome_test_whatsnew_scene.qml")));
+        QVERIFY(scene);
+        QObject* dialog = scene->property("dialog").value<QObject*>();
+        QVERIFY(dialog);
+        dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"), QVariantList(), 1) });
+        QVERIFY(openDialog(dialog));
+        key(Qt::Key_Return);
+        QVERIFY2(dialog->property("visible").toBool(), "Return closed What's New");
+        QMetaObject::invokeMethod(dialog, "close");
+        QVERIFY(closed(dialog));
+    }
+    m_window->contentItem()->forceActiveFocus();
+    settle();
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

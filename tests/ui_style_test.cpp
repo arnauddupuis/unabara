@@ -346,6 +346,7 @@ private slots:
     void attachedToolTips();
     void menuRowsKeysAndFocus();
     void dialogsCentreAndCommit();
+    void dialogReturnPressesTheAcceptButton();
     void everyUsedControlTypeHasAFile();
     void styleSourcesFollowTheRules();
 
@@ -2796,6 +2797,217 @@ void UiStyleTest::dialogsCentreAndCommit()
     QVERIFY(closed(centerIn));
 
     // None of the site forms produced a warning (positioner conflicts).
+    QVERIFY2(g_warnings.size() == warningsBefore, qPrintable(g_warnings.mid(warningsBefore).join(QLatin1Char('\n'))));
+    moveMouseAway();
+    clearFocus();
+}
+
+// Return / keypad Enter in a dialog = a click on its accept button (the
+// highlighted Accept / Yes one), when that button is enabled — from the
+// opening on, from a check box, after a Tab. A control that uses Return
+// itself keeps it and the dialog does NOT also accept: a field whose
+// onAccepted accepts (the Save-preset name: ONE accept), a SpinBox
+// committing typed text, an open ComboBox list, a focused button that is
+// not the accept one. A held Return (auto-repeat) accepts nothing; a dialog
+// without an accept button (Cancel only: the progress dialogs) ignores it.
+void UiStyleTest::dialogReturnPressesTheAcceptButton()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    moveMouseAway();
+    clearFocus();
+    const qsizetype warningsBefore = g_warnings.size();
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 0; y: 0; width: 10; height: 10
+    property alias form: form
+    property alias cancelOnly: cancelOnly
+    Dialog {
+        id: form
+        title: "Form"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int acceptedCount: 0
+        property int rejectedCount: 0
+        onAccepted: acceptedCount++
+        onRejected: rejectedCount++
+        function okButton() { return standardButton(Dialog.Ok) }
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        Column {
+            spacing: 4
+            TextField { objectName: "field"; width: 200; onAccepted: form.accept() }
+            SpinBox { objectName: "spin"; editable: true; from: 1; to: 99; value: 5 }
+            ComboBox { objectName: "combo"; model: ["one", "two", "three"] }
+            CheckBox { objectName: "check"; text: "Remember" }
+            Button { objectName: "other"; text: "Other" }
+        }
+    }
+    Dialog {
+        id: cancelOnly
+        title: "Working"
+        modal: true
+        closePolicy: Popup.NoAutoClose
+        standardButtons: Dialog.Cancel
+        property int rejectedCount: 0
+        onRejected: rejectedCount++
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        property bool extraLine: false
+        Column {
+            width: parent.width
+            Label { text: "Busy" }
+            Label { text: "One more line"; visible: cancelOnly.extraLine }
+        }
+    }
+}
+)QML"));
+    QVERIFY(probe);
+    QObject* form = probe->property("form").value<QObject*>();
+    QObject* cancelOnly = probe->property("cancelOnly").value<QObject*>();
+    QVERIFY(form && cancelOnly);
+    QQuickItem* content = form->property("contentItem").value<QQuickItem*>();
+    QQuickItem* field = findItem(content, QStringLiteral("field"));
+    QQuickItem* spin = findItem(content, QStringLiteral("spin"));
+    QQuickItem* combo = findItem(content, QStringLiteral("combo"));
+    QQuickItem* check = findItem(content, QStringLiteral("check"));
+    QQuickItem* other = findItem(content, QStringLiteral("other"));
+    auto* ok = qobject_cast<QQuickItem*>(returnedObject(form, "okButton"));
+    auto* cancel = qobject_cast<QQuickItem*>(returnedObject(form, "cancelButton"));
+    QVERIFY(field && spin && combo && check && other && ok && cancel);
+    const auto open = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "open");
+        const bool up = QTest::qWaitFor([d] { return d->property("opened").toBool(); }, 3000);
+        settle();
+        return up;
+    };
+    const auto isOpen = [](QObject* d) { return d->property("visible").toBool(); };
+    const auto closed = [](QObject* d) {
+        return QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+    };
+    const auto accepted = [form] { return form->property("acceptedCount").toInt(); };
+    const auto key = [&](Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+        QTest::keyClick(m_window, k, m);
+        settle();
+    };
+    const auto shut = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "close");
+        QVERIFY(closed(d));
+    };
+
+    // Return right at the opening (nothing focused by hand), then keypad
+    // Enter: each accepts once.
+    QVERIFY(open(form));
+    key(Qt::Key_Return);
+    QVERIFY2(closed(form), "Return at the opening does not accept");
+    QCOMPARE(accepted(), 1);
+    QVERIFY(open(form));
+    key(Qt::Key_Enter, Qt::KeypadModifier);
+    QVERIFY2(closed(form), "keypad Enter does not accept");
+    QCOMPARE(accepted(), 2);
+    // From a check box (Return is not its key): accepts.
+    QVERIFY(open(form));
+    check->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Return);
+    QVERIFY2(closed(form), "Return on a check box does not accept");
+    QCOMPARE(accepted(), 3);
+    // A field whose onAccepted accepts the dialog: ONE accept, not two.
+    QVERIFY(open(form));
+    field->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_X);
+    key(Qt::Key_Return);
+    QVERIFY(closed(form));
+    QCOMPARE(accepted(), 4);
+    // A SpinBox commits its typed text on Return; the dialog stays.
+    QVERIFY(open(form));
+    typeInto(spin, QStringLiteral("42"));
+    key(Qt::Key_Return);
+    QCOMPARE(spin->property("value").toInt(), 42);
+    QVERIFY2(isOpen(form), "Return in a SpinBox also accepted the dialog");
+    QCOMPARE(accepted(), 4);
+    // An open ComboBox list takes Return (it picks the row); the dialog stays.
+    combo->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    QObject* list = combo->property("popup").value<QObject*>();
+    QVERIFY(list);
+    QMetaObject::invokeMethod(list, "open");
+    QTRY_VERIFY(list->property("opened").toBool());
+    key(Qt::Key_Down);
+    key(Qt::Key_Return);
+    QTRY_VERIFY(!list->property("visible").toBool());
+    QCOMPARE(combo->property("currentIndex").toInt(), 1);
+    QVERIFY2(isOpen(form), "Return in an open ComboBox list also accepted the dialog");
+    QCOMPARE(accepted(), 4);
+    // A focused button that is not the accept one: Return does not accept
+    // (Cancel, or any other button of the content).
+    for (QQuickItem* b : { cancel, other }) {
+        b->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        key(Qt::Key_Return);
+        QVERIFY2(isOpen(form), qPrintable(QStringLiteral("Return on the focused %1 accepted the dialog")
+                                              .arg(b->property("text").toString())));
+    }
+    QCOMPARE(accepted(), 4);
+    QCOMPARE(form->property("rejectedCount").toInt(), 0);
+    // The accept button disabled: nothing.
+    ok->setEnabled(false);
+    check->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Return);
+    QVERIFY2(isOpen(form), "Return accepted through a disabled OK");
+    ok->setEnabled(true);
+    // A held Return (auto-repeat) accepts nothing.
+    {
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
+        QCoreApplication::sendEvent(m_window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
+        QCoreApplication::sendEvent(m_window, &release);
+        settle();
+    }
+    QVERIFY2(isOpen(form), "an auto-repeated Return accepted the dialog");
+    QCOMPARE(accepted(), 4);
+    // ...also with the keyboard on OK itself (the footer's own handling).
+    ok->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    {
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
+        QCoreApplication::sendEvent(m_window, &press);
+        QKeyEvent release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"), true);
+        QCoreApplication::sendEvent(m_window, &release);
+        settle();
+    }
+    QVERIFY2(isOpen(form), "an auto-repeated Return on OK accepted the dialog");
+    QCOMPARE(accepted(), 4);
+    shut(form);
+    QCOMPARE(accepted(), 4);
+
+    // No accept button (Cancel only): Return neither cancels nor closes,
+    // at the opening or on the focused Cancel.
+    auto* onlyCancel = qobject_cast<QQuickItem*>(returnedObject(cancelOnly, "cancelButton"));
+    QVERIFY(onlyCancel);
+    QVERIFY(open(cancelOnly));
+    key(Qt::Key_Return);
+    key(Qt::Key_Enter, Qt::KeypadModifier);
+    QVERIFY2(isOpen(cancelOnly), "Return closed a dialog without an accept button");
+    onlyCancel->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Return);
+    QVERIFY2(isOpen(cancelOnly), "Return on the focused Cancel closed the dialog");
+    QCOMPARE(cancelOnly->property("rejectedCount").toInt(), 0);
+    // The style's content item (the one that takes Return) still sizes the
+    // dialog to its single child, also when that child grows (the video
+    // progress dialog's batch line).
+    const qreal before = cancelOnly->property("height").toReal();
+    cancelOnly->setProperty("extraLine", true);
+    settle();
+    QVERIFY2(cancelOnly->property("height").toReal() > before, "the dialog does not grow with its content");
+    cancelOnly->setProperty("extraLine", false);
+    settle();
+    QCOMPARE(cancelOnly->property("height").toReal(), before);
+    shut(cancelOnly);
+
     QVERIFY2(g_warnings.size() == warningsBefore, qPrintable(g_warnings.mid(warningsBefore).join(QLatin1Char('\n'))));
     moveMouseAway();
     clearFocus();

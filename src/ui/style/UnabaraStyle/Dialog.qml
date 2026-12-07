@@ -23,6 +23,25 @@ import UnabaraTheme
 // (implicitContentWidth / Height) ignores an explicit contentHeight on
 // 6.8 — the export dialog sets one — and collapsed that dialog to its
 // header and footer on the Qt floor.
+//
+// Return / keypad Enter = a click on the accept button (the highlighted
+// Accept / Yes one of the footer box), when it is enabled. One mechanism
+// for every dialog, in two parts. The footer box takes the key from its own
+// focused button (DialogButtonBox.qml). Everywhere else in the dialog — the
+// content, or the popup itself at the opening — the Shortcut below does,
+// ENABLED only while the dialog is open, its accept button enabled and the
+// keyboard focus inside the dialog on a control that does not use Return
+// itself: not a text field or a SpinBox (their Return commits the typed
+// text; a field whose onAccepted accepts has accepted already), not a
+// ComboBox (its list takes Return), not a button other than the accept one
+// (Return on a focused Cancel must not accept). So it never fires while the
+// dialog is closed, and never takes Return from the main window. A held key
+// (auto-repeat) presses nothing: it would accept the NEXT dialog too. Why
+// not a Keys handler on a parent of the content: the popup's own item takes
+// none, and replacing the content item to have one made Qt 6.8 report a
+// binding loop on the dialog's implicit width under the GTK platform theme
+// (a dialog with no width of its own: Save preset). A site with its own
+// footer (What's New) has no accept button, so no Return.
 T.Dialog {
     id: control
 
@@ -43,6 +62,36 @@ T.Dialog {
 
     padding: 12
     popupType: T.Popup.Item
+
+    // The Return shortcut (see the top of this file).
+    readonly property Item focusedItem: contentItem ? contentItem.Window.activeFocusItem : null
+    readonly property bool acceptEnabled: {
+        const box = control.footer as DialogButtonBox
+        const button = box ? box.acceptButton() : null
+        return button !== null && button.enabled
+    }
+    // Is a Return with the keyboard on `item` the dialog's? The popup's own
+    // item (the focus at the opening) or a control of the content that does
+    // not use the key itself.
+    function returnIsTheDialogs(item) {
+        if (!item || !control.contentItem)
+            return false
+        if (item === control.contentItem.parent)
+            return true
+        if (item instanceof TextInput || item instanceof TextEdit
+                || item instanceof T.ComboBox || item instanceof T.Button)
+            return false
+        for (let p = item; p; p = p.parent)
+            if (p === control.contentItem)
+                return true
+        return false
+    }
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        autoRepeat: false
+        enabled: control.opened && control.acceptEnabled && control.returnIsTheDialogs(control.focusedItem)
+        onActivated: (control.footer as DialogButtonBox).clickAcceptButton()
+    }
 
     background: Rectangle {
         color: Theme.panel

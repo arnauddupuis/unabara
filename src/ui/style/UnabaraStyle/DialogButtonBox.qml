@@ -45,6 +45,47 @@ T.DialogButtonBox {
     // sides are the same sum, taken twice.)
     alignment: naturalRowWidth <= availableWidth + 0.5 ? Qt.AlignRight : 0
 
+    // The accept / yes button (the primary one), or null.
+    function acceptButton() {
+        for (let i = 0; i < count; ++i) {
+            const button = itemAt(i)
+            if (button && button.visible
+                    && (button.T.DialogButtonBox.buttonRole === T.DialogButtonBox.AcceptRole
+                        || button.T.DialogButtonBox.buttonRole === T.DialogButtonBox.YesRole))
+                return button
+        }
+        return null
+    }
+
+    // A click on the accept button when it is enabled (false otherwise). A
+    // click, not accept(): a site's footer onAccepted (the export dialog's)
+    // runs as for a mouse click.
+    function clickAcceptButton() {
+        const button = acceptButton()
+        if (!button || !button.enabled)
+            return false
+        button.click()
+        return true
+    }
+
+    // Return / keypad Enter on a button of this row (the rest of a dialog:
+    // Dialog.qml's shortcut): the accept button's click — not from another
+    // focused button (Return on a focused Cancel must not accept), not for a
+    // held key (auto-repeat: it would accept the NEXT dialog too). Where the
+    // platform presses a focused button with Return (GTK), the button takes
+    // the key first and this never runs: one click either way.
+    function pressAcceptButton(event) {
+        if (event.isAutoRepeat)
+            return
+        const focused = Window.activeFocusItem
+        if (focused instanceof T.Button && focused !== acceptButton())
+            return
+        if (clickAcceptButton())
+            event.accepted = true
+    }
+    Keys.onReturnPressed: (event) => control.pressAcceptButton(event)
+    Keys.onEnterPressed: (event) => control.pressAcceptButton(event)
+
     delegate: Button {
         highlighted: T.DialogButtonBox.buttonRole === T.DialogButtonBox.AcceptRole
                      || T.DialogButtonBox.buttonRole === T.DialogButtonBox.YesRole

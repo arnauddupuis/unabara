@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Progress of a video export: main.qml opens it, feeds `value` (0-100) and
@@ -70,7 +71,10 @@ Dialog {
                     width: Math.min(30, exportProgressBar.width / 10) // Make width proportional but not too wide
                     height: Math.min(4, parent.height * 0.5)
                     radius: height / 2 // Rounded corners to match progress bar
-                    color: Qt.rgba(1, 1, 1, 0.25) // Subtle white with low opacity
+                    // Theme.text: it shows on the bar's track and on its
+                    // fill, in light and dark (white at 25 % vanished on
+                    // the light tracks).
+                    color: Theme.text
                     visible: parent.value > 0 && parent.value < 1.0
                     y: (parent.height - height) / 2
                     

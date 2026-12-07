@@ -1331,8 +1331,8 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: fileDropArea.containsDrag
-            color: "#66000000"
-            border.color: "#ff8c00"
+            color: Theme.scrim
+            border.color: Theme.video
             border.width: 3
 
             Label {

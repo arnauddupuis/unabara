@@ -86,6 +86,9 @@ private slots:
     // Chunk 7, pass L: the look of the Settings tab and the dialogs.
     void settingsLookFollowsTheTheme();
     void exportDialogSpeaksTheTabsVocabulary();
+    void messageBoxGrowsWithItsMessage();
+    void pulseTrackFlashAndVeilFollowTheTheme();
+    void whatsNewKeepsAMarginInASmallWindow();
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
     void selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow();
 
@@ -1165,8 +1168,9 @@ void SettingsChromeTest::checkEscapeAndOutsideClick(QObject* dialog, bool reject
     QCOMPARE(accepted.size(), 0);
 }
 
-// The message box: 400 x 200, its title and message as set, OK accepts and
-// closes; Escape and a click outside reject it.
+// The message box: 400 wide and as tall as its message (pass L, L3: no
+// fixed 200 px — a long message ran under OK), its title and message as
+// set, OK accepts and closes; Escape and a click outside reject it.
 void SettingsChromeTest::infoDialogKeepsItsContract()
 {
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
@@ -1181,7 +1185,8 @@ void SettingsChromeTest::infoDialogKeepsItsContract()
     QVERIFY(dialog->property("modal").toBool());
     QVERIFY(openDialog(dialog));
     QCOMPARE(dialog->property("width").toReal(), 400.0);
-    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    QVERIFY2(dialog->property("height").toReal() < 200.0, "the message box still has its fixed 200 px height");
     QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
     QQuickItem* text = withText(content, "QQuickLabel", QStringLiteral("Unsupported file format: junk.ssrf"));
     QVERIFY2(text && text->isVisible(), "the message is not shown");
@@ -1253,7 +1258,8 @@ void SettingsChromeTest::updateDialogKeepsItsContract()
     QDesktopServices::unsetUrlHandler(QStringLiteral("unabara-test"));
 }
 
-// The image-export progress: 400 x 200, the bar follows `value` (0-100),
+// The image-export progress: 400 wide and as tall as its content (pass L,
+// L3: no fixed 200 px), the bar follows `value` (0-100),
 // Cancel rejects (main.qml stops the exporter there); Escape and a click
 // outside do nothing.
 void SettingsChromeTest::exportProgressDialogKeepsItsContract()
@@ -1269,7 +1275,8 @@ void SettingsChromeTest::exportProgressDialogKeepsItsContract()
     dialog->setProperty("value", 40);
     QVERIFY(openDialog(dialog));
     QCOMPARE(dialog->property("width").toReal(), 400.0);
-    QCOMPARE(dialog->property("height").toReal(), 200.0);
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    QVERIFY2(dialog->property("height").toReal() < 200.0, "the image-export progress still has its fixed 200 px height");
     QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
     QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Generating overlay images...")));
     QQuickItem* bar = firstOfClass(content, "QQuickProgressBar");
@@ -2146,6 +2153,181 @@ void SettingsChromeTest::exportDialogSpeaksTheTabsVocabulary()
     QVERIFY(footer.indexOf(QLatin1String("\n        }\n")) > 0);
     QVERIFY2(!footer.left(footer.indexOf(QLatin1String("\n        }\n"))).contains(QRegularExpression(QStringLiteral("^\\s*padding:"), QRegularExpression::MultilineOption)),
              "the export dialog's footer keeps its own padding");
+}
+
+// L3. The message box grows with its message: the Template Error text
+// (four source lines, six at 400 px) ends above the footer instead of
+// running under OK; a one-line message does not float in a 200 px box (its
+// text starts at the top of the content).
+void SettingsChromeTest::messageBoxGrowsWithItsMessage()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("InfoDialog", scene);
+    QVERIFY(dialog);
+    dialog->setProperty("title", QStringLiteral("Template Error"));
+    const QString shortText = QStringLiteral("Unsupported file format: junk.ssrf");
+    const QString longText = QStringLiteral("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable.")
+                                 .arg(QStringLiteral("/home/diver/.config/UnabaraProject/Unabara/templates/Club shared template (broken export).utp"));
+    qreal shortHeight = 0;
+    for (const QString& message : { shortText, longText }) {
+        dialog->setProperty("message", message);
+        QVERIFY(openDialog(dialog));
+        QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+        QQuickItem* footer = dialog->property("footer").value<QQuickItem*>();
+        QQuickItem* text = withText(content, "QQuickLabel", message);
+        QVERIFY(text && footer);
+        const qreal textTop = text->mapToScene(QPointF(0, 0)).y();
+        const qreal textBottom = text->mapToScene(QPointF(0, text->height())).y();
+        const qreal contentTop = content->mapToScene(QPointF(0, 0)).y();
+        const qreal footerTop = footer->mapToScene(QPointF(0, 0)).y();
+        QVERIFY2(textBottom <= footerTop, qPrintable(QStringLiteral("the message ends at %1, the footer starts at %2").arg(textBottom).arg(footerTop)));
+        QVERIFY2(qAbs(textTop - contentTop) < 1, qPrintable(QStringLiteral("the message starts %1 px below the content's top").arg(textTop - contentTop)));
+        QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+        if (message == shortText)
+            shortHeight = dialog->property("height").toReal();
+        else
+            QVERIFY2(dialog->property("height").toReal() > shortHeight + 60, "the box does not grow with a six-line message");
+        qInfo("message box: %d lines -> %.0f px high", text->property("lineCount").toInt(), dialog->property("height").toReal());
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+    }
+}
+
+// L3. The video-export progress pulse, What's New's reading-progress track,
+// the "Show me" frame and the drop veil take their colours from Theme, in
+// all six looks x schemes: the pulse is Theme.text (white at 25 % vanished
+// on the light tracks: 1.10:1), visible on the bar's track AND on its fill;
+// the track Theme.border with a Theme.accent fill (as the style's
+// ProgressBar); the "Show me" frame Theme.brand (#3498db in every palette);
+// the veil Theme.scrim with a Theme.video frame (#ff8c00, the old literal) —
+// main.qml is pinned at the source, it cannot be loaded here.
+void SettingsChromeTest::pulseTrackFlashAndVeilFollowTheTheme()
+{
+    QScopedPointer<QQuickItem> progressScene;
+    QObject* progress = createDialog("VideoExportProgressDialog", progressScene);
+    QVERIFY(progress);
+    progress->setProperty("value", 42);
+    QVERIFY(openDialog(progress));
+    QQuickItem* bar = firstOfClass(progress->property("contentItem").value<QQuickItem*>(), "QQuickProgressBar");
+    QVERIFY(bar);
+    QQuickItem* pulse = nullptr;
+    for (QQuickItem* it : bar->childItems())
+        if (it->inherits("QQuickRectangle"))
+            pulse = it;
+    QVERIFY(pulse && pulse->isVisible());
+
+    QScopedPointer<QQuickItem> notesScene(createScene(kWhatsNewScene, QStringLiteral("settings_chrome_test_whatsnew_scene.qml")));
+    QVERIFY(notesScene);
+    QObject* notes = notesScene->property("dialog").value<QObject*>();
+    QVERIFY(notes);
+    notes->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"), QVariantList(), 40),
+                                                  release(QStringLiteral("9.8.0"), QVariantList(), 40) });
+
+    QScopedPointer<QQuickItem> flash(loadAppFile(QStringLiteral("ShowMeFlash.qml"), 10, 10));
+    QVERIFY(flash);
+
+    for (const UiGallery::Combo& c : UiGallery::allCombos()) {
+        setLookAndScheme(c.look, c.scheme);
+        settle();
+        const QString combo = c.look + QLatin1Char('-') + c.scheme;
+        const auto token = [&](const char* name) { return m_theme->property(name).value<QColor>(); };
+        // The pulse.
+        const QColor ink = pulse->property("color").value<QColor>();
+        QVERIFY2(ink == token("text"), qPrintable(combo + QStringLiteral(": the pulse is %1, not Theme.text").arg(ink.name(QColor::HexArgb))));
+        const double onTrack = contrastRatio(ink, token("border"));
+        const double onFill = contrastRatio(ink, token("accent"));
+        qInfo("%s: pulse %s on the track %s %.2f:1, on the fill %s %.2f:1", qPrintable(combo), qPrintable(ink.name()),
+              qPrintable(token("border").name()), onTrack, qPrintable(token("accent").name()), onFill);
+        QVERIFY2(onTrack >= 1.5 && onFill >= 1.5, qPrintable(combo + QStringLiteral(": the pulse is hard to see")));
+        // What's New's reading-progress track (shown: the notes overflow).
+        QVERIFY(openDialog(notes));
+        QQuickItem* track = nullptr;
+        for (QQuickItem* it : descendants(notes->property("footer").value<QQuickItem*>()))
+            if (it->inherits("QQuickRectangle") && qFuzzyCompare(it->property("radius").toReal(), 3.0)
+                    && it->parentItem()->inherits("QQuickRowLayout"))
+                track = it;
+        QVERIFY(track && track->isVisible());
+        QQuickItem* fill = nullptr;
+        for (QQuickItem* it : track->childItems())
+            if (it->inherits("QQuickRectangle"))
+                fill = it;
+        QVERIFY(fill);
+        QVERIFY2(track->property("color").value<QColor>() == token("border"),
+                 qPrintable(combo + QStringLiteral(": the reading track is %1, not Theme.border").arg(track->property("color").value<QColor>().name())));
+        QVERIFY2(fill->property("color").value<QColor>() == token("accent"),
+                 qPrintable(combo + QStringLiteral(": the reading fill is %1, not Theme.accent").arg(fill->property("color").value<QColor>().name())));
+        QMetaObject::invokeMethod(notes, "close");
+        QTRY_VERIFY(!notes->property("visible").toBool());
+        // The "Show me" frame, and the two meaning colours the veil uses.
+        QVERIFY2(flash->property("border").value<QObject*>()->property("color").value<QColor>() == token("brand"),
+                 qPrintable(combo + QStringLiteral(": the \"Show me\" frame is not Theme.brand")));
+        QVERIFY2(token("brand") == QColor(QStringLiteral("#3498db")), qPrintable(combo + QStringLiteral(": Theme.brand is ") + token("brand").name()));
+        QVERIFY2(token("video") == QColor(QStringLiteral("#ff8c00")), qPrintable(combo + QStringLiteral(": Theme.video is ") + token("video").name()));
+        QCOMPARE(token("scrim").name(QColor::HexArgb), QStringLiteral("#80000000"));
+    }
+    QMetaObject::invokeMethod(progress, "close");
+    QTRY_VERIFY(!progress->property("visible").toBool());
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+
+    // The veil (source pin): the scrim, a 3 px video-orange frame, its text.
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    static const QRegularExpression veil(QStringLiteral(
+        "Rectangle \\{\\s*anchors\\.fill: parent\\s*visible: fileDropArea\\.containsDrag\\s*color: Theme\\.scrim\\s*"
+        "border\\.color: Theme\\.video\\s*border\\.width: 3\\s*Label \\{\\s*anchors\\.centerIn: parent\\s*"
+        "text: qsTr\\(\"Drop dive logs or videos to import\"\\)\\s*color: \"white\""));
+    QCOMPARE(main.count(veil), 1);
+}
+
+// L3. What's New keeps 20 px to the window's edges in the 960 x 600 minimum
+// window (it touched both edges), and keeps its size where it fits.
+void SettingsChromeTest::whatsNewKeepsAMarginInASmallWindow()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("dark"));
+    QScopedPointer<QQuickItem> scene(createScene(kWhatsNewScene, QStringLiteral("settings_chrome_test_whatsnew_scene.qml")));
+    QVERIFY(scene);
+    QObject* dialog = scene->property("dialog").value<QObject*>();
+    QVERIFY(dialog);
+    const QSize was = m_window->size();
+    const auto box = [&] {
+        auto* popup = dialog->property("contentItem").value<QQuickItem*>()->parentItem();
+        return popup->mapRectToScene(QRectF(0, 0, popup->width(), popup->height()));
+    };
+    // Short notes in the big window: as tall as its content.
+    dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"), QVariantList(), 2) });
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    // Long notes: 680 (its cap) where it fits...
+    dialog->setProperty("releases", QVariantList { release(QStringLiteral("9.9.0"), QVariantList(), 40),
+                                                   release(QStringLiteral("9.8.0"), QVariantList(), 40) });
+    m_window->resize(1280, 1024);
+    QTRY_COMPARE(m_window->height(), 1024);
+    QVERIFY(openDialog(dialog));
+    QCOMPARE(box().height(), 680.0);
+    QCOMPARE(box().width(), 560.0);
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    // ...and 20 px clear of every edge of the 960 x 600 minimum window.
+    m_window->resize(960, 600);
+    QTRY_COMPARE(m_window->height(), 600);
+    settle();
+    QVERIFY(openDialog(dialog));
+    const QRectF r = box();
+    qInfo("What's New in 960 x 600: %.0f,%.0f %.0f x %.0f", r.x(), r.y(), r.width(), r.height());
+    QVERIFY2(r.top() >= 20 && r.bottom() <= 600 - 20 && r.left() >= 20 && r.right() <= 960 - 20,
+             qPrintable(QStringLiteral("What's New at %1,%2 %3 x %4 in a 960 x 600 window").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
+    QCOMPARE(r.width(), 560.0);
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    m_window->resize(was);
+    QTRY_COMPARE(m_window->size(), was);
+    settle();
+    m_window->contentItem()->forceActiveFocus();
+    settle();
 }
 
 // L0. In the real app the error box and Select Dive open right after Qt's

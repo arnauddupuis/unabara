@@ -136,8 +136,9 @@ const QStringList kChromeMigrated = {
     QStringLiteral("VideoExportProgressDialog.qml"),
     QStringLiteral("TemplateColorsDialog.qml"),
     QStringLiteral("DiveSelectionDialog.qml"),
-    // chunk 7, pass L: the Settings tab.
+    // chunk 7, pass L: the Settings tab and the release notes.
     QStringLiteral("SettingsPanel.qml"),
+    QStringLiteral("WhatsNewDialog.qml"),
 };
 
 // Every src/ui/qml file chunk 5 migrated (its seven files and the app
@@ -168,7 +169,7 @@ const QStringList kChunk7Files = {
     QStringLiteral("InfoDialog.qml"),        QStringLiteral("UpdateDialog.qml"),
     QStringLiteral("ExportProgressDialog.qml"), QStringLiteral("VideoExportProgressDialog.qml"),
     QStringLiteral("TemplateColorsDialog.qml"), QStringLiteral("DiveSelectionDialog.qml"),
-    QStringLiteral("SettingsPanel.qml"),
+    QStringLiteral("SettingsPanel.qml"),     QStringLiteral("WhatsNewDialog.qml"),
 };
 
 // Colour literals a migrated file may still hold, each with its exact count
@@ -180,11 +181,10 @@ struct Allowed {
     const char* reason;
 };
 const Allowed kAllowed[] = {
-    { "main.qml", "\"#66000000\"", 1, "chunk 7: drop-target veil (40 % black; Theme.scrim is 50 %)" },
-    { "main.qml", "\"#ff8c00\"", 1, "chunk 7: drop-target frame" },
-    { "main.qml", "\"white\"", 1, "chunk 7: drop-target text, on the veil" },
-    { "VideoExportProgressDialog.qml", "Qt.rgba(1, 1, 1, 0.25)", 1, "chunk 7: export progress pulse" },
-    { "ShowMeFlash.qml", "\"#3498db\"", 1, "chunk 7: \"Show me\" flash frame" },
+    // The drop-target veil's text lies on Theme.scrim (50 % black) over the
+    // window, light or dark: it must be light in both schemes, and no token
+    // is (text / textOnAccent / sunken flip with the scheme).
+    { "main.qml", "\"white\"", 1, "drop-target text on the scrim: light in both schemes, which no token is" },
     // Template data: what the editor shows / the canvas cell draws while the
     // generator (or the model) gives no colour; the overlay's own defaults.
     { "OverlayEditor.qml", "\"white\"", 2, "template data: label / data colour without a generator" },
@@ -541,6 +541,11 @@ void AppChromeTest::appChromeUsesThemeTokens()
     for (const Allowed& a : kAllowed)
         if (!kChromeMigrated.contains(QLatin1String(a.file)))
             failures << QStringLiteral("allow-list entry for %1, which is not in kChromeMigrated").arg(a.file);
+    // "chunk N" marked a literal as waiting for that chunk: chunk 7 was the
+    // last one with such entries, and its pass L took or reasoned them all.
+    for (const Allowed& a : kAllowed)
+        if (QLatin1String(a.reason).contains(QLatin1String("chunk 7")))
+            failures << QStringLiteral("allow-list entry %1 %2 still waits for chunk 7").arg(a.file, a.literal);
     // The list only grows: no chunk-5 file may drop off it.
     for (const QString& name : kChunk5Files)
         if (!kChromeMigrated.contains(name))

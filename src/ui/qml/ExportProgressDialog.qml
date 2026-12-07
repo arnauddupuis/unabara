@@ -14,7 +14,8 @@ Dialog {
     closePolicy: Popup.NoAutoClose
     standardButtons: Dialog.Cancel
     width: 400
-    height: 200
+    // No explicit height: as tall as its content (the progress line and
+    // the bar), as the video-export progress is.
     
     property int value: 0
     

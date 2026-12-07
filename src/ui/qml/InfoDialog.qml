@@ -4,7 +4,9 @@ import QtQuick.Layouts
 
 /**
  * The app's message box (import, template and export errors): main.qml
- * sets `title` and `message`, then calls open().
+ * sets `title` and `message`, then calls open(). 400 px wide and as tall as
+ * its message (no fixed height: a long one ran under OK, a short one
+ * floated in the middle of a 200 px box).
  */
 Dialog {
     id: messageDialog
@@ -13,7 +15,6 @@ Dialog {
     modal: true
     standardButtons: Dialog.Ok
     width: 400
-    height: 200
 
     ColumnLayout {
         anchors.fill: parent

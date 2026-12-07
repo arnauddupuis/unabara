@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import UnabaraTheme
 
 // The What's New "Show me" highlight: a blue frame pulsing slowly twice
 // over ~2 seconds around a target item, then gone. It lives in the window's
@@ -18,7 +19,7 @@ Rectangle {
     visible: false
     opacity: 0
     color: "transparent"
-    border.color: "#3498db"
+    border.color: Theme.brand
     border.width: 4
     radius: 4
     z: 1000

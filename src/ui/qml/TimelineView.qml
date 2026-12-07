@@ -919,6 +919,12 @@ Item {
                             suppressClick = true;
                         if (pendingActivateIndex >= 0) {
                             if (Math.abs(mouseEvent.x - pressX) <= dragThreshold) {
+                                // Take the focus FIRST, as the clip strip's
+                                // cards do: a field holding half-typed text
+                                // (the Video Inspector's, or Video Offset
+                                // above) commits it to the clip it was typed
+                                // for, not to the one activated here.
+                                root.forceActiveFocus();
                                 clipList.activeIndex = pendingActivateIndex;
                                 suppressClick = true;
                             }

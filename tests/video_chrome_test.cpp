@@ -187,6 +187,7 @@ private slots:
     void clipStripKeepsItsContract();
     void clipStripShowsEveryClipState();
     void clipStripHintStaysInTheStrip();
+    void cardClickCommitsAHalfTypedFieldToItsClip();
     void videoPlayerChromeFollowsTheTheme();
     void videoPlayerKeepsItsContract();
     void videoOverlayItemMatchesTheExport();
@@ -779,6 +780,89 @@ void VideoChromeTest::clipStripHintStaysInTheStrip()
         QCOMPARE(hex(hint->property("color")), hex(m_theme->property("dim")));
     }
     strip->setProperty("diveLoaded", true);
+}
+
+// A click on a card switches the clip every Video Inspector field edits.
+// The card is a bare MouseArea, so the click must take the keyboard focus
+// FIRST: a half-typed field then commits, as on Tab, to the clip it was
+// typed for — and not, at its next focus loss, to the clip that became
+// active. Two fields stand for the inspector's: the real PercentField.qml
+// showing the SAME value whatever clip is active (the case in which nothing
+// re-displays on the switch; placements are equal after a template load)
+// and a TextField that commits on editingFinished, as "Dive time at this
+// frame" does. Each commit is logged with the clip that was active then.
+void VideoChromeTest::cardClickCommitsAHalfTypedFieldToItsClip()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    useProber(false);
+    removeAllClips();
+    QVERIFY(addClip(QStringLiteral("GX010051.MP4")) && addClip(QStringLiteral("GX010052.MP4")));
+    m_clips->setActiveIndex(0);
+    QScopedPointer<QQuickItem> scene(createScene(
+        "import QtQuick\nimport QtQuick.Controls\n"
+        "Item {\n"
+        "    id: scene\n"
+        "    width: 900; height: 220\n"
+        "    property alias strip: strip\n"
+        "    property alias percent: percent\n"
+        "    property alias plain: plain\n"
+        "    property string log: \"\"\n"
+        "    ClipStrip { id: strip; x: 0; y: 0; width: parent.width }\n"
+        "    PercentField {\n"
+        "        id: percent; x: 0; y: 130; width: 100\n"
+        "        modelValue: 10\n"
+        "        onCommitted: function(value) { scene.log += clipList.activeIndex + \":\" + value + \";\" }\n"
+        "    }\n"
+        "    TextField {\n"
+        "        id: plain; x: 200; y: 130; width: 100\n"
+        "        onEditingFinished: scene.log += clipList.activeIndex + \":\" + text + \";\"\n"
+        "    }\n"
+        "}\n",
+        QStringLiteral("video_chrome_test_switch_scene.qml"), videoContext()));
+    QVERIFY(scene);
+    auto* strip = scene->property("strip").value<QQuickItem*>();
+    auto* percent = scene->property("percent").value<QQuickItem*>();
+    auto* plain = scene->property("plain").value<QQuickItem*>();
+    QVERIFY(strip && percent && plain);
+    const QList<QQuickItem*> cards = cardsOf(strip);
+    QCOMPARE(cards.size(), 2);
+
+    // "70" typed for clip 0, no Enter; then a click on the other card
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(percent).toPoint());
+    QTRY_VERIFY(percent->hasActiveFocus());
+    QVERIFY(QMetaObject::invokeMethod(percent, "selectAll"));
+    typeText(m_window, QStringLiteral("70"));
+    QCOMPARE(scene->property("log").toString(), QString()); // typing commits nothing
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cards.at(1)).toPoint());
+    QCOMPARE(m_clips->activeIndex(), 1);
+    QVERIFY2(!percent->hasActiveFocus(), "the field kept the keyboard focus through the clip switch");
+    QCOMPARE(scene->property("log").toString(), QStringLiteral("0:70;"));
+
+    // the same with a field that commits on editingFinished, back to card 0
+    scene->setProperty("log", QString());
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(plain).toPoint());
+    QTRY_VERIFY(plain->hasActiveFocus());
+    typeText(m_window, QStringLiteral("12:15"));
+    QCOMPARE(scene->property("log").toString(), QString());
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cards.at(0)).toPoint());
+    QCOMPARE(m_clips->activeIndex(), 0);
+    QVERIFY2(!plain->hasActiveFocus(), "the field kept the keyboard focus through the clip switch");
+    QCOMPARE(scene->property("log").toString(), QStringLiteral("1:12:15;"));
+
+    // a click on the card that is active already commits too, and switches nothing
+    scene->setProperty("log", QString());
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(percent).toPoint());
+    QTRY_VERIFY(percent->hasActiveFocus());
+    QVERIFY(QMetaObject::invokeMethod(percent, "selectAll"));
+    typeText(m_window, QStringLiteral("35"));
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(cards.at(0)).toPoint());
+    QCOMPARE(m_clips->activeIndex(), 0);
+    QCOMPARE(scene->property("log").toString(), QStringLiteral("0:35;"));
+
+    scene.reset();
+    removeAllClips();
 }
 
 // ── the player (VideoSyncPlayer.qml, on the stand-in QtMultimedia) ──────

@@ -492,10 +492,20 @@ Rectangle {
                 // their tooltips/editing keep working.
                 z: -1
                 onClicked: function(mouse) {
-                    if (mouse.button === Qt.RightButton)
+                    if (mouse.button === Qt.RightButton) {
                         cardMenu.popup()
-                    else
+                    } else {
+                        // Take the focus FIRST: an inspector field may hold
+                        // half-typed text (the percent fields, "Dive time at
+                        // this frame": they commit on Enter or focus loss).
+                        // This MouseArea-driven click would not move the
+                        // focus by itself, so the pending text would later
+                        // be applied to the clip activated below.
+                        // forceActiveFocus() commits it, synchronously, to
+                        // the clip it was typed for.
+                        root.forceActiveFocus()
                         clipList.activeIndex = card.index
+                    }
                 }
             }
 

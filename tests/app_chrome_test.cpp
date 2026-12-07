@@ -414,6 +414,7 @@ private slots:
     void timelinePaintsADiveThatNeverLeavesTheSurface();
     void timelineCanvasRepaintsOnEverySwitch();
     void timelineHorizontalWheelDoesNotZoom();
+    void timelineBandClickTakesTheFocusFirst();
     void toastButtonsNeverTakeFocus();
     void toastFollowsTheTheme();
     void videoSyncPlayerCursorReadsTheSources();
@@ -1161,6 +1162,81 @@ void AppChromeTest::timelineHorizontalWheelDoesNotZoom()
     QCOMPARE(counter.count, 3);
     area->removeEventFilter(&counter);
     QVERIFY(QMetaObject::invokeMethod(timeline, "resetZoom"));
+}
+
+// A clean click on an inactive clip band activates its clip: the clip every
+// Video Inspector field edits. The chart's MouseArea takes no focus by
+// itself, so it must take it BEFORE the switch (see video_chrome_test's
+// cardClickCommitsAHalfTypedFieldToItsClip): a field that still has the
+// focus when the active clip changes commits its half-typed text, at its
+// next focus loss, to the wrong clip.
+void AppChromeTest::timelineBandClickTakesTheFocusFirst()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    // Two clips of this slot's own (earlier slots may have left theirs).
+    VideoClip* first = addClip(QStringLiteral("focus_first.mp4"));
+    VideoClip* second = addClip(QStringLiteral("focus_second.mp4"));
+    QVERIFY(first && second);
+    first->setSyncOffset(300);
+    second->setSyncOffset(2700);
+    m_clips->setActiveIndex(m_clips->indexOfPath(first->path()));
+    settle();
+
+    QScopedPointer<QQuickItem> view(loadAppFile(QStringLiteral("TimelineView.qml"), 1200, 220));
+    QVERIFY(view);
+    auto* canvas = view->findChild<QQuickItem*>(QStringLiteral("timelineCanvas"));
+    QVERIFY(canvas);
+    QQuickItem* area = nullptr;
+    for (QQuickItem* it : descendants(canvas))
+        if (it->inherits("QQuickMouseArea"))
+            area = it;
+    QVERIFY(area);
+    QScopedPointer<QObject> fieldObject(create("import QtQuick\nimport QtQuick.Controls\nTextField { y: 300; width: 120 }\n"));
+    auto* field = qobject_cast<QQuickItem*>(fieldObject.data());
+    QVERIFY(field);
+    settle();
+
+    // A chart x that lies on an inactive band and off the active one, and
+    // the clip the press handler will pick there (the topmost inactive band).
+    QQmlExpression pick(qmlContext(canvas), canvas, QStringLiteral(
+        "(function() {"
+        "  var bands = bandRangesPx(), active = null, i, x;"
+        "  for (i = 0; i < bands.length; i++) if (bands[i].active) active = bands[i];"
+        "  for (x = 2; x < width - 2; x++) {"
+        "    if (active && x >= active.startX && x <= active.endX) continue;"
+        "    for (i = bands.length - 1; i >= 0; i--)"
+        "      if (!bands[i].active && x >= bands[i].startX + 1 && x <= bands[i].endX - 1)"
+        "        return x + \":\" + bands[i].index;"
+        "  }"
+        "  return \"\";"
+        "})()"));
+    const QStringList picked = pick.evaluate().toString().split(QLatin1Char(':'));
+    QVERIFY2(picked.size() == 2, "no inactive band to click on the chart");
+    const int expected = picked.at(1).toInt();
+    QVERIFY(expected != m_clips->activeIndex());
+
+    field->forceActiveFocus();
+    QTRY_VERIFY(field->hasActiveFocus());
+    int switches = 0;
+    bool focusAtSwitch = false;
+    const QMetaObject::Connection watch = connect(m_clips, &ClipListModel::activeIndexChanged, this, [&] {
+        ++switches;
+        focusAtSwitch = field->hasActiveFocus();
+    });
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier,
+                      area->mapToScene(QPointF(picked.at(0).toDouble(), area->height() / 2)).toPoint());
+    disconnect(watch);
+    QCOMPARE(m_clips->activeIndex(), expected);
+    QCOMPARE(switches, 1);
+    QVERIFY2(!focusAtSwitch, "the field still had the keyboard focus when the band click switched the active clip");
+    QVERIFY(!field->hasActiveFocus());
+
+    view.reset();
+    m_clips->removeClip(m_clips->indexOfPath(second->path()));
+    m_clips->removeClip(m_clips->indexOfPath(first->path()));
+    settle();
 }
 
 // ── ToastNotification.qml ────────────────────────────────────────────────

@@ -72,6 +72,7 @@
 
 #include "settings_isolation.h"
 #include "ui_gallery/gallery_support.h"
+#include "app_chrome_harness.h"
 
 #include "include/core/clip_list_model.h"
 #include "include/core/dive_data.h"
@@ -88,6 +89,8 @@ OverlayImageProvider* g_imageProvider = nullptr;
 ProfileImageProvider* g_profileImageProvider = nullptr;
 void OverlayImageProvider::setCurrentTime(double) {}
 void ProfileImageProvider::setCurrentTime(double) {}
+
+using namespace AppChrome;
 
 namespace {
 
@@ -187,132 +190,6 @@ const QStringList kThemeInternals = {
     QStringLiteral("lookId"),
 };
 
-QStringList g_warnings;
-QtMessageHandler g_previousHandler = nullptr;
-
-void recordingHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg)
-{
-    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
-        g_warnings << msg;
-    if (g_previousHandler)
-        g_previousHandler(type, ctx, msg);
-}
-
-void settle()
-{
-    for (int i = 0; i < 2; ++i) {
-        QCoreApplication::processEvents();
-        QTest::qWait(30);
-    }
-}
-
-QString hex(const QVariant& v)
-{
-    const QColor c = v.value<QColor>();
-    return c.alpha() == 255 ? c.name(QColor::HexRgb) : c.name(QColor::HexArgb);
-}
-
-// One source line: its code with comments removed (strings kept, so a
-// "file://" literal does not truncate the line), and the string literals on
-// it (quote character included: "..", '..' or `..`).
-struct SourceLine {
-    QString code;
-    QStringList strings;
-};
-
-// A small lexer, not a line split: comments inside strings and strings
-// inside comments are both handled, and a template literal may span lines.
-QList<SourceLine> readSource(const QString& path, bool* ok)
-{
-    QFile f(path);
-    *ok = f.open(QIODevice::ReadOnly | QIODevice::Text);
-    QList<SourceLine> lines;
-    if (!*ok)
-        return lines;
-    const QString src = QString::fromUtf8(f.readAll());
-    lines.append(SourceLine());
-    enum { Code, LineComment, BlockComment, String } state = Code;
-    QChar quote;
-    QString literal;
-    for (qsizetype i = 0; i < src.size(); ++i) {
-        const QChar c = src.at(i);
-        const QChar next = i + 1 < src.size() ? src.at(i + 1) : QChar();
-        if (c == QLatin1Char('\n')) {
-            if (state == LineComment)
-                state = Code;
-            if (state == String)
-                literal += c;
-            lines.append(SourceLine());
-            continue;
-        }
-        SourceLine& line = lines.last();
-        switch (state) {
-        case Code:
-            if (c == QLatin1Char('/') && next == QLatin1Char('/')) {
-                state = LineComment;
-            } else if (c == QLatin1Char('/') && next == QLatin1Char('*')) {
-                state = BlockComment;
-                ++i;
-            } else {
-                line.code += c;
-                if (c == QLatin1Char('"') || c == QLatin1Char('\'') || c == QLatin1Char('`')) {
-                    state = String;
-                    quote = c;
-                    literal = c;
-                }
-            }
-            break;
-        case LineComment:
-            break;
-        case BlockComment:
-            if (c == QLatin1Char('*') && next == QLatin1Char('/')) {
-                state = Code;
-                ++i;
-            }
-            break;
-        case String:
-            line.code += c;
-            literal += c;
-            if (c == QLatin1Char('\\') && i + 1 < src.size() && next != QLatin1Char('\n')) {
-                line.code += next;
-                literal += next;
-                ++i;
-            } else if (c == quote) {
-                // A multi-line template literal is recorded on its last line.
-                line.strings << literal;
-                state = Code;
-            }
-            break;
-        }
-    }
-    return lines;
-}
-
-QString inner(const QString& literal)
-{
-    return literal.mid(1, literal.size() - 2);
-}
-
-// The body of `function <name>(` in comment-free QML code (strings kept),
-// braces matched; empty when there is no such function.
-QString functionBody(const QString& code, const QString& name)
-{
-    const qsizetype at = code.indexOf(QStringLiteral("function ") + name + QLatin1Char('('));
-    if (at < 0)
-        return {};
-    const qsizetype open = code.indexOf(QLatin1Char('{'), at);
-    if (open < 0)
-        return {};
-    int depth = 0;
-    for (qsizetype i = open; i < code.size(); ++i) {
-        if (code.at(i) == QLatin1Char('{'))
-            ++depth;
-        else if (code.at(i) == QLatin1Char('}') && --depth == 0)
-            return code.mid(open, i - open + 1);
-    }
-    return {};
-}
-
 // Does updateCursor() read the DERIVED `exactDiveTime` binding? It runs from
 // the change handlers of that binding's own sources (videoOffset, the
 // player's position), i.e. before the binding re-evaluates, so it would read
@@ -330,23 +207,6 @@ bool pushDepthSampleReadsDerivedTime(const QString& code)
 {
     static const QRegularExpression derived(QStringLiteral("\\b(exactDiveTime|currentDiveTime|videoPositionSeconds)\\b"));
     return functionBody(code, QStringLiteral("pushDepthSample")).contains(derived);
-}
-
-QList<QQuickItem*> descendants(QQuickItem* root)
-{
-    QList<QQuickItem*> all;
-    if (!root)
-        return all;
-    for (QQuickItem* c : root->childItems()) {
-        all << c;
-        all << descendants(c);
-    }
-    return all;
-}
-
-QPointF sceneCenter(QQuickItem* it)
-{
-    return it->mapToScene(QPointF(it->width() / 2, it->height() / 2));
 }
 
 // Counts the wheel events an item is offered (whether or not it takes them):
@@ -506,45 +366,7 @@ public:
     static inline std::atomic<int> requests { 0 };
 };
 
-// What TimelineView reads from the app's `mainWindow` context property.
-class MainWindowStub : public QObject
-{
-    Q_OBJECT
-    Q_PROPERTY(DiveData* currentDive READ currentDive NOTIFY currentDiveChanged)
-    Q_PROPERTY(bool hasActiveDive READ hasActiveDive NOTIFY currentDiveChanged)
-public:
-    DiveData* currentDive() const { return m_dive; }
-    bool hasActiveDive() const { return m_dive != nullptr; }
-    void setDive(DiveData* dive)
-    {
-        m_dive = dive;
-        emit currentDiveChanged();
-    }
-signals:
-    void currentDiveChanged();
-
-private:
-    DiveData* m_dive = nullptr;
-};
-
-// What TimelineView reads from the app's `config` context property (the
-// deco-zone colour it shares with the profile graphic) — never the real
-// Config. Real NOTIFY signals, so the view's Connections bind to them.
-class ConfigStub : public QObject
-{
-    Q_OBJECT
-    Q_PROPERTY(QColor profileDecoZoneColor MEMBER m_decoColor NOTIFY profileDecoZoneColorChanged)
-    Q_PROPERTY(double profileDecoZoneOpacity MEMBER m_decoOpacity NOTIFY profileDecoZoneOpacityChanged)
-signals:
-    void profileDecoZoneColorChanged();
-    void profileDecoZoneOpacityChanged();
-
-private:
-    QColor m_decoColor = QColor(0xff, 0x55, 0x55);
-    double m_decoOpacity = 0.35;
-};
-
-class AppChromeTest : public QObject
+class AppChromeTest : public AppChromeHarness
 {
     Q_OBJECT
 
@@ -616,17 +438,6 @@ private slots:
     void noQtWarningsDuringRun();
 
 private:
-    void setLookAndScheme(const QString& look, const QString& scheme);
-    // A component from inline QML, created under the gallery window (the
-    // URL places it beside the qrc modules). The caller deletes it.
-    QObject* create(const QByteArray& qml);
-    // An app QML file from src/ui/qml, by source path, on top of the gallery
-    // page at (0, 0) with the given size. The caller deletes it.
-    QQuickItem* loadAppFile(const QString& name, qreal w, qreal h);
-    // A scene from inline QML whose document sits (by URL) in src/ui/qml,
-    // so the app's own types are its siblings; shown on top of the gallery
-    // page at (0, 0). Warnings stay in g_warnings. The caller deletes it.
-    QQuickItem* createScene(const QByteArray& qml, const QString& name, QQmlContext* context = nullptr);
     // The context OverlayEditor runs in (a QML `config` with the section
     // store and the template settings), and the editor in its SidePanel.
     QQmlContext* editorContext();
@@ -644,20 +455,8 @@ private:
     // Returns one line per failure; leaves the source at its start value.
     QStringList spinBoxContract(QQuickItem* box, QObject* source, const char* prop, int typedEnter,
                                 int typedFocus, int outside, QQuickItem* sink, QQuickItem* panel);
-    // A clip with a dummy file, probed by the deterministic prober.
-    VideoClip* addClip(const QString& name);
-    // One wheel notch at `scenePos`, stamped on QTest's mouse clock.
-    void sendWheelAt(const QPointF& scenePos, const QPoint& angle);
     QObject* timelineOf(QQuickItem* view) const { return view->property("timeline").value<QObject*>(); }
 
-    QTemporaryDir m_dir;
-    QQmlApplicationEngine* m_engine = nullptr;
-    QQuickWindow* m_window = nullptr;
-    QObject* m_theme = nullptr;
-    MainWindowStub m_mainWindow;
-    ConfigStub m_config;
-    ClipListModel* m_clips = nullptr;
-    DiveData* m_dive = nullptr;
     QQmlContext* m_editorContext = nullptr;
     QObject* m_editorConfig = nullptr;
     QQmlContext* m_profileContext = nullptr;
@@ -666,162 +465,23 @@ private:
 
 void AppChromeTest::initTestCase()
 {
-    // Config is linked in (unabara_testlib) though never constructed here:
-    // the real settings store must stay out of reach regardless.
-    QVERIFY(m_dir.isValid());
-    isolateUserSettings(m_dir.path());
-    g_previousHandler = qInstallMessageHandler(recordingHandler);
-
-    const QStringList badFonts = UiGallery::registerBundledFonts();
-    QVERIFY2(badFonts.isEmpty(), qPrintable(badFonts.join(QStringLiteral(", "))));
-
-    // A synthetic 60-minute dive to 30 m: temperature, NDL, CNS and one
-    // tank throughout, a deco obligation (ndl 0, ceiling, TTS) in the
-    // middle third.
-    m_dive = new DiveData(this);
-    for (int t = 0; t <= 3600; t += 10) {
-        const double depth = t < 600    ? 30.0 * t / 600
-                             : t < 3000 ? 30.0 - 5.0 * std::sin(t / 200.0)
-                                        : 30.0 * (3600 - t) / 600;
-        const bool deco = t > 1500 && t < 2500;
-        DiveDataPoint p(t, qMax(0.0, depth), 14.0, deco ? 0.0 : 20.0, deco ? 6.0 : 0.0, 21.0, deco ? 8.0 : 0.0);
-        p.cns = 7.0 + t / 600.0;
-        p.addPressure(200.0 - t / 30.0);
-        m_dive->addDataPoint(p);
-    }
-    m_clips = new ClipListModel(this);
-    m_clips->setProberForTesting([](const QString&) {
-        VideoProbe::Result r;
-        r.ok = true;
-        r.durationSeconds = 600;
-        r.fpsNum = 30;
-        r.fpsDen = 1;
-        r.width = 1920;
-        r.height = 1080;
-        return r;
-    });
-    m_clips->setDive(m_dive);
-    m_mainWindow.setDive(m_dive);
-
-    qmlRegisterType<Timeline>("Unabara.UI", 1, 0, "Timeline");
-    // OverlayEditor imports Unabara.Core (registered before the first load:
-    // an import that failed once stays failed for the engine).
-    qmlRegisterUncreatableMetaObject(Units::staticMetaObject, "Unabara.Core", 1, 0, "Units", QStringLiteral("enum only"));
-    // ProfileEditor imports Unabara.Generators (no type of it is used).
-    qmlRegisterModule("Unabara.Generators", 1, 0);
-    m_engine = new QQmlApplicationEngine(this);
-    UiGallery::prepareEngine(*m_engine, UiGallery::kStyleName);
-    m_engine->rootContext()->setContextProperty(QStringLiteral("mainWindow"), &m_mainWindow);
-    m_engine->rootContext()->setContextProperty(QStringLiteral("clipList"), m_clips);
-    m_engine->rootContext()->setContextProperty(QStringLiteral("config"), &m_config);
-    m_engine->addImageProvider(QStringLiteral("overlay"), new StubOverlayProvider);
-    m_engine->load(UiGallery::galleryUrl());
-    QVERIFY2(!m_engine->rootObjects().isEmpty(), "the gallery page did not load");
-    m_window = qobject_cast<QQuickWindow*>(m_engine->rootObjects().constFirst());
-    QVERIFY(m_window);
-    m_theme = m_engine->singletonInstance<QObject*>("UnabaraTheme", "Theme");
-    QVERIFY2(m_theme, "Theme singleton not reachable");
-    QVERIFY(QTest::qWaitForWindowExposed(m_window));
-    settle();
-    // The gallery's deliberate unknown-icon probe warns exactly once at load
-    // (ui_style_test checks that warning); it is not this suite's business.
-    const QString needle = QStringLiteral("unknown icon name \"no-such-icon-name\"");
-    const qsizetype before = g_warnings.size();
-    g_warnings.removeIf([&](const QString& w) { return w.contains(needle); });
-    QCOMPARE(before - g_warnings.size(), qsizetype(1));
+    initHarness(
+        [] {
+            qmlRegisterType<Timeline>("Unabara.UI", 1, 0, "Timeline");
+            // OverlayEditor imports Unabara.Core (registered before the first load:
+            // an import that failed once stays failed for the engine).
+            qmlRegisterUncreatableMetaObject(Units::staticMetaObject, "Unabara.Core", 1, 0, "Units", QStringLiteral("enum only"));
+            // ProfileEditor imports Unabara.Generators (no type of it is used).
+            qmlRegisterModule("Unabara.Generators", 1, 0);
+        },
+        [](QQmlApplicationEngine& engine) {
+            engine.addImageProvider(QStringLiteral("overlay"), new StubOverlayProvider);
+        });
 }
 
 void AppChromeTest::cleanupTestCase()
 {
-    delete m_engine;
-    m_engine = nullptr;
-    qInstallMessageHandler(g_previousHandler);
-}
-
-void AppChromeTest::setLookAndScheme(const QString& look, const QString& scheme)
-{
-    m_theme->setProperty("look", look);
-    m_theme->setProperty("scheme", scheme);
-    settle();
-}
-
-QObject* AppChromeTest::create(const QByteArray& qml)
-{
-    QQmlComponent component(m_engine);
-    component.setData(qml, QUrl(QStringLiteral("qrc:/app_chrome_test_inline.qml")));
-    QObject* object = component.create();
-    if (!object) {
-        qWarning().noquote() << "inline component failed:" << component.errorString();
-        return nullptr;
-    }
-    if (auto* item = qobject_cast<QQuickItem*>(object))
-        item->setParentItem(m_window->contentItem());
-    settle();
-    return object;
-}
-
-QQuickItem* AppChromeTest::loadAppFile(const QString& name, qreal w, qreal h)
-{
-    QQmlComponent component(m_engine, QUrl::fromLocalFile(QDir(QStringLiteral(APP_QML_DIR)).filePath(name)));
-    QObject* object = component.create();
-    auto* item = qobject_cast<QQuickItem*>(object);
-    if (!item) {
-        qWarning().noquote() << name << "did not load:" << component.errorString();
-        delete object;
-        return nullptr;
-    }
-    item->setParentItem(m_window->contentItem());
-    item->setZ(1000);
-    item->setPosition(QPointF(0, 0));
-    item->setSize(QSizeF(w, h));
-    settle();
-    return item;
-}
-
-QQuickItem* AppChromeTest::createScene(const QByteArray& qml, const QString& name, QQmlContext* context)
-{
-    QQmlComponent component(m_engine);
-    component.setData(qml, QUrl::fromLocalFile(QDir(QStringLiteral(APP_QML_DIR)).filePath(name)));
-    QObject* object = component.beginCreate(context ? context : m_engine->rootContext());
-    auto* item = qobject_cast<QQuickItem*>(object);
-    if (!item) {
-        qWarning().noquote() << name << "did not load:" << component.errorString();
-        delete object;
-        return nullptr;
-    }
-    item->setParentItem(m_window->contentItem());
-    item->setZ(1000);
-    component.completeCreate();
-    settle();
-    return item;
-}
-
-VideoClip* AppChromeTest::addClip(const QString& name)
-{
-    const QString path = m_dir.filePath(name);
-    QFile f(path);
-    if (f.open(QIODevice::WriteOnly))
-        f.write("not a real video");
-    f.close();
-    QSignalSpy probed(m_clips, &ClipListModel::clipProbed);
-    VideoClip* clip = m_clips->addClip(path);
-    if (clip && clip->probeState() == VideoClip::Probing && !probed.wait(5000)) {
-        qWarning().noquote() << "the probe of" << name << "never landed";
-        return nullptr;
-    }
-    return clip;
-}
-
-void AppChromeTest::sendWheelAt(const QPointF& pos, const QPoint& angle)
-{
-    QWheelEvent ev(pos, m_window->mapToGlobal(pos), QPoint(), angle, Qt::NoButton, Qt::NoModifier,
-                   Qt::NoScrollPhase, false);
-    // An advancing timestamp on the clock QTest stamps its mouse events
-    // with (see ui_style_test's sendWheelAt).
-    QTest::lastMouseTimestamp += 50;
-    ev.setTimestamp(quint64(QTest::lastMouseTimestamp));
-    QCoreApplication::sendEvent(m_window, &ev);
-    settle();
+    cleanupHarness();
 }
 
 void AppChromeTest::appChromeUsesThemeTokens()
@@ -1680,52 +1340,6 @@ void AppChromeTest::videoSyncPlayerCursorReadsTheSources()
 
 namespace {
 
-// The item called `name` among `root` and its descendants (delegates of a
-// Repeater are items of the tree, not QObject children).
-QQuickItem* namedItem(QQuickItem* root, const QString& name)
-{
-    if (!root)
-        return nullptr;
-    if (root->objectName() == name)
-        return root;
-    for (QQuickItem* it : descendants(root))
-        if (it->objectName() == name)
-            return it;
-    return nullptr;
-}
-
-// The pixel of a window grab under `local` (a point of `it`).
-QString hexAt(const QImage& shot, QQuickItem* it, const QPointF& local)
-{
-    const QPointF p = it->mapToScene(local);
-    return shot.pixelColor(int(std::floor(p.x())), int(std::floor(p.y()))).name(QColor::HexRgb);
-}
-
-// Pixels of a grab inside `it`'s scene rect within `tolerance` (sum of the
-// channel differences) of `ink`.
-int inkPixels(const QImage& shot, QQuickItem* it, const QColor& ink, int tolerance = 60)
-{
-    const QRectF r = it->mapRectToScene(QRectF(0, 0, it->width(), it->height()));
-    int n = 0;
-    for (int y = qMax(0, int(std::floor(r.top()))); y < qMin(shot.height(), int(std::ceil(r.bottom()))); ++y)
-        for (int x = qMax(0, int(std::floor(r.left()))); x < qMin(shot.width(), int(std::ceil(r.right()))); ++x) {
-            const QColor c = shot.pixelColor(x, y);
-            if (std::abs(c.red() - ink.red()) + std::abs(c.green() - ink.green())
-                    + std::abs(c.blue() - ink.blue()) <= tolerance)
-                ++n;
-        }
-    return n;
-}
-
-// A file's code with comments removed, one string.
-QString codeOfFile(const QString& path, bool* ok)
-{
-    QString code;
-    for (const SourceLine& line : readSource(path, ok))
-        code += line.code + QLatin1Char('\n');
-    return code;
-}
-
 // The heading role of chunk 5 per look, as literals (Theme.qml must agree).
 struct HeadRole {
     const char* family;
@@ -1742,18 +1356,6 @@ HeadRole headRoleFor(const QString& look)
         return { "Orbitron", 12, 11, 600, true, 1.1, true };
     return { "DejaVu Sans", 13, 12, 700, false, 0.0, false };
 }
-
-// The six combinations, ordered so that the look-only switches
-// unabara -> deepblue, deepblue -> neutral, neutral -> deepblue and
-// deepblue -> unabara all happen (each one with the scheme unchanged).
-struct LookStep {
-    const char* look;
-    const char* scheme;
-};
-const LookStep kLookSteps[] = {
-    { "unabara", "dark" },  { "deepblue", "dark" },  { "neutral", "dark" }, { "neutral", "light" },
-    { "deepblue", "light" }, { "unabara", "light" }, { "unabara", "dark" },
-};
 
 // A QML stand-in for the OverlayGenerator members OverlayCanvas and
 // InteractiveOverlayPreview read (properties, NOTIFY signals, invokables).
@@ -3183,62 +2785,6 @@ void AppChromeTest::tabsZeroAndOneShareTheSidePanel()
 // ── chunk 5: the Overlay Editor, the Cells list, the edit canvas ──
 
 namespace {
-
-// WCAG contrast of two opaque colours.
-double relativeLuminance(const QColor& c)
-{
-    const auto channel = [](int v) {
-        const double s = v / 255.0;
-        return s <= 0.03928 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
-    };
-    return 0.2126 * channel(c.red()) + 0.7152 * channel(c.green()) + 0.0722 * channel(c.blue());
-}
-double contrastRatio(const QColor& a, const QColor& b)
-{
-    const double la = relativeLuminance(a);
-    const double lb = relativeLuminance(b);
-    return (qMax(la, lb) + 0.05) / (qMin(la, lb) + 0.05);
-}
-
-// Every item called `name` among `root`'s descendants, in tree order.
-QList<QQuickItem*> namedItems(QQuickItem* root, const QString& name)
-{
-    QList<QQuickItem*> found;
-    for (QQuickItem* it : descendants(root))
-        if (it->objectName() == name)
-            found << it;
-    return found;
-}
-
-// The control of the row labelled `text` (the `nth` label with that text,
-// in tree order): the visible sibling in the control column, 10 px after
-// the 112 px RowLabel, on the label's row.
-QQuickItem* rowControl(QQuickItem* root, const QString& text, int nth = 0)
-{
-    for (QQuickItem* label : namedItems(root, QStringLiteral("rowLabel"))) {
-        if (label->property("text").toString() != text)
-            continue;
-        if (nth-- > 0)
-            continue;
-        for (QQuickItem* sibling : label->parentItem()->childItems())
-            if (sibling != label && sibling->isVisible() && qAbs(sibling->x() - 122) < 0.01
-                    && sibling->y() < label->y() + label->height() && sibling->y() + sibling->height() > label->y())
-                return sibling;
-        return nullptr;
-    }
-    return nullptr;
-}
-
-// `it` itself, or its first descendant, of the given C++ class.
-QQuickItem* firstOfClass(QQuickItem* it, const char* className)
-{
-    if (!it || it->inherits(className))
-        return it;
-    for (QQuickItem* d : descendants(it))
-        if (d->inherits(className))
-            return d;
-    return nullptr;
-}
 
 // A QML stand-in for every OverlayGenerator member OverlayEditor, CellsPanel
 // and InteractiveOverlayPreview read. `customId` names the one cell with

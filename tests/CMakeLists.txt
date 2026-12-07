@@ -197,7 +197,7 @@ set_tests_properties(ui_style_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}"
 # ClipListModel: unabara_testlib + timeline.cpp (provider symbols stubbed in
 # the test, as in timeline_facade_test). Config is linked but never
 # constructed — the view's `config` is a stub object.
-add_executable(app_chrome_test app_chrome_test.cpp ${UI_GALLERY_SHARED}
+add_executable(app_chrome_test app_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED}
     ${CMAKE_SOURCE_DIR}/include/ui/timeline.h
     ${CMAKE_SOURCE_DIR}/src/ui/timeline.cpp)
 target_include_directories(app_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -209,6 +209,21 @@ add_test(NAME app_chrome_test COMMAND app_chrome_test)
 # TIMEOUT: one slot guards an endless paint loop (a 0 m dive); if that
 # guard goes the binary hangs instead of failing.
 set_tests_properties(app_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
+
+# The Video tab's chrome (unified UI, chunk 6): the runtime checks of the
+# clip strip, the Video Inspector and the player's chrome, loaded by source
+# path on app_chrome_test's set-up (app_chrome_harness.h, listed in both
+# targets so AUTOMOC sees its stub classes). Its own executable and ctest
+# entry: app_chrome_test already uses most of its TIMEOUT on the Windows CI
+# job. No timeline.cpp: nothing here instantiates the C++ Timeline.
+add_executable(video_chrome_test video_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED})
+target_include_directories(video_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(video_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(video_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME video_chrome_test COMMAND video_chrome_test)
+set_tests_properties(video_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
 
 # Golden-render regression test: every bundled template rendered through
 # render_utp and SHA-256-compared against tests/golden/renders.sha256.

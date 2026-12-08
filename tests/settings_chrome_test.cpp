@@ -1206,9 +1206,13 @@ void SettingsChromeTest::infoDialogKeepsItsContract()
 // The update notice: 450 wide and as tall as its content (B5: no fixed
 // 200 px), the two versions in its text; its two buttons are the footer's
 // (B5), in the PLATFORM's order for an accept / reject pair, "Open
-// Downloads" the highlighted one with the keyboard focus at the opening
-// (B2) and pressed by Return (B1); Dismiss closes, "Open Downloads" opens
+// Downloads" the highlighted one; Dismiss closes, "Open Downloads" opens
 // releaseUrl and closes; Escape and a click outside close it.
+// NO KEYBOARD DEFAULT (owner's decision of 2026-12-08): the notice opens by
+// itself, a moment after start-up, so a Return or a Space typed for
+// something else must open nothing — at the opening no button has the
+// focus and Return / Space press nothing, at every opening. Once the user
+// has moved onto "Open Downloads" himself (Tab), Return presses it.
 void SettingsChromeTest::updateDialogKeepsItsContract()
 {
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("light"));
@@ -1237,15 +1241,48 @@ void SettingsChromeTest::updateDialogKeepsItsContract()
     QVERIFY(download->property("highlighted").toBool() && !dismiss->property("highlighted").toBool());
     QVERIFY2((download->x() < dismiss->x()) == platformPutsFirstLeft("Ok", "Cancel"),
              "Open Downloads / Dismiss are not in the platform's accept / reject order");
-    QVERIFY2(m_window->activeFocusItem() == download && download->property("visualFocus").toBool(),
-             "Open Downloads does not have the focus (with its ring) at the opening");
-    // Return presses Open Downloads (once).
-    QTest::keyClick(m_window, Qt::Key_Return);
-    settle();
-    QTRY_VERIFY(!dialog->property("visible").toBool());
-    QCOMPARE(m_openedUrls, QStringList { QStringLiteral("unabara-test://releases/9.9.9") });
-    m_openedUrls.clear();
-    QVERIFY(openDialog(dialog));
+    for (int opening = 0; opening < 2; ++opening) {
+        const QString round = QStringLiteral("opening %1: ").arg(opening + 1);
+        QQuickItem* focused = m_window->activeFocusItem();
+        QVERIFY2(focused != download && focused != dismiss,
+                 qPrintable(round + QStringLiteral("a button of the update notice has the keyboard focus (%1)")
+                                        .arg(focused ? focused->property("text").toString() : QString())));
+        QVERIFY2(!download->property("visualFocus").toBool() && !dismiss->property("visualFocus").toBool(),
+                 qPrintable(round + QStringLiteral("a button shows a focus ring")));
+        // The keyboard is in the dialog all the same (Escape closes it, Tab
+        // reaches its buttons), not left in the window behind.
+        bool inside = false;
+        for (QQuickItem* p = focused; p && !inside; p = p->parentItem())
+            inside = p == content;
+        QVERIFY2(inside, qPrintable(round + QStringLiteral("the keyboard focus is not in the dialog")));
+        // Return, keypad Enter and Space press nothing.
+        for (const Qt::Key key : { Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space }) {
+            QTest::keyClick(m_window, key);
+            settle();
+            QTest::qWait(60);
+            QVERIFY2(dialog->property("visible").toBool() && m_openedUrls.isEmpty(),
+                     qPrintable(round + QStringLiteral("key 0x%1 at the opening %2").arg(int(key), 0, 16)
+                                    .arg(m_openedUrls.isEmpty() ? QStringLiteral("closed the notice")
+                                                                : QStringLiteral("opened the downloads page"))));
+        }
+        // The user Tabs onto Open Downloads himself: Return presses it (once).
+        bool reached = false;
+        for (int i = 0; i < 4 && !reached; ++i) {
+            QTest::keyClick(m_window, Qt::Key_Tab);
+            settle();
+            reached = m_window->activeFocusItem() == download;
+        }
+        QVERIFY2(reached && download->property("visualFocus").toBool(),
+                 qPrintable(round + QStringLiteral("Tab does not reach Open Downloads (with its ring)")));
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(m_openedUrls, QStringList { QStringLiteral("unabara-test://releases/9.9.9") });
+        m_openedUrls.clear();
+        // (The second opening starts with the focus scope remembering Open
+        // Downloads: it must not come back there.)
+        QVERIFY(openDialog(dialog));
+    }
     clickAt(dismiss);
     QTRY_VERIFY(!dialog->property("visible").toBool());
     QVERIFY(m_openedUrls.isEmpty());

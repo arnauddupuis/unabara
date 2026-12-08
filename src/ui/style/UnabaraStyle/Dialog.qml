@@ -41,7 +41,8 @@ import UnabaraTheme
 // none, and replacing the content item to have one made Qt 6.8 report a
 // binding loop on the dialog's implicit width under the GTK platform theme
 // (a dialog with no width of its own: Save preset). A site with its own
-// footer (What's New) has no accept button, so no Return.
+// footer (What's New) has no accept button, so no Return; neither has a
+// dialog with `keyboardDefault: false` (below).
 T.Dialog {
     id: control
 
@@ -62,6 +63,14 @@ T.Dialog {
 
     padding: 12
     popupType: T.Popup.Item
+
+    // false for a dialog that opens BY ITSELF (the update notice, a moment
+    // after start-up): a Return or a Space typed for something else must
+    // press nothing. The opening then gives the focus to no button (it
+    // stays on the content item, as without an accept button) and the
+    // Return shortcut is off. A button the user has moved onto himself
+    // (Tab) takes Return and Space as everywhere.
+    property bool keyboardDefault: true
 
     // The Return shortcut (see the top of this file).
     readonly property Item focusedItem: contentItem ? contentItem.Window.activeFocusItem : null
@@ -89,23 +98,25 @@ T.Dialog {
     Shortcut {
         sequences: ["Return", "Enter"]
         autoRepeat: false
-        enabled: control.opened && control.acceptEnabled && control.returnIsTheDialogs(control.focusedItem)
+        enabled: control.opened && control.keyboardDefault && control.acceptEnabled
+                 && control.returnIsTheDialogs(control.focusedItem)
         onActivated: (control.footer as DialogButtonBox).clickAcceptButton()
     }
 
     // At EVERY opening (not only the first: the popup's focus scope would
     // hand the keyboard back to whatever had it when the dialog last
     // closed), the focus goes to the accept button with the focus ring
-    // showing (a keyboard focus reason). Without an enabled accept button
-    // it stays on the content item, off every button: the Cancel of a
-    // progress dialog must never take an accidental Space or Return. A site
+    // showing (a keyboard focus reason). Without an enabled accept button,
+    // or without a keyboard default (above), it stays on the content item,
+    // off every button: the Cancel of a progress dialog must never take an
+    // accidental Space or Return. A site
     // whose user acts elsewhere first (a name field to fill, its own footer)
     // moves the focus in its own onOpened, which runs after this one.
     onOpened: {
         control.focusArrivalPending = true
         const box = control.footer as DialogButtonBox
         const button = box ? box.acceptButton() : null
-        if (button && button.enabled) {
+        if (button && button.enabled && control.keyboardDefault) {
             // A button the mouse clicked last time gets the focus back with
             // that click's reason (no ring), and a focus request on the item
             // that has it changes nothing: take it off the button first.

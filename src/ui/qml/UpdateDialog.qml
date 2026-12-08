@@ -12,6 +12,10 @@ Dialog {
     property string latestVersion: ""
     property string releaseUrl: ""
     modal: true
+    // The notice opens by itself, a moment after start-up: no button has
+    // the keyboard at the opening and Return presses nothing (a key typed
+    // for something else must not open the downloads page).
+    keyboardDefault: false
     width: 450
     // No explicit height: the dialog sizes to its text (the buttons are its
     // footer, not part of the content).

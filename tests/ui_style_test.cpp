@@ -354,6 +354,7 @@ private slots:
     void dialogsCentreAndCommit();
     void dialogReturnPressesTheAcceptButton();
     void dialogOpensWithItsAcceptButtonFocused();
+    void dialogWithoutAKeyboardDefaultPressesNothing();
     void everyUsedControlTypeHasAFile();
     void styleSourcesFollowTheRules();
 
@@ -3351,6 +3352,96 @@ Item {
 
     QVERIFY2(g_warnings.size() == warningsBefore, qPrintable(g_warnings.mid(warningsBefore).join(QLatin1Char('\n'))));
     moveMouseAway();
+    clearFocus();
+}
+
+// `keyboardDefault: false` (the update notice, which opens by itself): at
+// EVERY opening the focus is in the dialog but on no button, and Return,
+// keypad Enter and Space press nothing — also with the focus on a control
+// of the content, where a dialog with a keyboard default accepts. A button
+// the user has moved onto himself takes Return as everywhere.
+void UiStyleTest::dialogWithoutAKeyboardDefaultPressesNothing()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    moveMouseAway();
+    clearFocus();
+    const qsizetype warningsBefore = g_warnings.size();
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 0; y: 0; width: 10; height: 10
+    property alias notice: notice
+    Dialog {
+        id: notice
+        title: "Notice"
+        modal: true
+        keyboardDefault: false
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        property int acceptedCount: 0
+        property int rejectedCount: 0
+        onAccepted: acceptedCount++
+        onRejected: rejectedCount++
+        function okButton() { return standardButton(Dialog.Ok) }
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        function check() { return check }
+        CheckBox { id: check; text: "Remember" }
+    }
+}
+)QML"));
+    QVERIFY(probe);
+    QObject* notice = probe->property("notice").value<QObject*>();
+    QVERIFY(notice);
+    auto* ok = qobject_cast<QQuickItem*>(returnedObject(notice, "okButton"));
+    auto* cancel = qobject_cast<QQuickItem*>(returnedObject(notice, "cancelButton"));
+    auto* check = qobject_cast<QQuickItem*>(returnedObject(notice, "check"));
+    auto* content = notice->property("contentItem").value<QQuickItem*>();
+    QVERIFY(ok && cancel && check && content);
+    const auto open = [&] {
+        QMetaObject::invokeMethod(notice, "open");
+        const bool up = QTest::qWaitFor([&] { return notice->property("opened").toBool(); }, 3000);
+        settle();
+        return up;
+    };
+    const auto untouched = [&] {
+        return notice->property("visible").toBool() && notice->property("acceptedCount").toInt() == 0
+               && notice->property("rejectedCount").toInt() == 0 && !check->property("checked").toBool();
+    };
+    for (int opening = 0; opening < 2; ++opening) {
+        notice->setProperty("acceptedCount", 0);
+        QVERIFY(open());
+        QQuickItem* focused = m_window->activeFocusItem();
+        QVERIFY2(focused != ok && focused != cancel && !ok->property("visualFocus").toBool()
+                     && !cancel->property("visualFocus").toBool(),
+                 qPrintable(QStringLiteral("opening %1: a button has the keyboard focus").arg(opening + 1)));
+        bool inside = false;
+        for (QQuickItem* p = focused; p && !inside; p = p->parentItem())
+            inside = p == content;
+        QVERIFY2(inside, "the keyboard focus is not in the dialog");
+        for (const Qt::Key key : { Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space }) {
+            QTest::keyClick(m_window, key);
+            settle();
+            QVERIFY2(untouched(), qPrintable(QStringLiteral("opening %1: key 0x%2 at the opening did something")
+                                                 .arg(opening + 1).arg(int(key), 0, 16)));
+        }
+        // On a control of the content: Return is still nobody's.
+        check->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        QVERIFY2(untouched(), "Return on a control of the content accepted a dialog without a keyboard default");
+        // On the accept button, by the user's own Tab: Return presses it.
+        ok->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QVERIFY(ok->property("visualFocus").toBool());
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        QTRY_VERIFY(!notice->property("visible").toBool());
+        QCOMPARE(notice->property("acceptedCount").toInt(), 1);
+        QCOMPARE(notice->property("rejectedCount").toInt(), 0);
+    }
+    QCOMPARE(g_warnings.size(), warningsBefore);
     clearFocus();
 }
 

@@ -280,6 +280,36 @@ private slots:
                  QStringLiteral("Dive #7 - 2026-03-01 10:00:00 at Test Reef"));
     }
 
+    // One naming rule for the three parsers (parse_utils::diveName): a
+    // numbered dive is "Dive #<n>", a dive without a number is "Dive" — an
+    // empty name made the toolbar, the Import menu and the start page print
+    // "Unnamed dive" for a Subsurface log only (UDDF and FIT named it).
+    void diveWithoutNumberIsNamedDive()
+    {
+        QString err;
+        auto numbered = parseXml(kTwoDives, 7, err);
+        QCOMPARE(numbered.size(), 1);
+        QCOMPARE(numbered.first()->diveName(), QStringLiteral("Dive #7"));
+        qDeleteAll(numbered);
+
+        const QByteArray noNumber(R"(<divelog program='subsurface' version='3'>
+<dives>
+<dive date='2026-03-05' time='08:00:00'>
+  <divecomputer model='Test DC'>
+    <sample time='0:00 min' depth='0.0 m' />
+    <sample time='1:00 min' depth='6.0 m' />
+  </divecomputer>
+</dive>
+</dives>
+</divelog>)");
+        auto dives = parseXml(noNumber, -1, err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(dives.size(), 1);
+        QCOMPARE(dives.first()->diveNumber(), 0);
+        QCOMPARE(dives.first()->diveName(), QStringLiteral("Dive"));
+        qDeleteAll(dives);
+    }
+
     void malformedXmlReportsError()
     {
         QString err;

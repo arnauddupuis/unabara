@@ -726,9 +726,9 @@ ApplicationWindow {
 
             // Centred in the room between the buttons and the wordmark;
             // the margins keep an elided long name off both neighbours.
-            // A log without a dive number has an empty diveName (the
-            // Subsurface parser names a dive by its number only): the slot
-            // must not look empty with a dive loaded.
+            // Every parser names a dive, also one without a number ("Dive";
+            // "Garmin Dive" from a FIT file); the fallback keeps the slot
+            // from looking empty should a dive ever come without a name.
             Label {
                 text: !mainWindow.hasActiveDive ? qsTr("No dive loaded")
                       : mainWindow.currentDive.diveName !== "" ? mainWindow.currentDive.diveName

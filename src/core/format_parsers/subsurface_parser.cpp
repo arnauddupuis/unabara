@@ -1,4 +1,5 @@
 #include "include/core/format_parsers/subsurface_parser.h"
+#include "include/core/format_parsers/parse_utils.h"
 
 #include <QDateTime>
 #include <QDebug>
@@ -222,6 +223,11 @@ DiveData *SubsurfaceParser::parseDiveElement(QXmlStreamReader &xml)
             dive->setDiveNumber(diveNumber);
         }
         dive->setDiveName(QStringLiteral("Dive #%1").arg(number));
+    }
+    // A log without a dive number: named as the other formats name it
+    // (a numbered dive keeps the attribute's own text above).
+    if (dive->diveName().isEmpty()) {
+        dive->setDiveName(parse_utils::diveName(dive->diveNumber()));
     }
 
     if (attrs.hasAttribute("divesiteid")) {

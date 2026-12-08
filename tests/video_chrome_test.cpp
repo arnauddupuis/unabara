@@ -1011,7 +1011,73 @@ void VideoChromeTest::videoPlayerChromeFollowsTheTheme()
         }
     }
     QVERIFY2(overflows.isEmpty(), qPrintable(overflows.join(QStringLiteral("\n"))));
+
+    // Pass E3: three-digit minutes ("999:59 / 999:59", the longest the time
+    // code shows), "Pause" showing, every look, at widths from the stage's
+    // minimum up: every shown part of the row lies inside the bar, none
+    // over its neighbour, and the seek slider keeps a usable length
+    // (kSliderMin, in px: a length, not a text metric). Relations only, so
+    // the same check holds on another platform's text metrics. At a normal
+    // width nothing gives way, and what gave way comes back when the bar
+    // widens again.
+    const qreal kSliderMin = 60;
+    media->setProperty("duration", 59999000);
+    media->setProperty("position", 59999000);
+    QMetaObject::invokeMethod(media, "play");
+    settle();
+    QCOMPARE(position->property("text").toString(), QStringLiteral("999:59"));
+    QCOMPARE(total->property("text").toString(), QStringLiteral(" / 999:59"));
+    player->setWidth(900);
+    settle();
+    const int fullDisplay = play->property("display").toInt(); // the label beside the icon
+    const auto rowProblem = [&](const QString& tag) {
+        QList<QQuickItem*> parts;
+        for (QQuickItem* child : row->childItems())
+            if (child->isVisible() && child->width() > 0)
+                parts << child;
+        if (total->isVisible())
+            parts << total; // inside the time code's Row: its own box too
+        QStringList problems;
+        for (QQuickItem* p : parts) {
+            const QRectF r = p->mapRectToItem(bar, QRectF(0, 0, p->width(), p->height()));
+            if (r.left() < -0.5 || r.right() > bar->width() + 0.5)
+                problems << QStringLiteral("%1 spans %2..%3").arg(QString::fromLatin1(p->metaObject()->className()))
+                                .arg(r.left()).arg(r.right());
+        }
+        for (int i = 0; i + 1 < row->childItems().size(); ++i) {
+            QQuickItem* a = row->childItems().at(i);
+            QQuickItem* b = row->childItems().at(i + 1);
+            if (a->isVisible() && b->isVisible() && a->x() + a->width() > b->x() + 0.5)
+                problems << QStringLiteral("part %1 ends at %2, over part %3 at %4").arg(i).arg(a->x() + a->width()).arg(i + 1).arg(b->x());
+        }
+        if (slider->width() < kSliderMin)
+            problems << QStringLiteral("seek slider %1 px").arg(slider->width());
+        // a label that gave way leaves the button's name in its tooltip
+        if (play->property("display").toInt() != fullDisplay
+                && attached(play, QStringLiteral("ToolTip.text")).toString() != QLatin1String("Pause"))
+            problems << QStringLiteral("the icon-only Pause button has no tooltip name");
+        return problems.isEmpty() ? QString()
+                                  : tag + QStringLiteral(": ") + problems.join(QStringLiteral("; "))
+                                        + QStringLiteral(" (bar %1, implicit widths %2)").arg(bar->width()).arg(rowWidths());
+    };
+    QStringList problems;
+    for (const LookStep& step : kLookSteps) {
+        setLookAndScheme(QLatin1String(step.look), QLatin1String(step.scheme));
+        for (int w : { 400, 430, 460, 490, 519, 520, 560, 620, 700, 900 }) {
+            player->setWidth(w);
+            settle();
+            const QString p = rowProblem(QStringLiteral("%1-%2 at %3").arg(QLatin1String(step.look), QLatin1String(step.scheme)).arg(w));
+            if (!p.isEmpty())
+                problems << p;
+        }
+        // a normal width: nothing gave way
+        if (!total->isVisible() || play->property("display").toInt() != fullDisplay || !position->isVisible())
+            problems << QStringLiteral("%1-%2 at 900: a part of the time code is hidden").arg(QLatin1String(step.look), QLatin1String(step.scheme));
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("\n"))));
     QMetaObject::invokeMethod(media, "stop");
+    media->setProperty("position", 0);
+    media->setProperty("duration", 600000);
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
     player.reset();
     removeAllClips();

@@ -481,9 +481,13 @@ Item {
         }
 
         // Transport bar: 50 px of panel under a 1 px rule. Under 520 px
-        // (the stage's minimum is 400) margins and gaps tighten to 6 px, so
-        // the row still fits its bar there in every look, "Pause" and its
-        // icon included (the pre-restyle row, 8 px, had no icons).
+        // (the stage's minimum is 400) margins and gaps tighten to 6 px.
+        // Then, when the row at its widest for this clip ("Pause", the
+        // position at the clip's total) would leave the seek slider less
+        // than sliderMin, the " / total" half gives way first, then the
+        // Play / Pause label (its icon stays, a tooltip names it). Decided
+        // from widths that never depend on those two choices (no loop),
+        // so a click on Play or a ticking position never flips them.
         Rectangle {
             id: transportBar
             Layout.fillWidth: true
@@ -491,6 +495,35 @@ Item {
             color: Theme.panel
 
             readonly property bool compact: width < 520
+            readonly property int sideMargin: compact ? 6 : 12
+            readonly property int gap: compact ? 6 : 14
+            readonly property int sliderMin: 60
+            // Everything but the slider's give-way parts: margins, the
+            // four gaps, the slider's minimum, the position at its widest,
+            // the two check boxes.
+            readonly property real fixedNeed: 2 * sideMargin + 4 * gap + sliderMin
+                                              + Math.ceil(widestPosition.advanceWidth)
+                                              + dcVisibleBox.implicitWidth + profileVisibleBox.implicitWidth
+            readonly property bool showPlayLabel: width >= fixedNeed + playButtonWidest.implicitWidth
+            readonly property bool showTotal: width >= fixedNeed + playButtonWidest.implicitWidth
+                                                       + transportTotal.implicitWidth
+
+            TextMetrics {
+                id: widestPosition
+                font: transportPosition.font
+                text: root.formatTime(root.durationMs / 1000)
+            }
+            // The Play / Pause button at its widest ("Pause" with its
+            // icon), never shown: the style's exact width for it.
+            Button {
+                id: playButtonWidest
+                visible: false
+                enabled: false
+                text: qsTr("Pause")
+                icon.name: "pause"
+                icon.width: 12
+                icon.height: 12
+            }
 
             Rectangle {
                 anchors.left: parent.left
@@ -503,9 +536,9 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 anchors.topMargin: 1
-                anchors.leftMargin: transportBar.compact ? 6 : 12
-                anchors.rightMargin: transportBar.compact ? 6 : 12
-                spacing: transportBar.compact ? 6 : 14
+                anchors.leftMargin: transportBar.sideMargin
+                anchors.rightMargin: transportBar.sideMargin
+                spacing: transportBar.gap
 
                 Button {
                     text: syncPlayer.playbackState === MediaPlayer.PlayingState
@@ -514,6 +547,11 @@ Item {
                                ? "pause" : "play"
                     icon.width: 12
                     icon.height: 12
+                    display: transportBar.showPlayLabel ? AbstractButton.TextBesideIcon
+                                                        : AbstractButton.IconOnly
+                    ToolTip.visible: hovered && !transportBar.showPlayLabel
+                    ToolTip.delay: 500
+                    ToolTip.text: text
                     enabled: root.videoSource != ""
                     onClicked: {
                         if (syncPlayer.playbackState === MediaPlayer.PlayingState)
@@ -537,6 +575,7 @@ Item {
                 // number face (format unchanged).
                 Row {
                     Text {
+                        id: transportPosition
                         objectName: "transportPosition"
                         text: formatTime(syncPlayer.position / 1000)
                         color: Theme.text
@@ -544,7 +583,9 @@ Item {
                         font.pixelSize: Theme.numPx
                     }
                     Text {
+                        id: transportTotal
                         objectName: "transportTotal"
+                        visible: transportBar.showTotal
                         text: " / " + formatTime(root.durationMs / 1000)
                         color: Theme.dim
                         font.family: Theme.numFamily

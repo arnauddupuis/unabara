@@ -313,6 +313,12 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: Theme.canvas
+            // The stage clips: an overlay's resize handles are centred on
+            // its edges, so with the overlay against an edge of the picture
+            // half a handle stood outside — over the clip strip's rule at
+            // the top. The stage, not the picture: a handle on the edge of a
+            // letterboxed picture still shows whole over the bar.
+            clip: true
 
             // The frame behind the picture: its own rect (contentRect, in
             // videoOut's coordinates; videoOut fills this Rectangle), only

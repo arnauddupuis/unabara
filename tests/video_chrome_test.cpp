@@ -195,6 +195,7 @@ private slots:
     // Follow-up pass E: old faults of the Video tab.
     void overlaysReloadWhenTheDiveChanges();
     void transportShowsOnlyItsOwnClip();
+    void overlayChromeStaysOnTheStage();
     void videoOverlayItemMatchesTheExport();
 
     // Chunk 6, pass C: the Video Inspector's content (VideoInspector,
@@ -1313,6 +1314,123 @@ void VideoChromeTest::transportShowsOnlyItsOwnClip()
     media->setProperty("mediaStatus", 2);
     media->setProperty("duration", 0);
     player.reset();
+    removeAllClips();
+}
+
+// Pass E5: nothing of a selected overlay's chrome is drawn outside the
+// viewer's stage. A resize handle is centred on the item's edge, so with
+// the item against an edge of the picture half of it stood outside: at the
+// top over the clip strip's rule (the strip is above the viewer, and an
+// earlier sibling in main.qml). The stage clips; the letterbox bars are
+// stage, so a handle at the edge of a letterboxed picture stays whole; and
+// the half of a handle left inside the stage still takes a drag.
+void VideoChromeTest::overlayChromeStaysOnTheStage()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    useProber(false);
+    removeAllClips();
+    QScopedPointer<QQuickItem> scene(createScene(R"(import QtQuick
+Item {
+    width: 1000; height: 700
+    property alias player: p
+    Rectangle { x: 0; y: 0; width: 1000; height: 60; color: "#123456" }
+    Rectangle { x: 0; y: 60; width: 40; height: 640; color: "#123456" }
+    Rectangle { x: 940; y: 60; width: 60; height: 640; color: "#123456" }
+    VideoSyncPlayer { id: p; x: 40; y: 60; width: 900; height: 560
+                      videoClip: clipList.activeClip; dive: mainWindow.currentDive; tabActive: true }
+}
+)", QStringLiteral("video_chrome_test_stage_scene.qml"), videoContext()));
+    QVERIFY(scene);
+    auto* player = scene->property("player").value<QQuickItem*>();
+    QVERIFY(player);
+    QVERIFY(addClip(QStringLiteral("GX010042.MP4")));
+    settle();
+    QQuickItem* output = nullptr;
+    QQuickItem* dc = nullptr;
+    for (QQuickItem* it : descendants(player)) {
+        if (it->property("contentRect").isValid() && it->property("videoSink").isValid())
+            output = it;
+        if (it->property("imageSourceBase").toString().contains(QLatin1String("overlay")))
+            dc = it;
+    }
+    QVERIFY(output && dc);
+    QVERIFY(dc->property("editable").toBool());
+    QQuickItem* stage = output->parentItem();
+    const QRectF st = stage->mapRectToScene(QRectF(0, 0, stage->width(), stage->height()));
+    const QColor accent = dc->property("accentColor").value<QColor>();
+    const auto isAccent = [&](const QImage& shot, const QPointF& p) {
+        return closeTo(shot.pixelColor(int(std::floor(p.x())), int(std::floor(p.y()))), accent, 30);
+    };
+    const auto handleOf = [&](const QString& corner) -> QQuickItem* {
+        for (QQuickItem* h : dc->childItems())
+            if (h->property("corner").toString() == corner)
+                return h;
+        return nullptr;
+    };
+    const auto place = [&](const QRectF& r) {
+        dc->setProperty("normalizedRect", r);
+        settle();
+    };
+    struct Edge {
+        const char* name;
+        QRectF rect;
+        const char* corner;
+        QPointF outside; // from the handle's centre, outside the stage
+        QPointF inside;  // from the handle's centre, inside it
+    };
+    const Edge edges[] = {
+        { "top", QRectF(0.30, 0.0, 0.30, 0.40), "t", QPointF(0, -3), QPointF(0, 3) },
+        { "left", QRectF(0.0, 0.30, 0.30, 0.40), "l", QPointF(-3, 0), QPointF(3, 0) },
+        { "right", QRectF(0.70, 0.30, 0.30, 0.40), "r", QPointF(3, 0), QPointF(-3, 0) },
+        { "bottom", QRectF(0.30, 0.60, 0.30, 0.40), "b", QPointF(0, 3), QPointF(0, -3) },
+    };
+    QStringList problems;
+    for (const Edge& e : edges) {
+        place(e.rect);
+        QQuickItem* h = handleOf(QLatin1String(e.corner));
+        QVERIFY(h);
+        const QPointF c = sceneCenter(h);
+        const QImage shot = m_window->grabWindow();
+        if (st.contains(c + e.outside))
+            problems << QStringLiteral("%1: the probe point is inside the stage").arg(QLatin1String(e.name));
+        if (isAccent(shot, c + e.outside))
+            problems << QStringLiteral("%1 edge: the handle is drawn outside the stage, at %2,%3 (%4)")
+                            .arg(QLatin1String(e.name)).arg((c + e.outside).x()).arg((c + e.outside).y())
+                            .arg(shot.pixelColor((c + e.outside).toPoint()).name());
+        if (!isAccent(shot, c + e.inside))
+            problems << QStringLiteral("%1 edge: the handle's inner half is not drawn").arg(QLatin1String(e.name));
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("\n"))));
+
+    // the inner half of a handle at the very edge still takes a drag
+    place(QRectF(0.30, 0.0, 0.30, 0.40));
+    {
+        QQuickItem* top = handleOf(QStringLiteral("t"));
+        QPoint p = (sceneCenter(top) + QPointF(0, 3)).toPoint();
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, p);
+        for (int i = 0; i < 10; ++i) {
+            p += QPoint(0, 5);
+            QTest::mouseMove(m_window, p);
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, p);
+        settle();
+        const QRectF r = dc->property("normalizedRect").toRectF();
+        QVERIFY2(r.y() > 0.05 && qAbs(r.y() + r.height() - 0.40) < 1e-6,
+                 qPrintable(QStringLiteral("a drag on the top handle's inner half did not resize: %1,%2 %3x%4")
+                                .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
+    }
+
+    // a letterboxed picture: its edges are inside the stage, the handle there stays whole
+    output->setProperty("contentRect", QRectF(0, 60, stage->width(), stage->height() - 120));
+    settle();
+    place(QRectF(0.30, 0.0, 0.30, 0.40));
+    {
+        const QPointF c = sceneCenter(handleOf(QStringLiteral("t")));
+        const QImage shot = m_window->grabWindow();
+        QVERIFY2(isAccent(shot, c + QPointF(0, -3)) && isAccent(shot, c + QPointF(0, 3)),
+                 "a handle at the top of a letterboxed picture is cut (clip the stage, not the picture)");
+    }
+    scene.reset();
     removeAllClips();
 }
 

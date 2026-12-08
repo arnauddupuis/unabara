@@ -2369,8 +2369,9 @@ void SettingsChromeTest::messageBoxNeverOutgrowsTheWindow()
 // it where it is, as before; queued toasts keep their order.
 // (In this suite, with the dialogs: the toast's other slots are in
 // app_chrome_test, which has no time to spare on the Windows job, and this
-// one waits for real seconds — wide margins, so a slow machine cannot fail
-// it by being slow.)
+// one waits for real seconds: every "still there" check leaves at least a
+// second and a half between the answer it wants and the wrong one, so a
+// machine has to stall that long to fail it.)
 void SettingsChromeTest::toastNeverCoversAModalDialog()
 {
     QQmlComponent component(m_engine);
@@ -2461,10 +2462,10 @@ Item {
     // 1. Shown while the tall dialog is open: it waits — not drawn, and not
     // expiring — and the dialog's OK, under the toast's place, takes a click.
     QVERIFY(open(tall));
-    show(QStringLiteral("Waits for the dialog"), 1200);
+    show(QStringLiteral("Waits for the dialog"), 3000);
     QVERIFY2(sceneRect(box).intersects(dialogRect(tall)), "the tall dialog does not reach the toast's place: the check proves nothing");
     QVERIFY2(!box->isVisible(), "the toast is drawn over a modal dialog it covers");
-    QTest::qWait(1800);
+    QTest::qWait(4000);
     QVERIFY2(pending() && !box->isVisible(), "the toast expired unseen while it waited for the dialog");
     auto* ok = qobject_cast<QQuickItem*>([&] { QVariant r; QMetaObject::invokeMethod(tall, "okButton", Q_RETURN_ARG(QVariant, r)); return r.value<QObject*>(); }());
     QVERIFY(ok);
@@ -2474,37 +2475,39 @@ Item {
     // The dialog gone: the toast shows, for its full time, then goes.
     QTRY_VERIFY2(box->isVisible(), "the toast does not show once the dialog has closed");
     QCOMPARE(label->property("text").toString(), QStringLiteral("Waits for the dialog"));
-    QTest::qWait(500);
+    QTest::qWait(1000);
     QVERIFY2(box->isVisible(), "the toast that waited did not get its full time");
-    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 8000);
 
     // 2. Showing when the tall dialog opens: it steps aside at once and
     // comes back, with its full time again, when the dialog closes.
-    show(QStringLiteral("Was showing"), 2000);
+    show(QStringLiteral("Was showing"), 4000);
     QVERIFY(box->isVisible());
-    QTest::qWait(800);
+    QTest::qWait(3000);
     QVERIFY(open(tall));
     QVERIFY2(!box->isVisible(), "a toast that was showing stays over the dialog that opened");
+    // (Its time still running, it would be gone a second from now.)
     QTest::qWait(2500);
     QVERIFY2(pending(), "the toast expired while the dialog covered its place");
     QVERIFY(shut(tall));
     QTRY_VERIFY(box->isVisible());
-    // (With only what was left of its time — 1.2 s — it would be gone.)
-    QTest::qWait(1500);
+    // (With only what was left of its time — one second — it would be gone
+    // 1.5 s before this check; with its full time it has 1.5 s to go.)
+    QTest::qWait(2500);
     QVERIFY2(box->isVisible(), "back after the dialog, the toast did not get its full time");
-    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 8000);
 
     // 3. Queued toasts keep their order through the wait.
     QVERIFY(open(tall));
-    show(QStringLiteral("First"), 500);
-    show(QStringLiteral("Second"), 500);
+    show(QStringLiteral("First"), 2000);
+    show(QStringLiteral("Second"), 2000);
     QVERIFY(!box->isVisible());
     QVERIFY(shut(tall));
     QTRY_VERIFY(box->isVisible());
     QCOMPARE(label->property("text").toString(), QStringLiteral("First"));
-    QTRY_COMPARE_WITH_TIMEOUT(label->property("text").toString(), QStringLiteral("Second"), 4000);
+    QTRY_COMPARE_WITH_TIMEOUT(label->property("text").toString(), QStringLiteral("Second"), 8000);
     QVERIFY(box->isVisible());
-    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 8000);
 
     // 4. As before where it covers no modal dialog: a modal dialog it does
     // not reach, and a dialog that is not modal.

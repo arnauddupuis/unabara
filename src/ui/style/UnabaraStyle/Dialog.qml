@@ -41,8 +41,9 @@ import UnabaraTheme
 // none, and replacing the content item to have one made Qt 6.8 report a
 // binding loop on the dialog's implicit width under the GTK platform theme
 // (a dialog with no width of its own: Save preset). A site with its own
-// footer (What's New) has no accept button, so no Return; neither has a
-// dialog with `keyboardDefault: false` (below).
+// footer (What's New) has no accept button, so no Return. A dialog with
+// `keyboardDefault: false` (below) has no Return shortcut either: there the
+// key presses the accept button only once the user has moved onto it.
 T.Dialog {
     id: control
 

@@ -356,6 +356,7 @@ private slots:
     void dialogOpensWithItsAcceptButtonFocused();
     void dialogWithoutAKeyboardDefaultPressesNothing();
     void readOnlyFieldShowsTheStartOfItsText();
+    void buttonLabelComesBackAfterIconOnly();
     void everyUsedControlTypeHasAFile();
     void styleSourcesFollowTheRules();
 
@@ -1489,6 +1490,56 @@ Item {
     QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QStringLiteral("\n"))));
 }
 
+// A button switched from icon-only to text-beside-icon shows its label
+// again, whole, and is as wide as a button created with the label. (The
+// Video tab's Play button is icon-only while its bar is too narrow — and
+// every bar starts at width 0: in the app it came up without its "Play".)
+void UiStyleTest::buttonLabelComesBackAfterIconOnly()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 20; y: 20; width: 400; height: 100
+    property alias switched: switched
+    property alias reference: reference
+    property bool wide: false
+    Button {
+        id: switched
+        text: "Play"; icon.name: "play"; icon.width: 12; icon.height: 12
+        display: parent.wide ? AbstractButton.TextBesideIcon : AbstractButton.IconOnly
+    }
+    Button { id: reference; y: 40; text: "Play"; icon.name: "play"; icon.width: 12; icon.height: 12 }
+}
+)QML"));
+    QVERIFY(probe);
+    auto* switched = probe->property("switched").value<QQuickItem*>();
+    auto* reference = probe->property("reference").value<QQuickItem*>();
+    QVERIFY(switched && reference);
+    const auto labelOf = [](QQuickItem* button) -> QQuickItem* {
+        for (QQuickItem* d : descendants(button))
+            if (d->inherits("QQuickText") && d->property("text").toString() == QLatin1String("Play")
+                    && d->property("elide").toInt() != Qt::ElideNone)   // the label elides; the style's measuring Text does not
+                return d;
+        return nullptr;
+    };
+    QQuickItem* refLabel = labelOf(reference);
+    QVERIFY(refLabel && refLabel->isVisible() && refLabel->width() > 0);
+    QVERIFY2(switched->width() < reference->width(), "the icon-only button is not narrower than the labelled one");
+    probe->setProperty("wide", true);
+    settle();
+    QQuickItem* label = labelOf(switched);
+    QVERIFY(label);
+    QVERIFY2(label->isVisible(), "the label is not shown after the switch from icon-only");
+    QVERIFY2(qAbs(label->width() - refLabel->width()) < 0.5 && !label->property("truncated").toBool(),
+             qPrintable(QStringLiteral("the label is %1 px wide after the switch (a button created with it: %2 px), truncated: %3")
+                            .arg(label->width()).arg(refLabel->width()).arg(label->property("truncated").toBool())));
+    QVERIFY2(qAbs(switched->width() - reference->width()) < 0.5,
+             qPrintable(QStringLiteral("the button is %1 px wide after the switch, %2 px when created with its label")
+                            .arg(switched->width()).arg(reference->width())));
+}
+
 // The SpinBox contract (see SpinBox.qml), through real key events. Uses
 // the gallery's non-identity box (tenths: "5.5" -> 55) whose `value:` is a
 // plain binding to win.mappedBacking.
@@ -1946,9 +1997,11 @@ void UiStyleTest::unknownIconDrawsNothingWarnsOnce()
     // No room reserved for the missing icon.
     QQuickItem* content = qobject_cast<QQuickItem*>(button->property("contentItem").value<QObject*>());
     QVERIFY(content);
+    // (The label: the Text that elides. The other Text of a button's
+    // content is the style's measuring one, never shown.)
     QQuickItem* label = nullptr;
     for (QQuickItem* d : descendants(content))
-        if (d->inherits("QQuickText"))
+        if (d->inherits("QQuickText") && d->property("elide").toInt() != Qt::ElideNone)
             label = d;
     QVERIFY(label && label->isVisible());
     QCOMPARE(content->implicitWidth(), label->implicitWidth());

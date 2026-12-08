@@ -34,7 +34,11 @@ Item {
     readonly property bool under: display === T.AbstractButton.TextUnderIcon
     readonly property real gap: hasIcon && hasText ? spacing : 0
     readonly property real iconPart: hasIcon ? iconSize : 0
-    readonly property real textPart: hasText ? label.implicitWidth : 0
+    // The text's natural width, from a Text of its own with no width set:
+    // the label's width follows from this value, and a Text narrowed to 0
+    // reports an implicit width of 0 — read back from the label itself, a
+    // button that went icon-only never got its label back (0 stayed 0).
+    readonly property real textPart: hasText ? naturalText.implicitWidth : 0
 
     onIconNameChanged: Icons.warnUnknown(iconName)
     Component.onCompleted: Icons.warnUnknown(iconName)
@@ -78,5 +82,14 @@ Item {
         x: root.under ? 0 : (root.mirrored ? root.groupX : root.groupX + root.iconPart + root.gap)
         y: root.under ? glyph.y + root.iconPart + root.gap
                       : Theme.ctlBaseline(root.height) - metrics.ascent
+    }
+
+    // Never shown: measures (declared after the label, which stays the
+    // item's first Text).
+    Text {
+        id: naturalText
+        visible: false
+        text: root.text
+        font: root.font
     }
 }

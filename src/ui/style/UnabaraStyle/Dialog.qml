@@ -167,6 +167,9 @@ T.Dialog {
     }
 
     background: Rectangle {
+        // Read by the app's toast (ToastNotification.qml), which never
+        // covers an open modal dialog.
+        readonly property bool unabaraModalDialog: control.modal
         color: Theme.panel
         border.width: 1
         border.color: Theme.ctlBorder

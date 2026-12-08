@@ -89,6 +89,7 @@ private slots:
     void exportDialogSpeaksTheTabsVocabulary();
     void messageBoxGrowsWithItsMessage();
     void messageBoxNeverOutgrowsTheWindow();
+    void toastNeverCoversAModalDialog();
     void pulseTrackFlashAndVeilFollowTheTheme();
     void whatsNewKeepsAMarginInASmallWindow();
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
@@ -2355,6 +2356,171 @@ void SettingsChromeTest::messageBoxNeverOutgrowsTheWindow()
     QTRY_COMPARE(m_window->size(), was);
     settle();
     m_window->contentItem()->forceActiveFocus();
+    QCOMPARE(g_warnings.size(), warningsBefore);
+}
+
+// The toast sits at the bottom of the window, above everything: over a
+// modal dialog tall enough to reach it (the export dialog on the Video tab,
+// What's New in a small window) it covered the dialog's footer — OK and
+// Cancel — for its 5 to 10 seconds. It now WAITS while it would cover an
+// open modal dialog: hidden, its time not running (it must never expire
+// unseen), shown for its full time once the dialog has closed. A dialog
+// it does not reach, a dialog that is not modal and any other popup leave
+// it where it is, as before; queued toasts keep their order.
+// (In this suite, with the dialogs: the toast's other slots are in
+// app_chrome_test, which has no time to spare on the Windows job, and this
+// one waits for real seconds — wide margins, so a slow machine cannot fail
+// it by being slow.)
+void SettingsChromeTest::toastNeverCoversAModalDialog()
+{
+    QQmlComponent component(m_engine);
+    component.setData(R"(import QtQuick
+import QtQuick.Controls
+Item {
+    id: scene
+    anchors.fill: parent
+    z: 1000
+    property alias tall: tall
+    property alias small: small
+    property alias modeless: modeless
+    property alias toast: toast
+    property int accepted: 0
+    // Reaches the toast's place: 20 px clear of the window's top and bottom.
+    Dialog {
+        id: tall
+        modal: true
+        title: "Tall"
+        height: parent.height - 40
+        width: 420
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        onAccepted: scene.accepted++
+        function okButton() { return standardButton(Dialog.Ok) }
+    }
+    // Ends well above the toast.
+    Dialog {
+        id: small
+        modal: true
+        title: "Small"
+        x: 200; y: 60; width: 320; height: 160
+        standardButtons: Dialog.Close
+    }
+    // Reaches the toast's place but is not modal.
+    Dialog {
+        id: modeless
+        modal: false
+        closePolicy: Popup.NoAutoClose
+        title: "Modeless"
+        height: parent.height - 40
+        width: 420
+    }
+    ToastNotification { id: toast; parent: Overlay.overlay; anchors.fill: parent; z: 1000 }
+}
+)", QUrl::fromLocalFile(QDir(QStringLiteral(APP_QML_DIR)).filePath(QStringLiteral("settings_chrome_test_toast_dialog_scene.qml"))));
+    QObject* object = component.beginCreate(m_engine->rootContext());
+    QVERIFY2(object, qPrintable(component.errorString()));
+    auto* sceneItem = qobject_cast<QQuickItem*>(object);
+    sceneItem->setParentItem(m_window->contentItem());
+    component.completeCreate();
+    QScopedPointer<QQuickItem> scene(sceneItem);
+    settle();
+    QObject* tall = scene->property("tall").value<QObject*>();
+    QObject* small = scene->property("small").value<QObject*>();
+    QObject* modeless = scene->property("modeless").value<QObject*>();
+    auto* toast = scene->property("toast").value<QQuickItem*>();
+    QVERIFY(tall && small && modeless && toast);
+    auto* box = toast->findChild<QQuickItem*>(QStringLiteral("toastBox"));
+    auto* label = toast->findChild<QQuickItem*>(QStringLiteral("toastText"));
+    QVERIFY(box && label);
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    const qsizetype warningsBefore = g_warnings.size();
+    const auto show = [&](const QString& text, int duration) {
+        QVariantMap opts;
+        opts.insert(QStringLiteral("duration"), duration);
+        QMetaObject::invokeMethod(toast, "show", Q_ARG(QVariant, text), Q_ARG(QVariant, opts));
+        settle();
+    };
+    const auto open = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "open");
+        const bool up = QTest::qWaitFor([d] { return d->property("opened").toBool(); }, 3000);
+        settle();
+        return up;
+    };
+    const auto shut = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "close");
+        const bool down = QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+        settle();
+        return down;
+    };
+    const auto pending = [&] { return !toast->property("current").isNull() && toast->property("current").isValid(); };
+    const auto sceneRect = [](QQuickItem* it) { return it->mapRectToScene(QRectF(0, 0, it->width(), it->height())); };
+    const auto dialogRect = [&](QObject* d) {
+        return sceneRect(d->property("contentItem").value<QQuickItem*>()->parentItem());
+    };
+
+    // 1. Shown while the tall dialog is open: it waits — not drawn, and not
+    // expiring — and the dialog's OK, under the toast's place, takes a click.
+    QVERIFY(open(tall));
+    show(QStringLiteral("Waits for the dialog"), 1200);
+    QVERIFY2(sceneRect(box).intersects(dialogRect(tall)), "the tall dialog does not reach the toast's place: the check proves nothing");
+    QVERIFY2(!box->isVisible(), "the toast is drawn over a modal dialog it covers");
+    QTest::qWait(1800);
+    QVERIFY2(pending() && !box->isVisible(), "the toast expired unseen while it waited for the dialog");
+    auto* ok = qobject_cast<QQuickItem*>([&] { QVariant r; QMetaObject::invokeMethod(tall, "okButton", Q_RETURN_ARG(QVariant, r)); return r.value<QObject*>(); }());
+    QVERIFY(ok);
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(ok).toPoint());
+    QTRY_VERIFY(!tall->property("visible").toBool());
+    QCOMPARE(scene->property("accepted").toInt(), 1);
+    // The dialog gone: the toast shows, for its full time, then goes.
+    QTRY_VERIFY2(box->isVisible(), "the toast does not show once the dialog has closed");
+    QCOMPARE(label->property("text").toString(), QStringLiteral("Waits for the dialog"));
+    QTest::qWait(500);
+    QVERIFY2(box->isVisible(), "the toast that waited did not get its full time");
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+
+    // 2. Showing when the tall dialog opens: it steps aside at once and
+    // comes back, with its full time again, when the dialog closes.
+    show(QStringLiteral("Was showing"), 2000);
+    QVERIFY(box->isVisible());
+    QTest::qWait(800);
+    QVERIFY(open(tall));
+    QVERIFY2(!box->isVisible(), "a toast that was showing stays over the dialog that opened");
+    QTest::qWait(2500);
+    QVERIFY2(pending(), "the toast expired while the dialog covered its place");
+    QVERIFY(shut(tall));
+    QTRY_VERIFY(box->isVisible());
+    // (With only what was left of its time — 1.2 s — it would be gone.)
+    QTest::qWait(1500);
+    QVERIFY2(box->isVisible(), "back after the dialog, the toast did not get its full time");
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+
+    // 3. Queued toasts keep their order through the wait.
+    QVERIFY(open(tall));
+    show(QStringLiteral("First"), 500);
+    show(QStringLiteral("Second"), 500);
+    QVERIFY(!box->isVisible());
+    QVERIFY(shut(tall));
+    QTRY_VERIFY(box->isVisible());
+    QCOMPARE(label->property("text").toString(), QStringLiteral("First"));
+    QTRY_COMPARE_WITH_TIMEOUT(label->property("text").toString(), QStringLiteral("Second"), 4000);
+    QVERIFY(box->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(!box->isVisible() && !pending(), 4000);
+
+    // 4. As before where it covers no modal dialog: a modal dialog it does
+    // not reach, and a dialog that is not modal.
+    QVERIFY(open(small));
+    show(QStringLiteral("Beside a small dialog"), 60000);
+    QVERIFY2(!sceneRect(box).intersects(dialogRect(small)), "the small dialog reaches the toast: the check proves nothing");
+    QVERIFY2(box->isVisible(), "the toast waits for a modal dialog it does not cover");
+    QVERIFY(shut(small));
+    QVERIFY(box->isVisible());
+    QVERIFY(open(modeless));
+    QVERIFY2(sceneRect(box).intersects(dialogRect(modeless)), "the modeless dialog does not reach the toast: the check proves nothing");
+    QVERIFY2(box->isVisible(), "the toast waits for a dialog that is not modal");
+    QVERIFY(shut(modeless));
+    QMetaObject::invokeMethod(toast, "dismiss");
+    settle();
+    QVERIFY(!box->isVisible());
     QCOMPARE(g_warnings.size(), warningsBefore);
 }
 

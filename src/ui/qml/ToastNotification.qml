@@ -26,6 +26,14 @@ import UnabaraTheme
  *
  * Toasts queue: one is shown at a time, the next appears when the current
  * one times out or is dismissed with its close button.
+ *
+ * It never covers an open MODAL dialog: over one tall enough to reach it
+ * (the export dialog on the Video tab, What's New in a small window) it sat
+ * on the footer, on OK and Cancel. While its box would overlap such a
+ * dialog the toast WAITS — not drawn, its time not running, so it cannot
+ * expire unseen — and shows for its full time once the dialog has closed.
+ * A dialog it does not reach, and every other popup (menus, lists,
+ * tooltips, a dialog that is not modal), leave it where it is.
  */
 Item {
     id: root
@@ -52,6 +60,8 @@ Item {
     }
 
     function advance() {
+        // Stopped first: when a toast replaces another, the timer restarts
+        // for the new one (assigning `current` rebinds the box contents).
         dismissTimer.stop()
         if (queue.length === 0) {
             current = null
@@ -59,10 +69,45 @@ Item {
         }
         current = queue[0]
         queue = queue.slice(1)
-        // Re-arm even when a toast replaces another: assigning `current`
-        // rebinds the box contents, and the timer restarts for the new one.
-        dismissTimer.interval = current.duration
-        dismissTimer.restart()
+        syncTimer()
+    }
+
+    // Would the box cover an open modal dialog? An open popup's item is a
+    // child of the overlay, as this host is; the style's Dialog marks its
+    // background (Dialog.qml). Only that marker counts: the dim behind a
+    // dialog, menus, lists and tooltips are overlay children too.
+    readonly property bool blocked: {
+        if (!root.current || !root.parent)
+            return false
+        const left = root.x + toastBox.x
+        const top = root.y + toastBox.y
+        const siblings = root.parent.children
+        for (let i = 0; i < siblings.length; ++i) {
+            const popupItem = siblings[i]
+            if (popupItem === root || !popupItem.visible)
+                continue
+            const surface = popupItem.background
+            if (!surface || surface.unabaraModalDialog !== true)
+                continue
+            if (popupItem.x < left + toastBox.width && popupItem.x + popupItem.width > left
+                    && popupItem.y < top + toastBox.height && popupItem.y + popupItem.height > top)
+                return true
+        }
+        return false
+    }
+    onBlockedChanged: syncTimer()
+
+    // The current toast's time runs only while it is on screen; coming back
+    // after a wait it gets its full time again.
+    function syncTimer() {
+        if (root.current && !root.blocked) {
+            if (!dismissTimer.running) {
+                dismissTimer.interval = root.current.duration
+                dismissTimer.restart()
+            }
+        } else {
+            dismissTimer.stop()
+        }
     }
 
     function dismiss() {
@@ -78,7 +123,7 @@ Item {
     Rectangle {
         id: toastBox
         objectName: "toastBox"
-        visible: root.current !== null
+        visible: root.current !== null && !root.blocked
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 24

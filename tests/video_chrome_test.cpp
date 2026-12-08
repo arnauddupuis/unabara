@@ -1800,6 +1800,36 @@ void VideoChromeTest::videoInspectorControlsStillApply()
         split->setProperty("position", 0.0);
         settle();
     }
+    // Pass E4: Escape cancels the typing — the field shows the readout it
+    // showed before, drops the focus and commits nothing, then or at a
+    // later focus change (as the Name field and the PercentFields do).
+    {
+        const int s = int(std::floor(a->syncOffset()));
+        const QString readout = QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+        QCOMPARE(diveTime->property("text").toString(), readout);
+        const qsizetype commits = split->property("offsets").toList().size();
+        retype(diveTime, QStringLiteral("9:00"));
+        QTest::keyClick(m_window, Qt::Key_Escape);
+        settle();
+        expect(diveTime->property("text").toString() == readout && !diveTime->hasActiveFocus()
+                   && split->property("offsets").toList().size() == commits,
+               QStringLiteral("dive-time field: Escape left \"%1\" (focus %2, %3 commit(s)); want the readout %4, no focus, no commit")
+                   .arg(diveTime->property("text").toString())
+                   .arg(diveTime->hasActiveFocus())
+                   .arg(split->property("offsets").toList().size() - commits)
+                   .arg(readout));
+        click(nameField); // a later focus change commits nothing either
+        expect(split->property("offsets").toList().size() == commits,
+               QStringLiteral("dive-time field: the Escaped text was committed at the next focus change"));
+        // ...and the field is still the live readout
+        a->setSyncOffset(a->syncOffset() + 60);
+        settle();
+        const int s2 = int(std::floor(a->syncOffset()));
+        expect(diveTime->property("text").toString() == QStringLiteral("%1:%2").arg(s2 / 60).arg(s2 % 60, 2, 10, QLatin1Char('0')),
+               QStringLiteral("dive-time field after Escape no longer follows the offset: ") + diveTime->property("text").toString());
+        a->setSyncOffset(a->syncOffset() - 60);
+        settle();
+    }
     QQuickItem* combo = nullptr;
     QQuickItem* presetCombo = nullptr;
     for (QQuickItem* cb : ofClass(inspector, "QQuickComboBox"))

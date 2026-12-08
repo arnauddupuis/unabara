@@ -388,6 +388,14 @@ ColumnLayout {
                 // Re-establish the live readout binding.
                 text = Qt.binding(function() { return root.formatTime(root.exactDiveTime) })
             }
+            // Escape cancels, as the Name field and the PercentFields do:
+            // the readout binding back FIRST, then the focus goes — the
+            // focus loss runs onEditingFinished, which then sees the
+            // readout and commits nothing.
+            Keys.onEscapePressed: {
+                text = Qt.binding(function() { return root.formatTime(root.exactDiveTime) })
+                focus = false
+            }
         }
 
         RowLabel { text: qsTr("Nudge") }

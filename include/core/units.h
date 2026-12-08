@@ -1,6 +1,7 @@
 #ifndef UNITS_H
 #define UNITS_H
 
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -43,6 +44,14 @@ public:
     static QString formatDepthValue(double depthMeters, UnitSystem system);
     static QString formatTemperatureValue(double tempCelsius, UnitSystem system);
     static QString formatPressureValue(double pressureBar, UnitSystem system);
+
+    // Depth axis of a chart, in the SHOWN unit: whole-number ticks every
+    // ceil(max / lines) units from the surface down to the maximum depth
+    // (none past it, none at all for a 0 m maximum). The metric result is
+    // the rule the timeline always drew (9, 18, 27, 36 m for 40.2 m).
+    static QList<int> depthAxisTicks(double maxDepthMeters, UnitSystem system, int lines = 5);
+    // A depth in the shown unit, back to meters (the plot's unit).
+    static double depthToMeters(double depthInUnit, UnitSystem system);
 
     // Gas mix name (unit-agnostic): "Air", "EAN32", "21/35", "O2"
     static QString formatGasMix(double o2Percent, double hePercent);

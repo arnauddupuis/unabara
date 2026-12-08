@@ -435,6 +435,7 @@ private slots:
     void timelineHorizontalWheelDoesNotZoom();
     void timelineBandClickTakesTheFocusFirst();
     void timelineVideoOffsetClampsATypedNumber();
+    void timelineFollowsTheUnitSystem();
     void toastButtonsNeverTakeFocus();
     void toastFollowsTheTheme();
     void videoSyncPlayerCursorReadsTheSources();
@@ -1313,6 +1314,56 @@ void AppChromeTest::timelineVideoOffsetClampsATypedNumber()
     view.reset();
     m_clips->removeClip(m_clips->indexOfPath(clip->path()));
     settle();
+}
+
+// Pass E7: every value the timeline shows follows config.unitSystem, at
+// once (no cursor move needed): the readout's depth, temperature and tank
+// pressures, and the depth axis (the Canvas repaints). The texts come from
+// C++ (Timeline's invokables over Units): no unit literal is left in the QML.
+void AppChromeTest::timelineFollowsTheUnitSystem()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    const auto metricAgain = qScopeGuard([this] { m_config.setProperty("unitSystem", 0); settle(); });
+    {
+        bool ok = false;
+        const QString code = codeOfFile(QStringLiteral(APP_QML_DIR "/TimelineView.qml"), &ok);
+        QVERIFY(ok);
+        for (const QString& unit : { QStringLiteral("\" m\""), QStringLiteral("\u00B0C"), QStringLiteral("\u00B0F"),
+                                     QStringLiteral("\" bar\""), QStringLiteral("\" ft\""), QStringLiteral("\" psi\"") })
+            QVERIFY2(!code.contains(unit), qPrintable(QStringLiteral("TimelineView.qml still writes %1 itself").arg(unit)));
+    }
+    QScopedPointer<QQuickItem> view(loadAppFile(QStringLiteral("TimelineView.qml"), 1200, 220));
+    QVERIFY(view);
+    timelineOf(view.data())->setProperty("currentTime", 2000.0);
+    settle();
+    auto* text = view->findChild<QQuickItem*>(QStringLiteral("timelineStatusText"));
+    auto* canvas = view->findChild<QQuickItem*>(QStringLiteral("timelineCanvas"));
+    QVERIFY(text && canvas);
+    const auto shows = [&](const QStringList& want, const QStringList& not_) {
+        const QString s = text->property("text").toString();
+        QStringList wrong;
+        for (const QString& w : want)
+            if (!s.contains(w))
+                wrong << QStringLiteral("no \"%1\"").arg(w);
+        for (const QString& n : not_)
+            if (s.contains(n))
+                wrong << QStringLiteral("\"%1\"").arg(n);
+        return wrong.isEmpty() ? QString() : wrong.join(QStringLiteral(", ")) + QStringLiteral(" in ") + s;
+    };
+    const QStringList metric = { QStringLiteral(" m<"), QStringLiteral(" \u00B0C<"), QStringLiteral(" bar<") };
+    const QStringList imperial = { QStringLiteral(" ft<"), QStringLiteral(" \u00B0F<"), QStringLiteral(" psi<") };
+    QString wrong = shows(metric, imperial);
+    QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("metric: ") + wrong));
+    for (int system : { 1, 0 }) {
+        QSignalSpy painted(canvas, SIGNAL(painted()));
+        m_config.setProperty("unitSystem", system);
+        settle();
+        wrong = system == 1 ? shows(imperial, metric) : shows(metric, imperial);
+        QVERIFY2(wrong.isEmpty(), qPrintable(QStringLiteral("unit system %1: ").arg(system) + wrong));
+        if (painted.isEmpty())
+            painted.wait(1000);
+        QVERIFY2(!painted.isEmpty(), qPrintable(QStringLiteral("no repaint of the depth axis on the switch to unit system %1").arg(system)));
+    }
 }
 
 // ── ToastNotification.qml ────────────────────────────────────────────────

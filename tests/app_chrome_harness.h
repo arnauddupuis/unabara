@@ -389,11 +389,15 @@ class ConfigStub : public QObject
     Q_OBJECT
     Q_PROPERTY(QColor profileDecoZoneColor MEMBER m_decoColor NOTIFY profileDecoZoneColorChanged)
     Q_PROPERTY(double profileDecoZoneOpacity MEMBER m_decoOpacity NOTIFY profileDecoZoneOpacityChanged)
+    // Config::unitSystem (Units::UnitSystem: 0 metric, 1 imperial), read by TimelineView.
+    Q_PROPERTY(int unitSystem MEMBER m_unitSystem NOTIFY unitSystemChanged)
 signals:
     void profileDecoZoneColorChanged();
     void profileDecoZoneOpacityChanged();
+    void unitSystemChanged();
 
 private:
+    int m_unitSystem = 0;
     QColor m_decoColor = QColor(0xff, 0x55, 0x55);
     double m_decoOpacity = 0.35;
 };

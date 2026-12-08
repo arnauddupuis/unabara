@@ -88,6 +88,26 @@ private slots:
                  QStringLiteral("32.8"));
     }
 
+    // Pass E7: the timeline's depth axis in the SHOWN unit — whole-number
+    // ticks, about five, the step a whole number of that unit (ceil(max /
+    // 5), the rule the metric axis always had), none past the maximum.
+    void depthAxisTicksInTheShownUnit()
+    {
+        QCOMPARE(Units::depthAxisTicks(40.24, Units::UnitSystem::Metric), (QList<int> { 9, 18, 27, 36 }));
+        QCOMPARE(Units::depthAxisTicks(36.0, Units::UnitSystem::Metric), (QList<int> { 8, 16, 24, 32 }));
+        QCOMPARE(Units::depthAxisTicks(5.0, Units::UnitSystem::Metric), (QList<int> { 1, 2, 3, 4, 5 }));
+        // 40.24 m = 132.0 ft; 36 m = 118.1 ft; 10 m = 32.8 ft
+        QCOMPARE(Units::depthAxisTicks(40.24, Units::UnitSystem::Imperial), (QList<int> { 27, 54, 81, 108 }));
+        QCOMPARE(Units::depthAxisTicks(36.0, Units::UnitSystem::Imperial), (QList<int> { 24, 48, 72, 96 }));
+        QCOMPARE(Units::depthAxisTicks(10.0, Units::UnitSystem::Imperial), (QList<int> { 7, 14, 21, 28 }));
+        // a dive that never leaves the surface: no grid (the step would be 0)
+        QVERIFY(Units::depthAxisTicks(0.0, Units::UnitSystem::Metric).isEmpty());
+        QVERIFY(Units::depthAxisTicks(0.0, Units::UnitSystem::Imperial).isEmpty());
+        // back to meters for the plot
+        QCOMPARE(Units::depthToMeters(27.0, Units::UnitSystem::Metric), 27.0);
+        QVERIFY(qAbs(Units::depthToMeters(27.0, Units::UnitSystem::Imperial) - 8.2296) < 1e-4);
+    }
+
     // ---- ColorUtils ----
 
     void colorShiftHelpers()

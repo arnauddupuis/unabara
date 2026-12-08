@@ -36,6 +36,11 @@ Item {
     // the header chevron collapses it.
     property bool collapsed: false
 
+    // Config's unit system (0 metric, 1 imperial): every value the timeline
+    // shows is formatted in C++ in it (Timeline's format* / depthAxisTicks
+    // over Units), and follows a switch at once.
+    readonly property int unitSystem: typeof config !== "undefined" ? config.unitSystem : 0
+
     // Slim, icon-only header buttons (28 x 26, dim glyph: the mock's .ibtn).
     component TimelineButton: ToolButton {
         padding: 4
@@ -635,19 +640,17 @@ Item {
                         timeLabels.push({ x: x, text: mins + ":" + (secs < 10 ? "0" : "") + secs });
                     }
                     
-                    // Depth grid lines
-                    var depthStep = Math.ceil(maxDepth / 5); // Aim for about 5 horizontal grid lines
+                    // Depth grid lines: about 5, at whole numbers of the
+                    // SHOWN unit (Units::depthAxisTicks; none for a 0 m
+                    // dive — a loop stepping by a 0 step once froze the
+                    // window).
+                    var depthTicks = timeline.depthAxisTicks(root.unitSystem);
                     var depthLabels = [];
-                    
-                    // A COUNTED loop: with maxDepth 0 the step is 0, and a
-                    // loop stepping by it never ended (frozen window).
-                    var depthLines = depthStep > 0 ? Math.floor(maxDepth / depthStep) : 0;
-                    for (var dn = 1; dn <= depthLines; dn++) {
-                        var d = dn * depthStep;
-                        var y = Math.round(d * depthScale);
+                    for (var dn = 0; dn < depthTicks.length; dn++) {
+                        var y = Math.round(depthTicks[dn].depth * depthScale);
                         ctx.moveTo(0, y + 0.5);
                         ctx.lineTo(width, y + 0.5);
-                        depthLabels.push({ y: y, text: d + " m" });
+                        depthLabels.push({ y: y, text: depthTicks[dn].label });
                     }
                     ctx.stroke();
 
@@ -828,6 +831,12 @@ Item {
                     ignoreUnknownSignals: true
                     function onProfileDecoZoneColorChanged() { depthCanvas.requestPaint() }
                     function onProfileDecoZoneOpacityChanged() { depthCanvas.requestPaint() }
+                }
+
+                // The depth axis is labelled in the configured unit.
+                Connections {
+                    target: root
+                    function onUnitSystemChanged() { depthCanvas.requestPaint() }
                 }
                 
                 function updateTimelineData() {
@@ -1063,11 +1072,11 @@ Item {
                 var list = [];
                 
                 // Add depth
-                list.push({ label: "Depth", value: dataPoint.depth.toFixed(1) + " m" });
+                list.push({ label: "Depth", value: timeline.formatDepth(dataPoint.depth, root.unitSystem) });
                 
                 // Add temperature if available
                 if (dataPoint.temperature > 0) {
-                    list.push({ label: "Temp", value: dataPoint.temperature.toFixed(1) + " °C" });
+                    list.push({ label: "Temp", value: timeline.formatTemperature(dataPoint.temperature, root.unitSystem) });
                 }
                 
                 // Add NDL or TTS based on decompression status.
@@ -1093,7 +1102,7 @@ Item {
                         for (var i = 0; i < tankCount; i++) {
                             if (i < dataPoint.pressures.length) {
                                 var pressure = dataPoint.pressures[i];
-                                list.push({ label: "Tank " + (i+1), value: Math.round(pressure) + " bar" });
+                                list.push({ label: "Tank " + (i+1), value: timeline.formatPressure(pressure, root.unitSystem) });
                             }
                         }
                     } else {
@@ -1112,7 +1121,7 @@ Item {
                             }
                             
                             if (pressure !== undefined) {
-                                list.push({ label: "Tank " + (i+1), value: Math.round(pressure) + " bar" });
+                                list.push({ label: "Tank " + (i+1), value: timeline.formatPressure(pressure, root.unitSystem) });
                             }
                         }
                     }
@@ -1145,6 +1154,10 @@ Item {
                 function onDiveDataChanged() {
                     statusRow.updateDetails();
                 }
+            }
+            Connections {
+                target: root
+                function onUnitSystemChanged() { statusRow.updateDetails() }
             }
             
             Component.onCompleted: {

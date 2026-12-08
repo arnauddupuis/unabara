@@ -81,6 +81,16 @@ public:
     Q_INVOKABLE QVariantList getTimelineData(int numPoints);
     Q_INVOKABLE QVariantMap getCurrentDataPoint() const;
 
+    // The texts TimelineView shows, formatted through Units in the unit
+    // system QML passes (config.unitSystem — the Timeline never reads
+    // Config). formatTemperature keeps the timeline's "12.0 °C" (a space
+    // before the unit, as for every other value it shows).
+    Q_INVOKABLE QString formatDepth(double meters, int unitSystem) const;
+    Q_INVOKABLE QString formatTemperature(double celsius, int unitSystem) const;
+    Q_INVOKABLE QString formatPressure(double bar, int unitSystem) const;
+    // The depth axis for the current dive: [{depth: meters, label: "30 ft"}].
+    Q_INVOKABLE QVariantList depthAxisTicks(int unitSystem) const;
+
     // Video functions
     Q_INVOKABLE double getVideoStartTime() const;
     Q_INVOKABLE double getVideoEndTime() const;

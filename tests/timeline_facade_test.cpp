@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 
 #include "include/ui/timeline.h"
+#include "include/core/units.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 
@@ -310,6 +311,40 @@ private slots:
         QCOMPARE(t.currentTime(), 0.0);
         QCOMPARE(s_overlayTimeTold, 0.0);
         QCOMPARE(s_profileTimeTold, 0.0);
+    }
+
+    // Pass E7: what TimelineView shows is formatted here, in the unit
+    // system QML passes (config.unitSystem; Timeline never reads Config).
+    // Metric texts are exactly the ones the timeline always showed.
+    void unitTextsFollowTheGivenSystem()
+    {
+        Timeline t;
+        const int metric = int(Units::UnitSystem::Metric);
+        const int imperial = int(Units::UnitSystem::Imperial);
+        QCOMPARE(t.formatDepth(29.1, metric), QStringLiteral("29.1 m"));
+        QCOMPARE(t.formatTemperature(12.0, metric), QStringLiteral("12.0 \u00B0C"));
+        QCOMPARE(t.formatPressure(152.4, metric), QStringLiteral("152 bar"));
+        QCOMPARE(t.formatDepth(29.1, imperial), QStringLiteral("95.5 ft"));
+        QCOMPARE(t.formatTemperature(12.0, imperial), QStringLiteral("53.6 \u00B0F"));
+        QCOMPARE(t.formatPressure(152.4, imperial), QStringLiteral("2210 psi"));
+
+        QVERIFY(t.depthAxisTicks(metric).isEmpty()); // no dive
+        DiveData dive;
+        for (int s = 0; s <= 600; s += 60)
+            dive.addDataPoint(DiveDataPoint(s, s == 300 ? 36.0 : 10.0, 15.0, 99.0, 0.0, 21.0, 0.0));
+        t.setDiveData(&dive);
+        const auto ticks = [&](int system) {
+            QStringList out;
+            for (const QVariant& v : t.depthAxisTicks(system)) {
+                const QVariantMap m = v.toMap();
+                out << QStringLiteral("%1@%2").arg(m.value(QStringLiteral("label")).toString())
+                           .arg(m.value(QStringLiteral("depth")).toDouble(), 0, 'f', 4);
+            }
+            return out.join(QLatin1Char(' '));
+        };
+        QCOMPARE(ticks(metric), QStringLiteral("8 m@8.0000 16 m@16.0000 24 m@24.0000 32 m@32.0000"));
+        QCOMPARE(ticks(imperial), QStringLiteral("24 ft@7.3152 48 ft@14.6304 72 ft@21.9456 96 ft@29.2608"));
+        t.setDiveData(nullptr);
     }
 
     void activeClipSwitchReemitsEverything()

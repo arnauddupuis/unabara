@@ -1,4 +1,5 @@
 #include "include/ui/timeline.h"
+#include "include/core/units.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 #include "include/generators/overlay_image_provider.h"
@@ -242,6 +243,35 @@ void Timeline::setVideoDuration(double duration)
     if (duration <= 0.0)
         return;
     clip->setDurationSeconds(duration);
+}
+
+QString Timeline::formatDepth(double meters, int unitSystem) const
+{
+    return Units::formatDepthValue(meters, static_cast<Units::UnitSystem>(unitSystem));
+}
+
+QString Timeline::formatTemperature(double celsius, int unitSystem) const
+{
+    const auto system = static_cast<Units::UnitSystem>(unitSystem);
+    return Units::formatTemperature(celsius, system) + QLatin1Char(' ') + Units::temperatureUnit(system);
+}
+
+QString Timeline::formatPressure(double bar, int unitSystem) const
+{
+    return Units::formatPressureValue(bar, static_cast<Units::UnitSystem>(unitSystem));
+}
+
+QVariantList Timeline::depthAxisTicks(int unitSystem) const
+{
+    const auto system = static_cast<Units::UnitSystem>(unitSystem);
+    QVariantList ticks;
+    for (int value : Units::depthAxisTicks(maxDepth(), system)) {
+        QVariantMap tick;
+        tick.insert(QStringLiteral("depth"), Units::depthToMeters(value, system));
+        tick.insert(QStringLiteral("label"), QString::number(value) + QLatin1Char(' ') + Units::depthUnit(system));
+        ticks << tick;
+    }
+    return ticks;
 }
 
 double Timeline::maxDepth() const

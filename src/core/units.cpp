@@ -1,4 +1,6 @@
 #include "include/core/units.h"
+
+#include <cmath>
 #include <QLocale>
 
 Units::Units(QObject *parent)
@@ -94,6 +96,25 @@ QString Units::formatTemperatureValue(double tempCelsius, UnitSystem system)
 QString Units::formatPressureValue(double pressureBar, UnitSystem system)
 {
     return formatPressure(pressureBar, system) + " " + pressureUnit(system);
+}
+
+QList<int> Units::depthAxisTicks(double maxDepthMeters, UnitSystem system, int lines)
+{
+    QList<int> ticks;
+    const double max = system == UnitSystem::Imperial ? metersToFeet(maxDepthMeters) : maxDepthMeters;
+    if (!(max > 0.0) || lines <= 0)
+        return ticks;
+    const int step = static_cast<int>(std::ceil(max / lines));
+    // A counted loop (a 0 step can never reach here: max > 0).
+    const int count = static_cast<int>(std::floor(max / step));
+    for (int n = 1; n <= count; ++n)
+        ticks << n * step;
+    return ticks;
+}
+
+double Units::depthToMeters(double depthInUnit, UnitSystem system)
+{
+    return system == UnitSystem::Imperial ? feetToMeters(depthInUnit) : depthInUnit;
 }
 
 QString Units::formatGasMix(double o2Percent, double hePercent)

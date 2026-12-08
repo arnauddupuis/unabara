@@ -561,7 +561,7 @@ ColumnLayout {
             }
 
             // Live readout, assembled in C++: "Now: 14.2 m — 62% toward
-            // Deep". Empty (hidden) while the link is off or no playback
+            // deep". Empty (hidden) while the link is off or no playback
             // sample has arrived. A sentence: the UI face.
             Label {
                 visible: colorGrade.currentDepthText !== ""

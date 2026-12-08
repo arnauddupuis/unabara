@@ -393,13 +393,20 @@ QString ColorGradeController::anchorDepthText(int index) const
     return Units::formatDepthValue(anchor.depth, Config::instance()->unitSystem());
 }
 
+// The role word of a depth anchor, ONE spelling for both places it shows:
+// the anchor rows' "14.2 m (deep)" and the Now line's "62% toward deep".
+static QString anchorRoleWord(bool deep)
+{
+    return deep ? ColorGradeController::tr("deep") : ColorGradeController::tr("shallow");
+}
+
 QString ColorGradeController::anchorRoleText(int index) const
 {
     if (!anchorSet(index) || !m_grade.hasDepthRamp())
         return QString();
     const bool isDeep =
         m_grade.anchors.at(index).depth > m_grade.anchors.at(1 - index).depth;
-    return isDeep ? tr("deep") : tr("shallow");
+    return anchorRoleWord(isDeep);
 }
 
 QString ColorGradeController::currentDepthText() const
@@ -413,7 +420,7 @@ QString ColorGradeController::currentDepthText() const
     const double weight = m_grade.rampWeightAt(m_currentDepth);
     if (weight < 0.0)
         return tr("Now: %1").arg(depthStr);
-    return tr("Now: %1 — %2% toward Deep").arg(depthStr).arg(qRound(weight * 100.0));
+    return tr("Now: %1 — %2% toward %3").arg(depthStr).arg(qRound(weight * 100.0)).arg(anchorRoleWord(true));
 }
 
 void ColorGradeController::recomputeUniforms()

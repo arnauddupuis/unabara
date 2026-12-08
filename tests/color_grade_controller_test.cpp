@@ -777,19 +777,22 @@ void ColorGradeControllerTest::currentDepthTextFormatting()
     QCOMPARE(c.anchor0DepthText(), QStringLiteral("2.0 m"));
     QCOMPARE(c.anchor0RoleText(), QString());
 
-    // Second anchor at 18 m: 10 m sits at 50% toward Deep.
+    // Second anchor at 18 m: 10 m sits at 50% toward deep.
     c.setSelectedAnchor(1);
     c.setClarity(0.5);
     c.setCurrentDiveTime(90.0, 9.0);
     c.setAnchorFromCurrentFrame(1);
     c.setCurrentDiveTime(50.0, 5.0);
-    QCOMPARE(c.currentDepthText(), QStringLiteral("Now: 10.0 m — 50% toward Deep"));
+    // (pass E8b: one spelling, from one source, for the role word in the
+    // anchor rows' "(deep)" and in the Now line — lower case in both.)
+    QCOMPARE(c.currentDepthText(), QStringLiteral("Now: 10.0 m — 50% toward deep"));
     QCOMPARE(c.anchor0RoleText(), QStringLiteral("shallow"));
     QCOMPARE(c.anchor1RoleText(), QStringLiteral("deep"));
+    QVERIFY(c.currentDepthText().endsWith(QStringLiteral(" toward ") + c.anchor1RoleText()));
 
     // Imperial: same depths, formatted via Units (10 m = 32.8 ft).
     Config::instance()->setUnitSystem(Units::UnitSystem::Imperial);
-    QCOMPARE(c.currentDepthText(), QStringLiteral("Now: 32.8 ft — 50% toward Deep"));
+    QCOMPARE(c.currentDepthText(), QStringLiteral("Now: 32.8 ft — 50% toward deep"));
     QCOMPARE(c.anchor1DepthText(), QStringLiteral("59.1 ft"));
 
     Config::instance()->setUnitSystem(Units::UnitSystem::Metric);

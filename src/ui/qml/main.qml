@@ -619,17 +619,29 @@ ApplicationWindow {
             }
             
             ToolButton {
+                id: exportButton
                 // Exports whichever overlay the currently active tab represents.
                 // Tab 0 = dive computer overlay, Tab 1 = dive profile. Tab 2
                 // (video) opens the dialog with a content chooser and
                 // defaults the range to the imported video. Only the Settings
                 // tab has nothing to export.
-                text: {
-                    if (contentTabs.currentIndex === 1) return qsTr("Export Profile")
-                    if (contentTabs.currentIndex === 2) return qsTr("Export...")
-                    return qsTr("Export Overlay")
-                }
+                readonly property var labels: [qsTr("Export Overlay"), qsTr("Export Profile"), qsTr("Export...")]
+                readonly property int labelIndex: contentTabs.currentIndex === 1 ? 1
+                                                  : contentTabs.currentIndex === 2 ? 2 : 0
+                text: labels[labelIndex]
                 icon.name: "document-save"
+                // One width on every tab: that of the widest label in the
+                // current look, measured by the hidden twins below as this
+                // button would show each label. A shorter label leaves the
+                // difference as right padding, so the icon and the label stay
+                // where they are and nothing right of the button moves when
+                // the tab changes.
+                rightPadding: horizontalPadding
+                              + Math.max(exportTwin0.implicitWidth, exportTwin1.implicitWidth, exportTwin2.implicitWidth)
+                              - [exportTwin0, exportTwin1, exportTwin2][labelIndex].implicitWidth
+                ToolButton { id: exportTwin0; visible: false; Accessible.ignored: true; text: exportButton.labels[0]; icon.name: exportButton.icon.name }
+                ToolButton { id: exportTwin1; visible: false; Accessible.ignored: true; text: exportButton.labels[1]; icon.name: exportButton.icon.name }
+                ToolButton { id: exportTwin2; visible: false; Accessible.ignored: true; text: exportButton.labels[2]; icon.name: exportButton.icon.name }
                 enabled: mainWindow.hasActiveDive && contentTabs.currentIndex !== 3
                 ToolTip.visible: hovered && contentTabs.currentIndex === 2
                 ToolTip.delay: 500

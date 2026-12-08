@@ -95,6 +95,9 @@ private slots:
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
     void selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWindow();
 
+    // Follow-up pass F: the toolbar's Export button (main.qml).
+    void exportButtonKeepsOneWidthOnEveryTab();
+
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
 
@@ -2752,6 +2755,129 @@ void SettingsChromeTest::selectDiveShowsItsFocusedRowWhenOpenedBehindAnotherWind
     }
     m_window->contentItem()->forceActiveFocus();
     settle();
+}
+
+// F3. The toolbar's Export button names what the current tab exports
+// ("Export Overlay", "Export Profile", "Export..."), and it used to take the
+// width of that label: on a tab switch the button, the separator and
+// Undo / Redo right of it jumped sideways. The button now keeps the width of
+// its widest label in the current look on every tab, icon and label where
+// they were. main.qml cannot be loaded here: the button's block is cut out
+// of the real file (the ToolButton holding the "document-save" icon) and
+// run in a toolbar row between an Import button and the separator. The
+// reference widths are plain ToolButtons with each label, measured in the
+// same run (no pixel count: the three looks have different faces, and
+// Windows text metrics differ).
+void SettingsChromeTest::exportButtonKeepsOneWidthOnEveryTab()
+{
+    bool ok = false;
+    const QString code = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    const qsizetype bar = code.indexOf(QLatin1String("header: ToolBar {"));
+    QVERIFY(bar > 0);
+    const qsizetype icon = code.indexOf(QLatin1String("icon.name: \"document-save\""), bar);
+    QVERIFY2(icon > bar, "no Export button (document-save icon) in main.qml's toolbar");
+    qsizetype open = -1;
+    for (qsizetype i = icon, depth = 0; i >= 0; --i) {
+        if (code.at(i) == QLatin1Char('}'))
+            ++depth;
+        else if (code.at(i) == QLatin1Char('{') && depth-- == 0) {
+            open = i;
+            break;
+        }
+    }
+    QVERIFY(open > bar);
+    QVERIFY2(code.left(open).trimmed().endsWith(QLatin1String("ToolButton")), "the Export button is not a ToolButton");
+    QString block;
+    for (qsizetype i = open, depth = 0; i < code.size(); ++i) {
+        if (code.at(i) == QLatin1Char('{'))
+            ++depth;
+        else if (code.at(i) == QLatin1Char('}') && --depth == 0) {
+            block = code.mid(open, i - open + 1);
+            break;
+        }
+    }
+    QVERIFY(!block.isEmpty());
+
+    const QByteArray qml = "import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Layouts\n"
+                           "Item {\n    width: 1280; height: 46\n"
+                           "    property alias tabs: contentTabs\n    property alias row: r\n"
+                           "    property alias probes: p\n    property alias separator: sep\n"
+                           "    TabBar { id: contentTabs; visible: false\n"
+                           "        TabButton { text: \"a\" } TabButton { text: \"b\" } TabButton { text: \"c\" } TabButton { text: \"d\" } }\n"
+                           "    Item { id: p; visible: false\n"
+                           "        ToolButton { text: \"Export Overlay\"; icon.name: \"document-save\" }\n"
+                           "        ToolButton { text: \"Export Profile\"; icon.name: \"document-save\" }\n"
+                           "        ToolButton { text: \"Export...\"; icon.name: \"document-save\" } }\n"
+                           "    RowLayout {\n        id: r; anchors.fill: parent; spacing: 4\n"
+                           "        ToolButton { text: \"Import\"; icon.name: \"document-open\" }\n"
+                           "        ToolButton " + block.toUtf8() + "\n"
+                           "        ToolSeparator { id: sep }\n"
+                           "        Item { Layout.fillWidth: true }\n    }\n}\n";
+    QScopedPointer<QQuickItem> scene(createScene(qml, QStringLiteral("settings_chrome_test_toolbar_scene.qml")));
+    QVERIFY(scene);
+    QObject* tabs = scene->property("tabs").value<QObject*>();
+    auto* row = scene->property("row").value<QQuickItem*>();
+    auto* probes = scene->property("probes").value<QQuickItem*>();
+    auto* separator = scene->property("separator").value<QQuickItem*>();
+    QVERIFY(tabs && row && probes && separator);
+    QQuickItem* button = row->childItems().value(1);
+    QVERIFY(button && button->inherits("QQuickAbstractButton"));
+    const auto restoreLook = qScopeGuard([this] { setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark")); });
+
+    QSet<qreal> widthPerLook;
+    for (const LookStep& step : kLookSteps) {
+        setLookAndScheme(QLatin1String(step.look), QLatin1String(step.scheme));
+        qreal widest = 0;
+        for (QQuickItem* probe : probes->childItems())
+            widest = qMax(widest, probe->implicitWidth());
+        QVERIFY(widest > 0);
+        widthPerLook.insert(widest);
+        qreal separatorX = -1;
+        qreal iconX = -1;
+        for (int tab = 0; tab < 4; ++tab) {
+            tabs->setProperty("currentIndex", tab);
+            settle();
+            const QString where = QStringLiteral("%1 %2, tab %3 (\"%4\")").arg(QLatin1String(step.look), QLatin1String(step.scheme))
+                                      .arg(tab).arg(button->property("text").toString());
+            // The widest label's width, on every tab (the layout rounds a
+            // width to a whole pixel).
+            QVERIFY2(qAbs(button->width() - widest) < 1,
+                     qPrintable(where + QStringLiteral(": the button is %1 px wide, its widest label needs %2").arg(button->width()).arg(widest)));
+            // Nothing right of it moves.
+            const qreal sx = separator->mapToScene(QPointF(0, 0)).x();
+            if (separatorX < 0)
+                separatorX = sx;
+            QVERIFY2(qAbs(sx - separatorX) < 0.01,
+                     qPrintable(where + QStringLiteral(": the separator moved from %1 to %2").arg(separatorX).arg(sx)));
+            // The icon stays where it is; the label is shown whole.
+            QQuickItem* glyph = nullptr;
+            QQuickItem* label = nullptr;
+            for (QQuickItem* it : descendants(button)) {
+                if (!glyph && it->isVisible() && it->inherits("QQuickShape")
+                        && it->property("name").toString() == QLatin1String("document-save"))
+                    glyph = it;
+                if (!label && it->isVisible() && it->inherits("QQuickText") && it->property("text").toString() == button->property("text").toString())
+                    label = it;
+            }
+            QVERIFY2(glyph && label, qPrintable(where + QStringLiteral(": no icon or no label")));
+            const qreal gx = glyph->mapToScene(QPointF(0, 0)).x();
+            if (iconX < 0)
+                iconX = gx;
+            QVERIFY2(qAbs(gx - iconX) < 0.01, qPrintable(where + QStringLiteral(": the icon moved from %1 to %2").arg(iconX).arg(gx)));
+            QVERIFY2(!label->property("truncated").toBool(), qPrintable(where + QStringLiteral(": the label is elided")));
+            QVERIFY2(label->mapToScene(QPointF(label->width(), 0)).x() <= button->mapToScene(QPointF(button->width(), 0)).x(),
+                     qPrintable(where + QStringLiteral(": the label ends outside the button")));
+        }
+        tabs->setProperty("currentIndex", 0);
+    }
+    qInfo("Export button widths over the looks: %s", qPrintable([&] {
+        QStringList w;
+        for (qreal v : widthPerLook)
+            w << QString::number(v);
+        w.sort();
+        return w.join(QLatin1String(", "));
+    }()));
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

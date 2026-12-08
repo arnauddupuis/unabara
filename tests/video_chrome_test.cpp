@@ -190,6 +190,8 @@ private slots:
     void cardClickCommitsAHalfTypedFieldToItsClip();
     void videoPlayerChromeFollowsTheTheme();
     void videoPlayerKeepsItsContract();
+    // Follow-up pass E: old faults of the Video tab.
+    void overlaysReloadWhenTheDiveChanges();
     void videoOverlayItemMatchesTheExport();
 
     // Chunk 6, pass C: the Video Inspector's content (VideoInspector,
@@ -1122,6 +1124,73 @@ void VideoChromeTest::videoPlayerKeepsItsContract()
     player.reset();
     removeAllClips();
     resetGrade();
+}
+
+// Pass E1: the two overlay pictures are asked for again when the dive
+// changes. Their URL is built from the dive time and the refresh tick only;
+// at start-up, with no dive, the providers answer a black placeholder for
+// it, and a dive import followed by a clip import (dive time 0 again) left
+// that URL — and so the placeholder — in place until the first play. The
+// new request must come AFTER the change (Qt.callLater: main.cpp hands the
+// providers the dive in a C++ slot, which runs after QML's handlers).
+// Covered: no dive -> a dive, a clip imported before or after it, and a
+// dive switch with a clip active.
+void VideoChromeTest::overlaysReloadWhenTheDiveChanges()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    useProber(false);
+    removeAllClips();
+    DiveData second; // declared before the guard: it outlives the restore
+    for (int t = 0; t <= 1200; t += 10)
+        second.addDataPoint(DiveDataPoint(t, 12.0, 16.0, 40.0, 0.0, 21.0, 0.0));
+    m_mainWindow.setDive(nullptr);
+    const auto restoreDive = qScopeGuard([this] { m_mainWindow.setDive(m_dive); settle(); });
+
+    for (bool clipFirst : { true, false }) {
+        const QString tag = clipFirst ? QStringLiteral("clip, then dive: ") : QStringLiteral("dive, then clip: ");
+        m_mainWindow.setDive(nullptr);
+        settle();
+        QScopedPointer<QQuickItem> player(createPlayerScene(900));
+        QVERIFY(player);
+        QList<QQuickItem*> pictures;
+        for (QQuickItem* it : descendants(player.data()))
+            if (it->property("imageSourceBase").isValid())
+                pictures << firstOfClass(it, "QQuickImage");
+        QCOMPARE(pictures.size(), 2);
+        QVERIFY(pictures.at(0) && pictures.at(1));
+        const auto sources = [&] {
+            return QStringList { pictures.at(0)->property("source").toString(), pictures.at(1)->property("source").toString() };
+        };
+        const QStringList atStart = sources();
+        QVERIFY2(atStart.at(0).startsWith(QLatin1String("image://overlay/at/"))
+                     && atStart.at(1).startsWith(QLatin1String("image://profile/at/")),
+                 qPrintable(atStart.join(QLatin1Char(' '))));
+
+        if (clipFirst) {
+            QVERIFY(addClip(QStringLiteral("GX010042.MP4")));
+            settle();
+        }
+        m_mainWindow.setDive(m_dive);
+        QCOMPARE(sources(), atStart); // nothing synchronous: the providers do not have the dive yet
+        settle();
+        const QStringList withDive = sources();
+        QVERIFY2(withDive.at(0) != atStart.at(0) && withDive.at(1) != atStart.at(1),
+                 qPrintable(tag + QStringLiteral("the pictures were not asked for again when the dive came: ")
+                            + withDive.join(QLatin1Char(' '))));
+        if (!clipFirst) {
+            QVERIFY(addClip(QStringLiteral("GX010042.MP4")));
+            settle();
+        }
+        // a second dive while the clip is active: asked for again
+        const QStringList before = sources();
+        m_mainWindow.setDive(&second);
+        settle();
+        QVERIFY2(sources().at(0) != before.at(0) && sources().at(1) != before.at(1),
+                 qPrintable(tag + QStringLiteral("the pictures were not asked for again after a dive switch: ")
+                            + sources().join(QLatin1Char(' '))));
+        player.reset();
+        removeAllClips();
+    }
 }
 
 // ── the overlay items (VideoOverlayItem.qml: no edit, call C6) ──────────

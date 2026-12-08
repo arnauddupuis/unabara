@@ -204,6 +204,13 @@ Item {
     // stale cached frame (observed: ~1 in 3 unit flips stayed stale).
     function bumpRefreshTick() { root.refreshTick++ }
     function requestRefresh()  { Qt.callLater(root.bumpRefreshTick) }
+    // A new dive (the first import, or a switch) changes what both
+    // providers draw at an unchanged dive time: without a new URL the
+    // pictures kept what they had — at start-up the providers' black
+    // placeholder (no dive yet), until the first play. Deferred like the
+    // rest: main.cpp hands the providers the dive in a C++ slot, which
+    // runs after this handler.
+    onDiveChanged: requestRefresh()
     Connections {
         target: overlayGenerator
         function onFontChanged()              { root.requestRefresh() }

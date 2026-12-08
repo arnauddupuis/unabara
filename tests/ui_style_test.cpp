@@ -325,7 +325,7 @@ private slots:
     void comboHighlightedRowReadable();
     void hoverAndPressStates();
     void focusRingOnEveryControl();
-    void accentButtonsShowAStrongFocusRing();
+    void onlyADialogsAcceptButtonShowsTheStrongFocusRing();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
     void wheelScrollsNeverSteps();
@@ -441,6 +441,7 @@ void UiStyleTest::cleanupTestCase()
 }
 
 static QVariant propertyAt(QObject* o, std::initializer_list<const char*> path, const char* prop);
+static QObject* returnedObject(QObject* target, const char* method);
 
 // Repeater delegates are not QObject children of anything findChild walks,
 // so the visual item tree is searched as well.
@@ -1239,17 +1240,129 @@ void UiStyleTest::focusRingOnEveryControl()
     clearFocus();
 }
 
-// Chunk 7, pass L (L0): on an accent-filled Button (highlighted = the
-// dialogs' accept button, or checked) the tint halo vanishes against the
-// accent edge, which is there with or without focus. Its keyboard focus is
-// an ACCENT ring, 2 px wide, standing 2 px clear of the button (the ground
-// shows between them), in all six looks x schemes; the ring stands out
-// from the panels a dialog sits on (>= 3:1). A plain button keeps the halo
-// hugging it (focusRingOnEveryControl checks its colour).
-void UiStyleTest::accentButtonsShowAStrongFocusRing()
+// The STRONG focus ring — the opaque accent, 2 px wide, standing 2 px
+// clear of the button so the ground shows between them — is the mark of ONE
+// button: a dialog's accept button (the Accept / Yes one of a footer box),
+// in all six looks x schemes; it stands out from the panels a dialog sits
+// on (>= 3:1). Every other button keeps the halo hugging it
+// (focusRingOnEveryControl checks its colour): a plain one, the other
+// buttons of a footer, and an accent-filled button that is NOT a dialog's
+// accept button — highlighted or checked in a panel (tab 0's alignment
+// buttons, where the strong ring ran into the neighbours), or highlighted
+// in a dialog's content. (Owner's decision of 2026-12-08; pass L of chunk 7
+// had the strong ring on every accent-filled button.)
+void UiStyleTest::onlyADialogsAcceptButtonShowsTheStrongFocusRing()
 {
     QVERIFY(requireActiveWindow());
     moveMouseAway();
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 0; y: 0; width: 10; height: 10
+    property alias standard: standard
+    property alias declared: declared
+    // Standard buttons: the role reaches the button after its creation.
+    Dialog {
+        id: standard
+        title: "Standard"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        function okButton() { return standardButton(Dialog.Ok) }
+        function cancelButton() { return standardButton(Dialog.Cancel) }
+        Button { objectName: "inContent"; text: "In the content"; highlighted: true }
+    }
+    // The app's hand-made footers (the update notice, template colours).
+    Dialog {
+        id: declared
+        title: "Declared"
+        modal: true
+        Label { text: "A yes / no pair" }
+        footer: DialogButtonBox {
+            Button { objectName: "no"; text: "No"; DialogButtonBox.buttonRole: DialogButtonBox.NoRole }
+            Button { objectName: "yes"; text: "Apply"; highlighted: true; DialogButtonBox.buttonRole: DialogButtonBox.YesRole }
+        }
+    }
+}
+)QML"));
+    QVERIFY(probe);
+    QObject* standard = probe->property("standard").value<QObject*>();
+    QObject* declared = probe->property("declared").value<QObject*>();
+    QVERIFY(standard && declared);
+    const auto part = [&](QObject* dialog, const char* where, const char* name) -> QQuickItem* {
+        auto* root = dialog->property(where).value<QQuickItem*>();
+        if (!root)
+            return nullptr;
+        for (QQuickItem* d : descendants(root))
+            if (d->objectName() == QLatin1String(name))
+                return d;
+        return nullptr;
+    };
+    const auto open = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "open");
+        const bool up = QTest::qWaitFor([d] { return d->property("opened").toBool(); }, 3000);
+        settle();
+        return up;
+    };
+    const auto shut = [&](QObject* d) {
+        QMetaObject::invokeMethod(d, "close");
+        return QTest::qWaitFor([d] { return !d->property("visible").toBool(); }, 3000);
+    };
+    // One button, focused from the keyboard: its ring's place, width and
+    // colour and, for the strong one, the pixels on screen. Returns what is
+    // wrong ("" = nothing).
+    const auto ringFault = [&](const QString& tag, QQuickItem* button, bool strong, const QColor& accent) -> QString {
+        if (!button)
+            return tag + QStringLiteral(": no such button");
+        clearFocus();
+        settle();
+        const QImage before = m_window->grabWindow();
+        button->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        if (!button->property("visualFocus").toBool())
+            return tag + QStringLiteral(": no visual focus");
+        QList<QQuickItem*> rings;
+        for (QQuickItem* d : descendants(button))
+            if (d->property("shown").isValid() && d->isVisible())
+                rings << d;
+        if (rings.size() != 1)
+            return QStringLiteral("%1: %2 visible focus rings").arg(tag).arg(rings.size());
+        QQuickItem* ring = rings.constFirst();
+        const QRectF r = ring->mapRectToItem(button, QRectF(0, 0, ring->width(), ring->height()));
+        const qreal out = strong ? 4 : 2;
+        if (r != QRectF(-out, -out, button->width() + 2 * out, button->height() + 2 * out))
+            return QStringLiteral("%1: ring at %2,%3 %4x%5, want %6 px outside the button (%7)")
+                .arg(tag).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(out)
+                .arg(strong ? QStringLiteral("the strong ring") : QStringLiteral("the halo, not the strong ring"));
+        if (propertyAt(ring, { "border" }, "width").toReal() != 2.0)
+            return tag + QStringLiteral(": the ring is not 2 px wide");
+        const QColor ink = propertyAt(ring, { "border" }, "color").value<QColor>();
+        if (ink != (strong ? accent : theme("tint").value<QColor>()))
+            return QStringLiteral("%1: ring colour %2").arg(tag, ink.name(QColor::HexArgb));
+        if (!strong)
+            return QString();
+        // On screen: the ring's pixels are the accent, the 2 px between
+        // ring and button are the ground as it was before the focus.
+        const QImage after = m_window->grabWindow();
+        const qreal dpr = after.devicePixelRatio();
+        const QPointF left = button->mapToScene(QPointF(0, button->height() / 2));
+        const auto at = [&](const QImage& img, qreal dx) {
+            return QColor(img.pixel(int((left.x() + dx) * dpr), int(left.y() * dpr)));
+        };
+        if (at(after, -3.5) != accent)
+            return QStringLiteral("%1: the ring pixel is %2, not the accent").arg(tag, at(after, -3.5).name());
+        if (at(after, -1.5) != at(before, -1.5))
+            return QStringLiteral("%1: the gap between ring and button is %2, was %3")
+                .arg(tag, at(after, -1.5).name(), at(before, -1.5).name());
+        return QString();
+    };
+
+    // Every look before the verdict: one run reports them all.
+    QStringList faults;
+    const auto note = [&](const QString& fault) {
+        if (!fault.isEmpty())
+            faults << fault;
+    };
     for (const UiGallery::Combo& c : UiGallery::allCombos()) {
         setLookAndScheme(c.look, c.scheme);
         const QString combo = c.look + QLatin1Char('-') + c.scheme;
@@ -1260,52 +1373,35 @@ void UiStyleTest::accentButtonsShowAStrongFocusRing()
                   qPrintable(theme(token).value<QColor>().name()), ratio);
             QVERIFY2(ratio >= 3.0, qPrintable(QStringLiteral("%1: the accent ring is %2:1 on %3").arg(combo).arg(ratio).arg(QLatin1String(token))));
         }
+        // In a panel: the halo, accent-filled or not.
         for (const char* name : { "probe_highlightedButton", "probe_checkedButton", "ratchet_Button" }) {
-            const QString tag = combo + QLatin1Char(' ') + QLatin1String(name);
             QQuickItem* button = item(QLatin1String(name));
             QVERIFY2(button, name);
-            const bool strong = qstrcmp(name, "ratchet_Button") != 0;
-            QCOMPARE(button->property("highlighted").toBool() || button->property("checked").toBool(), strong);
-            clearFocus();
-            settle();
-            const QImage before = m_window->grabWindow();
-            button->forceActiveFocus(Qt::TabFocusReason);
-            settle();
-            QVERIFY2(button->property("visualFocus").toBool(), qPrintable(tag));
-            QList<QQuickItem*> rings;
-            for (QQuickItem* d : descendants(button))
-                if (d->property("shown").isValid() && d->isVisible())
-                    rings << d;
-            QVERIFY2(rings.size() == 1, qPrintable(QStringLiteral("%1: %2 visible focus rings").arg(tag).arg(rings.size())));
-            QQuickItem* ring = rings.constFirst();
-            const QRectF r = ring->mapRectToItem(button, QRectF(0, 0, ring->width(), ring->height()));
-            const qreal out = strong ? 4 : 2;
-            QVERIFY2(r == QRectF(-out, -out, button->width() + 2 * out, button->height() + 2 * out),
-                     qPrintable(QStringLiteral("%1: ring at %2,%3 %4x%5, want %6 px outside the button")
-                                    .arg(tag).arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()).arg(out)));
-            QCOMPARE(propertyAt(ring, { "border" }, "width").toReal(), 2.0);
-            const QColor ink = propertyAt(ring, { "border" }, "color").value<QColor>();
-            QVERIFY2(ink == (strong ? accent : theme("tint").value<QColor>()),
-                     qPrintable(QStringLiteral("%1: ring colour %2").arg(tag, ink.name(QColor::HexArgb))));
-            if (!strong)
-                continue;
-            // On screen: the ring's pixels are the accent, the 2 px between
-            // ring and button are the ground as it was before the focus.
-            const QImage after = m_window->grabWindow();
-            const qreal dpr = after.devicePixelRatio();
-            const QPointF left = button->mapToScene(QPointF(0, button->height() / 2));
-            const auto at = [&](const QImage& img, qreal dx) {
-                return QColor(img.pixel(int((left.x() + dx) * dpr), int(left.y() * dpr)));
-            };
-            QVERIFY2(at(after, -3.5) == accent,
-                     qPrintable(QStringLiteral("%1: the ring pixel is %2, not the accent").arg(tag, at(after, -3.5).name())));
-            QVERIFY2(at(after, -1.5) == at(before, -1.5),
-                     qPrintable(QStringLiteral("%1: the gap between ring and button is %2, was %3")
-                                    .arg(tag, at(after, -1.5).name(), at(before, -1.5).name())));
+            QCOMPARE(button->property("highlighted").toBool() || button->property("checked").toBool(),
+                     qstrcmp(name, "ratchet_Button") != 0);
+            note(ringFault(combo + QLatin1Char(' ') + QLatin1String(name), button, false, accent));
         }
+        // Standard buttons: OK strong, Cancel and a highlighted button of
+        // the content the halo.
+        QVERIFY(open(standard));
+        auto* ok = qobject_cast<QQuickItem*>(returnedObject(standard, "okButton"));
+        auto* cancel = qobject_cast<QQuickItem*>(returnedObject(standard, "cancelButton"));
+        QVERIFY(ok && cancel);
+        QVERIFY2(ok->property("highlighted").toBool(), "the standard OK button is not the primary one");
+        note(ringFault(combo + QStringLiteral(" standard OK"), ok, true, accent));
+        note(ringFault(combo + QStringLiteral(" standard Cancel"), cancel, false, accent));
+        note(ringFault(combo + QStringLiteral(" highlighted button in a dialog's content"),
+                       part(standard, "contentItem", "inContent"), false, accent));
+        QVERIFY(shut(standard));
+        // A hand-made footer: the Yes button strong, No the halo.
+        QVERIFY(open(declared));
+        note(ringFault(combo + QStringLiteral(" declared Yes"), part(declared, "footer", "yes"), true, accent));
+        note(ringFault(combo + QStringLiteral(" declared No"), part(declared, "footer", "no"), false, accent));
+        QVERIFY(shut(declared));
     }
     clearFocus();
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QStringLiteral("\n"))));
 }
 
 // The SpinBox contract (see SpinBox.qml), through real key events. Uses

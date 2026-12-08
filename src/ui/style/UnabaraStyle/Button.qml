@@ -38,6 +38,13 @@ T.Button {
     font.bold: control.highlighted
 
     readonly property bool accentFill: control.checked || control.highlighted
+    // Is this the accept button of a dialog's footer? The footer box says
+    // (DialogButtonBox.qml's acceptButton(): one definition); a button that
+    // is in no box of ours is not.
+    readonly property bool dialogAccept: {
+        const box = control.T.DialogButtonBox.buttonBox as DialogButtonBox
+        return box !== null && box.acceptButton() === control
+    }
     readonly property color textColor: !control.enabled ? Theme.off
                                        : control.accentFill ? Theme.textOnAccent : Theme.text
 
@@ -72,8 +79,12 @@ T.Button {
                       : control.flat && !control.down && !control.hovered ? "transparent"
                       : Theme.ctlBorder
 
-        // An accent-filled button's edge is the accent already: its ring
-        // is the strong one (accent, 2 px clear of it).
-        FocusRing { shown: control.visualFocus; strong: control.accentFill }
+        // A dialog's accept button — the one a Return presses — has the
+        // strong ring (accent, 2 px clear of it): its accent edge is there
+        // with or without focus, and the halo is lost against it. Every
+        // other button keeps the halo, accent-filled or not: in a row of
+        // checked buttons (tab 0's alignment segments) the strong ring ran
+        // into the neighbours.
+        FocusRing { shown: control.visualFocus; strong: control.dialogAccept }
     }
 }

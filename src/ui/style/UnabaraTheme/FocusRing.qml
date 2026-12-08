@@ -9,10 +9,10 @@ import QtQuick
 //
 //   FocusRing { shown: control.visualFocus; baseRadius: Theme.radius }
 //
-// `strong`: for a shape whose own edge is already the accent (an
-// accent-filled button: the dialogs' accept button, a checked button), where
-// the halo is lost — the ring is then the opaque accent, 2 px wide, standing
-// 2 px clear of the shape so the ground shows between them.
+// `strong`: for a dialog's accept button (Button.qml), whose own edge is
+// already the accent, so the halo is lost — the ring is then the opaque
+// accent, 2 px wide, standing 2 px clear of the shape so the ground shows
+// between them.
 Rectangle {
     property bool shown: false
     property bool strong: false

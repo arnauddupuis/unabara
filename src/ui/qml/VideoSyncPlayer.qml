@@ -273,6 +273,15 @@ Item {
         videoOutput: videoOut
     }
 
+    // The player's total for its CURRENT source, in ms. A source that
+    // cannot be opened (not a video) drops QMediaPlayer's duration to 0
+    // WITHOUT durationChanged (Qt 6.8.3 and 6.10.3): a binding on duration
+    // alone kept showing the previous clip's total. The media status does
+    // change; while a source loads, the old value is not this one's either.
+    readonly property int durationMs: syncPlayer.mediaStatus === MediaPlayer.LoadingMedia
+                                      || syncPlayer.mediaStatus === MediaPlayer.InvalidMedia
+                                      ? 0 : syncPlayer.duration
+
     Connections {
         target: syncPlayer
         function onPositionChanged() {
@@ -518,8 +527,8 @@ Item {
                     id: seekSlider
                     Layout.fillWidth: true
                     from: 0
-                    to: Math.max(1, syncPlayer.duration)
-                    enabled: root.videoSource != "" && syncPlayer.duration > 0
+                    to: Math.max(1, root.durationMs)
+                    enabled: root.videoSource != "" && root.durationMs > 0
                     // onMoved fires only on user interaction, so no binding-loop guard needed
                     onMoved: syncPlayer.setPosition(Math.round(value))
                 }
@@ -536,7 +545,7 @@ Item {
                     }
                     Text {
                         objectName: "transportTotal"
-                        text: " / " + formatTime(syncPlayer.duration / 1000)
+                        text: " / " + formatTime(root.durationMs / 1000)
                         color: Theme.dim
                         font.family: Theme.numFamily
                         font.pixelSize: Theme.numPx

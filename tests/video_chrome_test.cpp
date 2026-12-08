@@ -84,10 +84,12 @@ const char kStandInQmldir[] = "module QtMultimedia\nMediaPlayer 6.0 MediaPlayer.
 const char kStandInMediaPlayer[] = R"QML(import QtQuick
 QtObject {
     enum PlaybackState { StoppedState, PlayingState, PausedState }
+    enum MediaStatus { NoMedia, LoadingMedia, LoadedMedia, StalledMedia, BufferingMedia, BufferedMedia, EndOfMedia, InvalidMedia }
     property url source
     property int position: 0
     property int duration: 0
     property int playbackState: 0
+    property int mediaStatus: 2 // LoadedMedia
     property var videoOutput: null
     function play() { playbackState = 1 }
     function pause() { playbackState = 2 }
@@ -192,6 +194,7 @@ private slots:
     void videoPlayerKeepsItsContract();
     // Follow-up pass E: old faults of the Video tab.
     void overlaysReloadWhenTheDiveChanges();
+    void transportShowsOnlyItsOwnClip();
     void videoOverlayItemMatchesTheExport();
 
     // Chunk 6, pass C: the Video Inspector's content (VideoInspector,
@@ -1191,6 +1194,60 @@ void VideoChromeTest::overlaysReloadWhenTheDiveChanges()
         player.reset();
         removeAllClips();
     }
+}
+
+// Pass E2: the transport shows the CURRENT source's total, never the
+// previous clip's. A source the player cannot open (bad.mp4, a text file)
+// drops QMediaPlayer::duration to 0 WITHOUT durationChanged (probed on Qt
+// 6.8.3 and 6.10.3: the property reads 0, no signal, mediaStatus goes to
+// InvalidMedia), so a binding on `duration` alone kept the previous clip's
+// "0:23". The stand-in models exactly that: its `duration` keeps the old
+// value, only the media status changes. While a source loads the previous
+// value is not this one's either. The seek slider is off for such a source.
+void VideoChromeTest::transportShowsOnlyItsOwnClip()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    useProber(false);
+    removeAllClips();
+    QScopedPointer<QQuickItem> player(createPlayerScene(900));
+    QVERIFY(player);
+    QVERIFY(addClip(QStringLiteral("GX010042.MP4")));
+    settle();
+    QObject* media = nullptr;
+    for (QObject* o : player->children())
+        if (o->property("playbackState").isValid() && !qobject_cast<QQuickItem*>(o))
+            media = o;
+    QVERIFY(media);
+    QQuickItem* total = namedItem(player.data(), QStringLiteral("transportTotal"));
+    QQuickItem* slider = firstOfClass(player.data(), "QQuickSlider");
+    QVERIFY(total && slider);
+    media->setProperty("duration", 23233);
+    settle();
+    QCOMPARE(total->property("text").toString(), QStringLiteral(" / 0:23"));
+    QVERIFY(slider->isEnabled());
+    QCOMPARE(slider->property("to").toDouble(), 23233.0);
+
+    struct Step {
+        int status;
+        const char* name;
+        const char* want;
+        bool sliderOn;
+    };
+    const Step steps[] = { { 1, "LoadingMedia", " / 0:00", false }, { 7, "InvalidMedia", " / 0:00", false },
+                           { 2, "LoadedMedia", " / 0:23", true }, { 6, "EndOfMedia", " / 0:23", true } };
+    for (const Step& s : steps) {
+        media->setProperty("mediaStatus", s.status);
+        settle();
+        QVERIFY2(total->property("text").toString() == QLatin1String(s.want) && slider->isEnabled() == s.sliderOn,
+                 qPrintable(QStringLiteral("%1 (duration still reads 23233): total \"%2\", slider %3; want \"%4\", slider %5")
+                                .arg(QLatin1String(s.name), total->property("text").toString(),
+                                     slider->isEnabled() ? QStringLiteral("on") : QStringLiteral("off"),
+                                     QLatin1String(s.want), s.sliderOn ? QStringLiteral("on") : QStringLiteral("off"))));
+    }
+    media->setProperty("mediaStatus", 2);
+    media->setProperty("duration", 0);
+    player.reset();
+    removeAllClips();
 }
 
 // ── the overlay items (VideoOverlayItem.qml: no edit, call C6) ──────────

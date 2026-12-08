@@ -2882,17 +2882,20 @@ void SettingsChromeTest::exportButtonKeepsOneWidthOnEveryTab()
     }()));
 }
 
-// F4. The window's minimum height (main.qml) is 600, or what the window's
-// screen can show when that is less — never under 520, the lowest height at
-// which the four tabs and the export dialogs were seen whole in the real app
-// (960 x 520, two looks, both Qt). The width stays 960: at 880 the tab-0
-// strip's "Show grid" is cut by the sidebar. A 1366 x 768 laptop at 125 %
-// offers about 1093 x 614 logical px, less its panel; with a fixed 600 the
-// window manager could neither show the window whole nor make it smaller.
+// F4. The window's minimum height (main.qml) is 600 — and 520 on a screen
+// less than 700 px high, where 600 plus a title bar and a panel cannot be
+// shown: a 1366 x 768 laptop at 125 % is about 1093 x 614 logical px, and
+// with a fixed 600 the window manager could neither show the window whole
+// nor make it smaller. 520 is the lowest height at which the four tabs and
+// the export dialogs were seen whole in the real app (960 x 520, two looks,
+// both Qt). The rule reads the SCREEN's height only: what a panel leaves
+// free is not known everywhere (on Wayland Qt reports the whole screen as
+// free, and beside a second monitor the free area is the whole desktop's),
+// and the title bar's height is known nowhere. The width stays 960: at 880
+// the tab-0 strip's "Show grid" is cut by the sidebar.
 // main.qml cannot be loaded here (and the offscreen screen is fixed): its
 // root-level expressions are read from the file and evaluated against a
-// table of screens. The real app's window hints were read on small Xvfb
-// screens (WM_NORMAL_HINTS).
+// table of screens.
 void SettingsChromeTest::windowMinimumGivesWayOnASmallScreen()
 {
     bool ok = false;
@@ -2913,13 +2916,17 @@ void SettingsChromeTest::windowMinimumGivesWayOnASmallScreen()
     struct Room { const char* what; int availW, availH, w, h; int wantH; };
     const Room screens[] = {
         { "1920 x 1080 desktop, 40 px panel", 1920, 1040, 1920, 1080, 600 },
-        { "1366 x 768 laptop at 125 %, 44 px panel", 1093, 570, 1093, 614, 570 },
-        { "a screen between the floor and 600", 1093, 540, 1093, 580, 540 },
-        { "a screen under the floor", 800, 480, 800, 500, 520 },
-        // A laptop beside a larger monitor: the free area is the whole
-        // virtual desktop's; the window's own screen bounds it.
-        { "laptop beside a 2560 x 1440 monitor", 3653, 1396, 1093, 560, 560 },
-        { "large monitor beside a laptop", 3653, 1396, 2560, 1440, 600 },
+        { "1366 x 768 at 100 %", 1366, 724, 1366, 768, 600 },
+        { "1280 x 720", 1280, 676, 1280, 720, 600 },
+        // Wayland: the free area Qt reports is the whole screen.
+        { "1366 x 768 laptop at 125 %, Wayland", 1093, 614, 1093, 614, 520 },
+        { "1366 x 768 laptop at 125 %, X11, 44 px panel", 1093, 570, 1093, 614, 520 },
+        // Beside a larger monitor the free area is the whole desktop's.
+        { "that laptop beside a 2560 x 1440 monitor", 3653, 1440, 1093, 614, 520 },
+        { "the large monitor beside that laptop", 3653, 1440, 2560, 1440, 600 },
+        { "a screen 699 px high", 1200, 699, 1200, 699, 520 },
+        { "a screen 700 px high", 1200, 700, 1200, 700, 600 },
+        { "a very small screen", 800, 480, 800, 500, 520 },
         { "screen not known yet", 0, 0, 0, 0, 600 },
     };
     for (const Room& s : screens) {

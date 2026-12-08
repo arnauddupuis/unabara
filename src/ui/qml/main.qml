@@ -17,14 +17,15 @@ ApplicationWindow {
     // system only: offscreen runs (tests, boot smoke) and a bare X server
     // allow smaller sizes, so the layout must still survive them.
     minimumWidth: 960
-    // 600 px high, or what the window's screen can show when that is less
-    // (a 1366 x 768 laptop at 125 % offers 614, less its panel), never
-    // under 520: the lowest height at which every tab and the export
-    // dialog were seen whole. The free area of the virtual desktop
-    // (panels deducted), bounded by the window's own screen; the title
-    // bar is not deducted (unknown here). 0 = no screen known yet.
-    readonly property int screenRoomHeight: Math.min(Screen.desktopAvailableHeight, Screen.height)
-    minimumHeight: screenRoomHeight > 0 ? Math.max(520, Math.min(600, screenRoomHeight)) : 600
+    // 600 px high — 520 on a screen under 700 px, where 600 plus a title
+    // bar and a panel cannot be shown (a 1366 x 768 laptop at 125 % is
+    // 614 px high): the window manager could then neither show the window
+    // whole nor make it smaller. 520 is the lowest height at which every
+    // tab and the export dialog were seen whole. The screen's height only:
+    // what a panel leaves free is not known everywhere (on Wayland Qt
+    // reports the whole screen as free) and a title bar's height nowhere.
+    // 0 = no screen known yet.
+    minimumHeight: Screen.height > 0 && Screen.height < 700 ? 520 : 600
     visible: true
     title: qsTr("Unabara - Dive Telemetry Overlay")
     

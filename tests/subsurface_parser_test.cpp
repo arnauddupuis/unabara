@@ -280,10 +280,11 @@ private slots:
                  QStringLiteral("Dive #7 - 2026-03-01 10:00:00 at Test Reef"));
     }
 
-    // One naming rule for the three parsers (parse_utils::diveName): a
-    // numbered dive is "Dive #<n>", a dive without a number is "Dive" — an
-    // empty name made the toolbar, the Import menu and the start page print
-    // "Unnamed dive" for a Subsurface log only (UDDF and FIT named it).
+    // A dive without a number is named "Dive" (parse_utils::diveName, the
+    // UDDF parser's fallback too): an empty name made the toolbar, the
+    // Import menu and the start page print "Unnamed dive" for a Subsurface
+    // log only (UDDF named it "Dive", FIT "Garmin Dive"). A numbered dive
+    // keeps the name built from its number attribute.
     void diveWithoutNumberIsNamedDive()
     {
         QString err;

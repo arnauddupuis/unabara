@@ -811,8 +811,10 @@ void AppChromeTest::mainToolbarFollowsTheMock()
     // The window declares its minimum size (root-level lines, before the
     // first child).
     const QString root = source.left(start);
-    static const QRegularExpression minW(QStringLiteral("\\n    minimumWidth:\\s*\\d+"));
-    static const QRegularExpression minH(QStringLiteral("\\n    minimumHeight:\\s*\\d+"));
+    // (minimumHeight gives way on a small screen: settings_chrome_test's
+    // windowMinimumGivesWayOnASmallScreen evaluates it.)
+    static const QRegularExpression minW(QStringLiteral("\\n    minimumWidth:\\s*960\\n"));
+    static const QRegularExpression minH(QStringLiteral("\\n    minimumHeight:[^\\n]*\\b600\\b"));
     QVERIFY2(root.contains(minW), "the window declares no minimumWidth");
     QVERIFY2(root.contains(minH), "the window declares no minimumHeight");
 }

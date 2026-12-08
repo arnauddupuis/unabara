@@ -33,6 +33,7 @@
 // these files (appChromeUsesThemeTokens, appThemeTokensExist) stay in
 // app_chrome_test.
 
+#include <QJSEngine>
 #include <QScopeGuard>
 #include <QtTest>
 #include <QDesktopServices>
@@ -97,6 +98,7 @@ private slots:
 
     // Follow-up pass F: the toolbar's Export button (main.qml).
     void exportButtonKeepsOneWidthOnEveryTab();
+    void windowMinimumGivesWayOnASmallScreen();
 
     // Last on purpose (Qt Test runs slots in declaration order).
     void noQtWarningsDuringRun();
@@ -2878,6 +2880,65 @@ void SettingsChromeTest::exportButtonKeepsOneWidthOnEveryTab()
         w.sort();
         return w.join(QLatin1String(", "));
     }()));
+}
+
+// F4. The window's minimum height (main.qml) is 600, or what the window's
+// screen can show when that is less — never under 520, the lowest height at
+// which the four tabs and the export dialogs were seen whole in the real app
+// (960 x 520, two looks, both Qt). The width stays 960: at 880 the tab-0
+// strip's "Show grid" is cut by the sidebar. A 1366 x 768 laptop at 125 %
+// offers about 1093 x 614 logical px, less its panel; with a fixed 600 the
+// window manager could neither show the window whole nor make it smaller.
+// main.qml cannot be loaded here (and the offscreen screen is fixed): its
+// root-level expressions are read from the file and evaluated against a
+// table of screens. The real app's window hints were read on small Xvfb
+// screens (WM_NORMAL_HINTS).
+void SettingsChromeTest::windowMinimumGivesWayOnASmallScreen()
+{
+    bool ok = false;
+    const QString code = codeOfFile(QStringLiteral(APP_QML_DIR "/main.qml"), &ok);
+    QVERIFY(ok);
+    const QString root = code.left(code.indexOf(QLatin1String("header: ToolBar {")));
+    QVERIFY(!root.isEmpty());
+    const auto expression = [&](const char* name) {
+        const QRegularExpressionMatch m = QRegularExpression(QStringLiteral("\\n    (?:readonly property int )?%1:\\s*([^\\n]+)")
+                                                                 .arg(QLatin1String(name))).match(root);
+        return m.hasMatch() ? m.captured(1).trimmed() : QString();
+    };
+    const QString minW = expression("minimumWidth");
+    const QString minH = expression("minimumHeight");
+    QVERIFY2(!minW.isEmpty() && !minH.isEmpty(), "the window declares no minimumWidth / minimumHeight");
+    const QString roomH = expression("screenRoomHeight");   // what minimumHeight may read
+
+    struct Room { const char* what; int availW, availH, w, h; int wantH; };
+    const Room screens[] = {
+        { "1920 x 1080 desktop, 40 px panel", 1920, 1040, 1920, 1080, 600 },
+        { "1366 x 768 laptop at 125 %, 44 px panel", 1093, 570, 1093, 614, 570 },
+        { "a screen between the floor and 600", 1093, 540, 1093, 580, 540 },
+        { "a screen under the floor", 800, 480, 800, 500, 520 },
+        // A laptop beside a larger monitor: the free area is the whole
+        // virtual desktop's; the window's own screen bounds it.
+        { "laptop beside a 2560 x 1440 monitor", 3653, 1396, 1093, 560, 560 },
+        { "large monitor beside a laptop", 3653, 1396, 2560, 1440, 600 },
+        { "screen not known yet", 0, 0, 0, 0, 600 },
+    };
+    for (const Room& s : screens) {
+        QJSEngine js;
+        QJSValue screen = js.newObject();
+        screen.setProperty(QStringLiteral("desktopAvailableWidth"), s.availW);
+        screen.setProperty(QStringLiteral("desktopAvailableHeight"), s.availH);
+        screen.setProperty(QStringLiteral("width"), s.w);
+        screen.setProperty(QStringLiteral("height"), s.h);
+        js.globalObject().setProperty(QStringLiteral("Screen"), screen);
+        if (!roomH.isEmpty())
+            js.globalObject().setProperty(QStringLiteral("screenRoomHeight"), js.evaluate(roomH));
+        const QJSValue w = js.evaluate(minW);
+        const QJSValue h = js.evaluate(minH);
+        QVERIFY2(!w.isError() && !h.isError(), qPrintable(w.toString() + QLatin1Char(' ') + h.toString()));
+        QVERIFY2(w.toInt() == 960 && h.toInt() == s.wantH,
+                 qPrintable(QStringLiteral("%1: minimum %2 x %3, want 960 x %4")
+                                .arg(QLatin1String(s.what)).arg(w.toInt()).arg(h.toInt()).arg(s.wantH)));
+    }
 }
 
 void SettingsChromeTest::noQtWarningsDuringRun()

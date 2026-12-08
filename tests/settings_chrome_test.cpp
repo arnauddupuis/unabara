@@ -33,6 +33,7 @@
 // these files (appChromeUsesThemeTokens, appThemeTokensExist) stay in
 // app_chrome_test.
 
+#include <QScopeGuard>
 #include <QtTest>
 #include <QDesktopServices>
 
@@ -87,6 +88,7 @@ private slots:
     void settingsLookFollowsTheTheme();
     void exportDialogSpeaksTheTabsVocabulary();
     void messageBoxGrowsWithItsMessage();
+    void messageBoxNeverOutgrowsTheWindow();
     void pulseTrackFlashAndVeilFollowTheTheme();
     void whatsNewKeepsAMarginInASmallWindow();
     void messageBoxShowsItsFocusWhenOpenedBehindAnotherWindow();
@@ -2243,6 +2245,117 @@ void SettingsChromeTest::messageBoxGrowsWithItsMessage()
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!dialog->property("visible").toBool());
     }
+}
+
+// The message box is as tall as its message only as far as the window
+// goes: a message too long for it (no call site has one today — the
+// longest, an FFmpeg failure, needs about 490 px) leaves the box inside the
+// window, 20 px clear above and below, OK on screen with the keyboard
+// focus, and the text scrolls between the title and the footer. A message
+// that fits is laid out as before (messageBoxGrowsWithItsMessage) and has
+// nothing to scroll.
+void SettingsChromeTest::messageBoxNeverOutgrowsTheWindow()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    const qsizetype warningsBefore = g_warnings.size();
+    const QSize was = m_window->size();
+    // (Also when a check fails: the slots after this one need their window.)
+    const auto restoreWindow = qScopeGuard([&] { m_window->resize(was); });
+    m_window->resize(960, 600);
+    QTRY_COMPARE(m_window->height(), 600);
+    settle();
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("InfoDialog", scene);
+    QVERIFY(dialog);
+    dialog->setProperty("title", QStringLiteral("Export Error"));
+    QStringList lines;
+    for (int i = 1; i <= 60; ++i)
+        lines << QStringLiteral("line %1 of an error text far longer than any the app has").arg(i);
+    const QString longText = lines.join(QLatin1Char('\n'));
+    const auto flickableOf = [&](QQuickItem* content) -> QQuickItem* {
+        for (QQuickItem* d : descendants(content))
+            if (d->inherits("QQuickFlickable"))
+                return d;
+        return nullptr;
+    };
+    const auto sceneRect = [](QQuickItem* it) { return it->mapRectToScene(QRectF(0, 0, it->width(), it->height())); };
+
+    dialog->setProperty("message", longText);
+    QVERIFY(openDialog(dialog));
+    QQuickItem* content = dialog->property("contentItem").value<QQuickItem*>();
+    QQuickItem* footer = dialog->property("footer").value<QQuickItem*>();
+    QVERIFY(content && footer && content->parentItem());
+    const QRectF box = sceneRect(content->parentItem());
+    qInfo("message box, 60 lines in 960 x 600: %.0f,%.0f %.0f x %.0f", box.x(), box.y(), box.width(), box.height());
+    QVERIFY2(box.top() >= 20 && box.bottom() <= 600 - 20,
+             qPrintable(QStringLiteral("the message box spans y %1 .. %2 in a 600 px window").arg(box.top()).arg(box.bottom())));
+    QCOMPARE(box.width(), 400.0);
+    QQuickItem* ok = dialogButton(dialog, QStringLiteral("OK"));
+    QVERIFY(ok);
+    QVERIFY2(sceneRect(ok).bottom() <= box.bottom() && sceneRect(ok).top() >= box.top(), "OK is not inside the box");
+    QVERIFY2(m_window->activeFocusItem() == ok && ok->property("visualFocus").toBool(), "OK does not have the focus at the opening");
+    // The text: starts at the top, scrolls between title and footer.
+    QQuickItem* text = withText(content, "QQuickLabel", longText);
+    QQuickItem* flick = flickableOf(content);
+    QVERIFY2(text && flick, "the message is not in a scrolling view");
+    QVERIFY(flick->clip());
+    const QRectF view = sceneRect(flick);
+    QVERIFY2(view.top() >= sceneRect(content).top() - 0.5 && view.bottom() <= sceneRect(footer).top() + 0.5,
+             qPrintable(QStringLiteral("the text's view spans y %1 .. %2, the footer starts at %3").arg(view.top()).arg(view.bottom()).arg(sceneRect(footer).top())));
+    QVERIFY2(qAbs(sceneRect(text).top() - view.top()) < 1, "the long message does not start at its first line");
+    QVERIFY2(sceneRect(text).bottom() > view.bottom(), "the long message fits its view: the check proves nothing");
+    // The wheel reaches the end, and no further.
+    for (int i = 0; i < 300 && !flick->property("atYEnd").toBool(); ++i) {
+        sendWheelAt(view.center(), QPoint(0, -120));
+        QTest::qWait(10);
+    }
+    QTRY_VERIFY(!flick->property("moving").toBool());
+    settle();
+    QVERIFY2(flick->property("contentY").toReal() > 0, "the wheel does not scroll the message");
+    QVERIFY2(qAbs(sceneRect(text).bottom() - view.bottom()) < 1,
+             qPrintable(QStringLiteral("scrolled to the end, the text ends at %1, its view at %2").arg(sceneRect(text).bottom()).arg(view.bottom())));
+    // A scroll bar says there is more (the style's, in the box).
+    QQuickItem* bar = nullptr;
+    for (QQuickItem* d : descendants(content->parentItem()))
+        if (d->inherits("QQuickScrollBar") && d->isVisible())
+            bar = d;
+    QVERIFY2(bar, "no scroll bar on a message that scrolls");
+    QVERIFY2(sceneRect(bar).left() >= view.right() - 0.5 && sceneRect(bar).right() <= box.right(),
+             qPrintable(QStringLiteral("the scroll bar spans x %1 .. %2 (text view ends at %3, box at %4)")
+                            .arg(sceneRect(bar).left()).arg(sceneRect(bar).right()).arg(view.right()).arg(box.right())));
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    // The next message starts at its first line again, and one that fits
+    // has nothing to scroll and no bar.
+    dialog->setProperty("message", longText + QStringLiteral("\nand one more"));
+    QVERIFY(openDialog(dialog));
+    flick = flickableOf(dialog->property("contentItem").value<QQuickItem*>());
+    QVERIFY(flick);
+    QCOMPARE(flick->property("contentY").toReal(), 0.0);
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    const QString shortText = QStringLiteral("Unsupported file format: junk.ssrf");
+    dialog->setProperty("message", shortText);
+    QVERIFY(openDialog(dialog));
+    content = dialog->property("contentItem").value<QQuickItem*>();
+    QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
+    flick = flickableOf(content);
+    text = withText(content, "QQuickLabel", shortText);
+    QVERIFY(flick && text);
+    QVERIFY2(text->height() <= flick->height() + 0.5, "a one-line message has something to scroll");
+    for (QQuickItem* d : descendants(content->parentItem()))
+        QVERIFY2(!(d->inherits("QQuickScrollBar") && d->isVisible()), "a scroll bar on a message that fits");
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    m_window->resize(was);
+    QTRY_COMPARE(m_window->size(), was);
+    settle();
+    m_window->contentItem()->forceActiveFocus();
+    QCOMPARE(g_warnings.size(), warningsBefore);
 }
 
 // L3. The video-export progress pulse, What's New's reading-progress track,

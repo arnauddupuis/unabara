@@ -355,6 +355,7 @@ private slots:
     void dialogReturnPressesTheAcceptButton();
     void dialogOpensWithItsAcceptButtonFocused();
     void dialogWithoutAKeyboardDefaultPressesNothing();
+    void readOnlyFieldShowsTheStartOfItsText();
     void everyUsedControlTypeHasAFile();
     void styleSourcesFollowTheRules();
 
@@ -1402,6 +1403,89 @@ Item {
     }
     clearFocus();
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QStringLiteral("\n"))));
+}
+
+// A read-only field is for reading: when its text does not fit it shows the
+// START (the app's directory fields were cut at the front: "fig/Unabara
+// Project/…" with no sign of it) — at creation, after the text changes
+// (Browse) and at any width. The rest stays reachable: End scrolls to it.
+// An editable field keeps Qt's behaviour (the cursor after the text).
+void UiStyleTest::readOnlyFieldShowsTheStartOfItsText()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    moveMouseAway();
+    clearFocus();
+    QScopedPointer<QQuickItem> probe(makeProbe(R"QML(
+import QtQuick
+import QtQuick.Controls
+Item {
+    x: 20; y: 20; width: 400; height: 100
+    property alias path: path
+    property alias typed: typed
+    property string dir: "/home/diver/Videos/Dive trips 2026/Monastery Beach/exports for the club"
+    TextField { id: path; x: 0; y: 0; width: 160; readOnly: true; text: parent.dir }
+    TextField { id: typed; x: 0; y: 40; width: 160; text: parent.dir }
+}
+)QML"));
+    QVERIFY(probe);
+    auto* path = probe->property("path").value<QQuickItem*>();
+    auto* typed = probe->property("typed").value<QQuickItem*>();
+    QVERIFY(path && typed);
+    const auto charRect = [](QQuickItem* field, int pos) {
+        QRectF r;
+        QMetaObject::invokeMethod(field, "positionToRectangle", Q_RETURN_ARG(QRectF, r), Q_ARG(int, pos));
+        return r;
+    };
+    // The relation, not a pixel count: the first character starts inside
+    // the field's text area (positionToRectangle counts from the area's
+    // left edge: 0 = not scrolled).
+    const auto textArea = [&] {
+        return path->width() - path->property("leftPadding").toReal() - path->property("rightPadding").toReal();
+    };
+    const auto startFault = [&](const QString& when) -> QString {
+        const int length = path->property("length").toInt();
+        if (path->property("contentWidth").toReal() <= textArea())
+            return when + QStringLiteral(": the text fits, the check proves nothing");
+        const qreal first = charRect(path, 0).x();
+        if (first < -0.5)
+            return QStringLiteral("%1: the first character is at x %2, left of the field's text area").arg(when).arg(first);
+        if (charRect(path, length).x() <= textArea())
+            return when + QStringLiteral(": the end of the text is inside the field too?");
+        return QString();
+    };
+    QStringList faults;
+    const auto note = [&](const QString& fault) {
+        if (!fault.isEmpty())
+            faults << fault;
+    };
+    note(startFault(QStringLiteral("at creation")));
+    probe->setProperty("dir", QStringLiteral("/run/media/diver/Samsung T7 Shield/Unabara exports/2026/December/week 49"));
+    settle();
+    note(startFault(QStringLiteral("after the text changed")));
+    for (const qreal width : { 110.0, 230.0, 160.0 }) {
+        path->setWidth(width);
+        settle();
+        note(startFault(QStringLiteral("at %1 px").arg(width)));
+    }
+    // The rest is reachable: a click in the field, End -> the last
+    // character is inside; a new text shows its start again.
+    QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(path).toPoint());
+    settle();
+    QTest::keyClick(m_window, Qt::Key_End);
+    settle();
+    const int length = path->property("length").toInt();
+    QVERIFY2(charRect(path, length).x() <= textArea() + 0.5 && charRect(path, 0).x() < -0.5,
+             qPrintable(QStringLiteral("End does not bring the end of the text into the field (x %1 of %2)")
+                            .arg(charRect(path, length).x()).arg(textArea())));
+    probe->setProperty("dir", QStringLiteral("/home/diver/Videos/Dive trips 2026/Monastery Beach/exports for the club"));
+    settle();
+    note(startFault(QStringLiteral("after End, then a new text")));
+    // An editable field: untouched (the cursor after a text set from
+    // outside, as Qt has it).
+    QCOMPARE(typed->property("cursorPosition").toInt(), typed->property("length").toInt());
+    clearFocus();
     QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QStringLiteral("\n"))));
 }
 

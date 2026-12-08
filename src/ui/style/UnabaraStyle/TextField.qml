@@ -6,6 +6,11 @@ import UnabaraTheme
 // = accent border + tint halo (shown on ANY focus, mouse included: it marks
 // where typing goes). Read-only = panel fill, quiet border; disabled = no
 // fill, Theme.off text. The text sits on the shared row baseline.
+//
+// A read-only field is for reading: a text that does not fit shows its
+// START (Qt leaves the cursor after a text set from outside and scrolls to
+// it: the app's directory fields were cut at the front). The rest stays
+// reachable with the keyboard or a drag. An editable field is Qt's.
 T.TextField {
     id: control
 
@@ -20,6 +25,15 @@ T.TextField {
 
     hoverEnabled: true
     selectByMouse: true
+
+    function showStartWhenReadOnly() {
+        if (control.readOnly)
+            control.cursorPosition = 0
+    }
+    onTextChanged: control.showStartWhenReadOnly()
+    onReadOnlyChanged: control.showStartWhenReadOnly()
+    Component.onCompleted: control.showStartWhenReadOnly()
+
     leftPadding: 8
     rightPadding: 8
     topPadding: Theme.ctlBaseline(control.height) - metrics.ascent

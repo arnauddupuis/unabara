@@ -434,6 +434,7 @@ private slots:
     void timelineCanvasRepaintsOnEverySwitch();
     void timelineHorizontalWheelDoesNotZoom();
     void timelineBandClickTakesTheFocusFirst();
+    void timelineVideoOffsetClampsATypedNumber();
     void toastButtonsNeverTakeFocus();
     void toastFollowsTheTheme();
     void videoSyncPlayerCursorReadsTheSources();
@@ -1263,6 +1264,54 @@ void AppChromeTest::timelineBandClickTakesTheFocusFirst()
     view.reset();
     m_clips->removeClip(m_clips->indexOfPath(second->path()));
     m_clips->removeClip(m_clips->indexOfPath(first->path()));
+    settle();
+}
+
+// Pass E6: a number typed into Video Offset is never silently turned into
+// ANOTHER number. Out of range it is clamped to the nearest limit, as the
+// PercentFields do. The box's validator was bounded by from / to, and Qt's
+// IntValidator rejects the KEYSTROKE that makes a negative number longer
+// than the bottom's digits: "-18001" stopped at "-1800" and committed that.
+void AppChromeTest::timelineVideoOffsetClampsATypedNumber()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    VideoClip* clip = addClip(QStringLiteral("offset_typed.mp4"));
+    QVERIFY(clip);
+    m_clips->setActiveIndex(m_clips->indexOfPath(clip->path()));
+    clip->setSyncOffset(0);
+    settle();
+    QScopedPointer<QQuickItem> view(loadAppFile(QStringLiteral("TimelineView.qml"), 1200, 220));
+    QVERIFY(view);
+    QQuickItem* box = firstOfClass(view.data(), "QQuickSpinBox");
+    QVERIFY(box && box->isVisible());
+    auto* field = box->property("contentItem").value<QQuickItem*>();
+    QVERIFY(field);
+    struct Typed {
+        const char* text;
+        double want;
+    };
+    const Typed typed[] = { { "-18001", -18000 }, { "-1800", -1800 }, { "20000", 18000 }, { "18000", 18000 },
+                            { "-99999", -18000 }, { "123", 123 }, { "99999999999", 18000 } };
+    QStringList problems;
+    for (const Typed& t : typed) {
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(field).toPoint());
+        QTRY_VERIFY(field->hasActiveFocus());
+        QTest::keyClick(m_window, Qt::Key_A, Qt::ControlModifier);
+        for (const char c : QByteArray(t.text))
+            QTest::keyClick(m_window, c);
+        const QString shown = field->property("text").toString();
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        if (clip->syncOffset() != t.want || field->property("text").toString() != QString::number(t.want))
+            problems << QStringLiteral("typed %1 (the field took \"%2\"): offset %3, shows \"%4\"; want %5")
+                            .arg(QLatin1String(t.text), shown).arg(clip->syncOffset())
+                            .arg(field->property("text").toString()).arg(t.want);
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("\n"))));
+    view.reset();
+    m_clips->removeClip(m_clips->indexOfPath(clip->path()));
     settle();
 }
 

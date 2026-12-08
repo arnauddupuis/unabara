@@ -422,8 +422,12 @@ Item {
                         elide: Text.ElideRight
                         font.family: Theme.numFamily
                         font.pixelSize: Theme.numPx
+                        // The locale's short date and time, local time
+                        // ("2/28/26 10:41 AM" in en_US). Not
+                        // Qt.formatDateTime(d, Locale.ShortFormat): that
+                        // reads ShortFormat (1) as Qt.ISODate.
                         text: root.videoClip && root.videoClip.creationTimeSecs >= 0
-                              ? Qt.formatDateTime(root.videoClip.creationTimeUtc, Locale.ShortFormat)
+                              ? root.videoClip.creationTimeUtc.toLocaleString(Qt.locale(), Locale.ShortFormat)
                               : qsTr("none")
                     }
 

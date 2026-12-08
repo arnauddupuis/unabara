@@ -207,6 +207,8 @@ private slots:
     void videoInspectorFollowsTheMock();
     void videoInspectorFitsItsPanel();
     void percentFieldKeepsItsContract();
+    // Follow-up pass E (E8a): the Created row in the locale's short form.
+    void clipCreatedShowsTheLocaleShortForm();
     // Chunk 7, pass B (B2): the Save-preset dialog takes typing at once.
     void savePresetNameFieldTakesTypingAtOnce();
 
@@ -1432,6 +1434,47 @@ Item {
     }
     scene.reset();
     removeAllClips();
+}
+
+// Pass E8a: the Clip section's "Created" row shows the creation time in
+// the user's locale, short date and time ("7/4/26 10:05 AM" in en_US), not
+// ISO: Qt.formatDateTime(d, Locale.ShortFormat) read ShortFormat (1) as
+// Qt.ISODate. The locale is set here (the machine's is not assumed), and
+// the want is the same Qt call: QLocale::toString(local time, ShortFormat).
+void VideoChromeTest::clipCreatedShowsTheLocaleShortForm()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    const QLocale before;
+    QLocale::setDefault(QLocale(QStringLiteral("en_US")));
+    const auto restoreLocale = qScopeGuard([before] { QLocale::setDefault(before); });
+    prepareInspector();
+    removeAllClips();
+    VideoClip* clip = addClip(QStringLiteral("ct_created_GX010042.MP4"));
+    QVERIFY(clip && clip->creationTimeUtc().isValid());
+    m_clips->setActiveIndex(m_clips->indexOfPath(clip->path()));
+    QScopedPointer<QQuickItem> split(createInspectorScene(400));
+    QVERIFY(split);
+    auto* inspector = split->property("inspector").value<QQuickItem*>();
+    QVERIFY(inspector);
+    for (QQuickItem* s : sectionsOf(inspector))
+        QMetaObject::invokeMethod(s, "expandNow");
+    settle();
+    // the values in key order; the Path key's value is kvPath, not a kvValue
+    QQuickItem* created = nullptr;
+    const QList<QQuickItem*> keys = namedItems(inspector, QStringLiteral("kvKey"));
+    const QList<QQuickItem*> values = namedItems(inspector, QStringLiteral("kvValue"));
+    QVERIFY(!keys.isEmpty() && keys.constFirst()->property("text").toString() == QLatin1String("Path")
+            && values.size() == keys.size() - 1);
+    for (int i = 1; i < keys.size(); ++i)
+        if (keys.at(i)->property("text").toString() == QLatin1String("Created"))
+            created = values.at(i - 1);
+    QVERIFY(created);
+    const QString want = QLocale(QStringLiteral("en_US")).toString(clip->creationTimeUtc().toLocalTime(), QLocale::ShortFormat);
+    QVERIFY2(created->property("text").toString() == want,
+             qPrintable(QStringLiteral("Created shows \"%1\", want \"%2\"").arg(created->property("text").toString(), want)));
+    split.reset();
+    removeAllClips();
+    resetGrade();
 }
 
 // ── the overlay items (VideoOverlayItem.qml: no edit, call C6) ──────────

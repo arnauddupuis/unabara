@@ -281,6 +281,12 @@ Item {
     readonly property int durationMs: syncPlayer.mediaStatus === MediaPlayer.LoadingMedia
                                       || syncPlayer.mediaStatus === MediaPlayer.InvalidMedia
                                       ? 0 : syncPlayer.duration
+    // The total the transport row is LAID OUT for: the clip's own, known
+    // from its probe before the player has loaded it. While a source loads
+    // durationMs is 0 ("0:00", narrower): laid out for that, the parts that
+    // had given way popped back for a moment at every clip switch.
+    readonly property real layoutSeconds: Math.max(root.durationMs / 1000,
+                                                   root.videoClip ? root.videoClip.durationSeconds : 0)
 
     Connections {
         target: syncPlayer
@@ -493,31 +499,46 @@ Item {
         // than sliderMin, the " / total" half gives way first, then the
         // Play / Pause label (its icon stays, a tooltip names it). Decided
         // from widths that never depend on those two choices (no loop),
-        // so a click on Play or a ticking position never flips them.
+        // so a click on Play, a ticking position or a source being loaded
+        // never flips them, and a wider bar never shows less.
         Rectangle {
             id: transportBar
             Layout.fillWidth: true
             implicitHeight: 50
             color: Theme.panel
 
-            readonly property bool compact: width < 520
+            readonly property int sliderMin: 60
+            // The parts that never give way: the slider's minimum, the
+            // position at its widest, the two check boxes (whole pixels:
+            // a fraction short left the slider under its minimum).
+            readonly property real partsNeed: sliderMin + Math.ceil(widestPosition.advanceWidth)
+                                              + Math.ceil(dcVisibleBox.implicitWidth)
+                                              + Math.ceil(profileVisibleBox.implicitWidth)
+            readonly property real playNeed: Math.ceil(playButtonWidest.implicitWidth)
+            readonly property real totalNeed: Math.ceil(widestTotal.advanceWidth)
+            // Tight margins and gaps under 520 px — and for as long as the
+            // roomy ones would not hold the whole row: otherwise " / total"
+            // showed at 519 px, hid at 520 and came back a pixel or two
+            // later (it blinked while the splitter crossed that width).
+            // So what shows at one width shows at every wider one.
+            readonly property bool compact: width < Math.max(520, 2 * 12 + 4 * 14 + partsNeed + playNeed + totalNeed)
             readonly property int sideMargin: compact ? 6 : 12
             readonly property int gap: compact ? 6 : 14
-            readonly property int sliderMin: 60
-            // Everything but the slider's give-way parts: margins, the
-            // four gaps, the slider's minimum, the position at its widest,
-            // the two check boxes.
-            readonly property real fixedNeed: 2 * sideMargin + 4 * gap + sliderMin
-                                              + Math.ceil(widestPosition.advanceWidth)
-                                              + dcVisibleBox.implicitWidth + profileVisibleBox.implicitWidth
-            readonly property bool showPlayLabel: width >= fixedNeed + playButtonWidest.implicitWidth
-            readonly property bool showTotal: width >= fixedNeed + playButtonWidest.implicitWidth
-                                                       + transportTotal.implicitWidth
+            readonly property real fixedNeed: 2 * sideMargin + 4 * gap + partsNeed
+            readonly property bool showPlayLabel: width >= fixedNeed + playNeed
+            readonly property bool showTotal: width >= fixedNeed + playNeed + totalNeed
 
+            // Measured at the CLIP's total (layoutSeconds), not at what the
+            // two texts read at the moment.
             TextMetrics {
                 id: widestPosition
                 font: transportPosition.font
-                text: root.formatTime(root.durationMs / 1000)
+                text: root.formatTime(root.layoutSeconds)
+            }
+            TextMetrics {
+                id: widestTotal
+                font: transportTotal.font
+                text: " / " + root.formatTime(root.layoutSeconds)
             }
             // The Play / Pause button at its widest ("Pause" with its
             // icon), never shown: the style's exact width for it.
@@ -525,6 +546,7 @@ Item {
                 id: playButtonWidest
                 visible: false
                 enabled: false
+                Accessible.ignored: true
                 text: qsTr("Pause")
                 icon.name: "pause"
                 icon.width: 12

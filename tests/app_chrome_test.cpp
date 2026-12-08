@@ -47,6 +47,7 @@
 #include <atomic>
 #include <cmath>
 
+#include <QLocale>
 #include <QApplication>
 #include <QColor>
 #include <QDir>
@@ -1305,7 +1306,11 @@ void AppChromeTest::timelineVideoOffsetClampsATypedNumber()
         const QString shown = field->property("text").toString();
         QTest::keyClick(m_window, Qt::Key_Return);
         settle();
-        if (clip->syncOffset() != t.want || field->property("text").toString() != QString::number(t.want))
+        // What the field SHOWS, read as a number in the machine's locale
+        // (the box writes it in that locale: not always an ASCII minus).
+        bool isNumber = false;
+        const int shownValue = QLocale().toInt(field->property("text").toString(), &isNumber);
+        if (clip->syncOffset() != t.want || !isNumber || shownValue != t.want)
             problems << QStringLiteral("typed %1 (the field took \"%2\"): offset %3, shows \"%4\"; want %5")
                             .arg(QLatin1String(t.text), shown).arg(clip->syncOffset())
                             .arg(field->property("text").toString()).arg(t.want);
@@ -1316,10 +1321,12 @@ void AppChromeTest::timelineVideoOffsetClampsATypedNumber()
     settle();
 }
 
-// Pass E7: every value the timeline shows follows config.unitSystem, at
-// once (no cursor move needed): the readout's depth, temperature and tank
-// pressures, and the depth axis (the Canvas repaints). The texts come from
-// C++ (Timeline's invokables over Units): no unit literal is left in the QML.
+// Pass E7: every value of the timeline that HAS a unit system follows
+// config.unitSystem, at once (no cursor move needed): the readout's depth,
+// temperature and tank pressures, and the depth axis (the Canvas
+// repaints). Those texts come from C++ (Timeline's invokables over Units):
+// no m, ft, °C, °F, bar or psi is written in the QML. (Minutes and percent
+// have one form; the QML still writes them.)
 void AppChromeTest::timelineFollowsTheUnitSystem()
 {
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));

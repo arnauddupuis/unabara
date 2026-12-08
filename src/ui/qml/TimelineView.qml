@@ -37,8 +37,9 @@ Item {
     property bool collapsed: false
 
     // Config's unit system (0 metric, 1 imperial): every value the timeline
-    // shows is formatted in C++ in it (Timeline's format* / depthAxisTicks
-    // over Units), and follows a switch at once.
+    // shows that has one (depths, temperature, pressures) is formatted in
+    // C++ in it (Timeline's format* / depthAxisTicks over Units), and
+    // follows a switch at once.
     readonly property int unitSystem: typeof config !== "undefined" ? config.unitSystem : 0
 
     // Slim, icon-only header buttons (28 x 26, dim glyph: the mock's .ibtn).

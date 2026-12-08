@@ -89,6 +89,7 @@ Item {
     Text {
         id: naturalText
         visible: false
+        Accessible.ignored: true
         text: root.text
         font: root.font
     }

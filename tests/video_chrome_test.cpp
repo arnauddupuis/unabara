@@ -1066,20 +1066,65 @@ void VideoChromeTest::videoPlayerChromeFollowsTheTheme()
                                         + QStringLiteral(" (bar %1, implicit widths %2)").arg(bar->width()).arg(rowWidths());
     };
     QStringList problems;
+    // STEADY: a part that shows at one width shows at every wider one (the
+    // step to tighter margins under 520 px once made " / total" show at
+    // 519, hide at 520 and come back a pixel or two later: it blinked
+    // while the splitter was dragged across). Every pixel around that
+    // step, and the coarse widths.
+    QList<int> widths { 400, 430, 460, 490 };
+    for (int w = 514; w <= 528; ++w)
+        widths << w;
+    widths << 560 << 620 << 700 << 900;
     for (const LookStep& step : kLookSteps) {
         setLookAndScheme(QLatin1String(step.look), QLatin1String(step.scheme));
-        for (int w : { 400, 430, 460, 490, 519, 520, 560, 620, 700, 900 }) {
+        int totalSince = -1;
+        int labelSince = -1;
+        for (int w : std::as_const(widths)) {
             player->setWidth(w);
             settle();
-            const QString p = rowProblem(QStringLiteral("%1-%2 at %3").arg(QLatin1String(step.look), QLatin1String(step.scheme)).arg(w));
+            const QString tag = QStringLiteral("%1-%2 at %3").arg(QLatin1String(step.look), QLatin1String(step.scheme)).arg(w);
+            const QString p = rowProblem(tag);
             if (!p.isEmpty())
                 problems << p;
+            const bool labelShown = play->property("display").toInt() == fullDisplay;
+            if (total->isVisible() && totalSince < 0)
+                totalSince = w;
+            if (labelShown && labelSince < 0)
+                labelSince = w;
+            if (!total->isVisible() && totalSince >= 0)
+                problems << tag + QStringLiteral(": the total is hidden, but it showed at %1 px").arg(totalSince);
+            if (!labelShown && labelSince >= 0)
+                problems << tag + QStringLiteral(": the Pause label is hidden, but it showed at %1 px").arg(labelSince);
         }
         // a normal width: nothing gave way
         if (!total->isVisible() || play->property("display").toInt() != fullDisplay || !position->isVisible())
             problems << QStringLiteral("%1-%2 at 900: a part of the time code is hidden").arg(QLatin1String(step.look), QLatin1String(step.scheme));
     }
     QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("\n"))));
+    // STEADY through a clip switch too: while the player loads a source its
+    // total reads 0 ("0:00", narrower), and what had given way must not
+    // pop back for that moment — the row is laid out for the CLIP's
+    // duration (known from its probe), not for the player's of the moment.
+    {
+        setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+        QObject* activeClip = player->property("videoClip").value<QObject*>();
+        QVERIFY(activeClip);
+        const double clipSeconds = activeClip->property("durationSeconds").toDouble();
+        QVERIFY(QMetaObject::invokeMethod(activeClip, "setDurationSeconds", Q_ARG(double, 59999.0)));
+        player->setWidth(400);
+        settle();
+        QVERIFY2(!total->isVisible() && play->property("display").toInt() != fullDisplay,
+                 "at 400 px a 999:59 clip still shows its total or its Pause label: the check proves nothing");
+        media->setProperty("mediaStatus", 1); // LoadingMedia
+        settle();
+        const bool steady = !total->isVisible() && play->property("display").toInt() != fullDisplay;
+        const QString loadingProblem = rowProblem(QStringLiteral("while the source loads, at 400"));
+        media->setProperty("mediaStatus", 2); // LoadedMedia
+        settle();
+        QMetaObject::invokeMethod(activeClip, "setDurationSeconds", Q_ARG(double, clipSeconds));
+        QVERIFY2(steady, "what had given way came back while the player was loading its source");
+        QVERIFY2(loadingProblem.isEmpty(), qPrintable(loadingProblem));
+    }
     QMetaObject::invokeMethod(media, "stop");
     media->setProperty("position", 0);
     media->setProperty("duration", 600000);

@@ -259,7 +259,9 @@ ColumnLayout {
                 Layout.column: 1
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                color: colorGrade.hasLut ? (enabled ? Theme.text : Theme.off) : Theme.dim
+                // Off with its row first: "none" fades like the rest of a
+                // disabled row (the style's Label rule), as a name does.
+                color: !enabled ? Theme.off : colorGrade.hasLut ? Theme.text : Theme.dim
                 text: colorGrade.hasLut ? colorGrade.lutLabel : qsTr("none")
             }
             RowLayout {
@@ -423,8 +425,9 @@ ColumnLayout {
                     Layout.column: 1
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    color: colorGrade.anchor0DepthText === "" ? Theme.dim
-                                                              : (enabled ? Theme.text : Theme.off)
+                    // Off with its row first, "not set" included.
+                    color: !enabled ? Theme.off
+                                    : colorGrade.anchor0DepthText === "" ? Theme.dim : Theme.text
                     text: colorGrade.anchor0DepthText === ""
                           ? qsTr("not set")
                           : colorGrade.anchor0DepthText
@@ -506,8 +509,9 @@ ColumnLayout {
                     Layout.column: 1
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    color: colorGrade.anchor1DepthText === "" ? Theme.dim
-                                                              : (enabled ? Theme.text : Theme.off)
+                    // Off with its row first, "not set" included.
+                    color: !enabled ? Theme.off
+                                    : colorGrade.anchor1DepthText === "" ? Theme.dim : Theme.text
                     text: colorGrade.anchor1DepthText === ""
                           ? qsTr("not set")
                           : colorGrade.anchor1DepthText

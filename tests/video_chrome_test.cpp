@@ -209,6 +209,8 @@ private slots:
     void percentFieldKeepsItsContract();
     // Follow-up pass E (E8a): the Created row in the locale's short form.
     void clipCreatedShowsTheLocaleShortForm();
+    // E8c: the Colour section's "none" / "not set" fade with their row.
+    void colourValuesFadeWithTheirRow();
     // Chunk 7, pass B (B2): the Save-preset dialog takes typing at once.
     void savePresetNameFieldTakesTypingAtOnce();
 
@@ -1475,6 +1477,68 @@ void VideoChromeTest::clipCreatedShowsTheLocaleShortForm()
     split.reset();
     removeAllClips();
     resetGrade();
+}
+
+// Pass E8c: with its row off (the grade disabled; the anchors also while
+// the depth link is off), the Colour section's "none" (LUT) and "not set"
+// (each anchor) fade like the rest of the row — the theme's disabled text
+// token, as the style's Label does — in all six looks x schemes. An
+// enabled row keeps them dim, as before.
+void VideoChromeTest::colourValuesFadeWithTheirRow()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    prepareInspector();
+    removeAllClips();
+    VideoClip* clip = addClip(QStringLiteral("GX010042.MP4"));
+    QVERIFY(clip);
+    m_clips->setActiveIndex(m_clips->indexOfPath(clip->path()));
+    m_grade->setClip(clip);
+    m_grade->setEnabled(false);
+    QScopedPointer<QQuickItem> split(createInspectorScene(400));
+    QVERIFY(split);
+    auto* inspector = split->property("inspector").value<QQuickItem*>();
+    QVERIFY(inspector);
+    for (QQuickItem* s : sectionsOf(inspector))
+        QMetaObject::invokeMethod(s, "expandNow");
+    settle();
+    QQuickItem* lut = namedItem(inspector, QStringLiteral("lutName"));
+    QList<QQuickItem*> anchors;
+    for (QQuickItem* it : descendants(inspector))
+        if (it->inherits("QQuickLabel") && it->property("text").toString() == QLatin1String("not set"))
+            anchors << it;
+    QVERIFY(lut && lut->property("text").toString() == QLatin1String("none"));
+    QCOMPARE(anchors.size(), 2);
+    QStringList problems;
+    const auto check = [&](const QString& tag, QQuickItem* label, const char* token) {
+        if (hex(label->property("color")) != hex(m_theme->property(token)))
+            problems << QStringLiteral("%1: \"%2\" (%3) is %4, want Theme.%5 %6")
+                            .arg(tag, label->property("text").toString(),
+                                 label->isEnabled() ? QStringLiteral("on") : QStringLiteral("off"),
+                                 hex(label->property("color")), QLatin1String(token), hex(m_theme->property(token)));
+    };
+    for (const UiGallery::Combo& c : UiGallery::allCombos()) {
+        setLookAndScheme(c.look, c.scheme);
+        const QString tag = c.look + QLatin1Char('-') + c.scheme;
+        // the grade off: every row off
+        m_grade->setEnabled(false);
+        settle();
+        QVERIFY(!lut->isEnabled() && !anchors.at(0)->isEnabled() && !anchors.at(1)->isEnabled());
+        check(tag + QStringLiteral(" grade off"), lut, "off");
+        check(tag + QStringLiteral(" grade off"), anchors.at(0), "off");
+        check(tag + QStringLiteral(" grade off"), anchors.at(1), "off");
+        // the grade on, the link off: the LUT row on (dim, as before), the anchors off
+        m_grade->setEnabled(true);
+        settle();
+        QVERIFY(lut->isEnabled() && !anchors.at(0)->isEnabled());
+        check(tag + QStringLiteral(" grade on"), lut, "dim");
+        check(tag + QStringLiteral(" grade on, link off"), anchors.at(0), "off");
+        check(tag + QStringLiteral(" grade on, link off"), anchors.at(1), "off");
+    }
+    QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QStringLiteral("\n"))));
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    split.reset();
+    resetGrade();
+    removeAllClips();
 }
 
 // ── the overlay items (VideoOverlayItem.qml: no edit, call C6) ──────────

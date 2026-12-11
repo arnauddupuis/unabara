@@ -33,6 +33,7 @@
         <file alias="ExportProgressDialog.qml">src/ui/qml/ExportProgressDialog.qml</file>
         <file alias="VideoExportProgressDialog.qml">src/ui/qml/VideoExportProgressDialog.qml</file>
         <file alias="TemplateColorsDialog.qml">src/ui/qml/TemplateColorsDialog.qml</file>
+        <file alias="ColorPickerDialog.qml">src/ui/qml/ColorPickerDialog.qml</file>
         <file alias="DiveSelectionDialog.qml">src/ui/qml/DiveSelectionDialog.qml</file>
         <!-- Unabara's Qt Quick Controls style and its theme module. Served
              WITH their directory (:/UnabaraStyle/..., :/UnabaraTheme/...):

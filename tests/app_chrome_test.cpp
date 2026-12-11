@@ -140,6 +140,8 @@ const QStringList kChromeMigrated = {
     // chunk 7, pass L: the Settings tab and the release notes.
     QStringLiteral("SettingsPanel.qml"),
     QStringLiteral("WhatsNewDialog.qml"),
+    // The app's own colour dialog (2026-12-11), born on tokens.
+    QStringLiteral("ColorPickerDialog.qml"),
 };
 
 // Every src/ui/qml file chunk 5 migrated (its seven files and the app
@@ -171,6 +173,11 @@ const QStringList kChunk7Files = {
     QStringLiteral("ExportProgressDialog.qml"), QStringLiteral("VideoExportProgressDialog.qml"),
     QStringLiteral("TemplateColorsDialog.qml"), QStringLiteral("DiveSelectionDialog.qml"),
     QStringLiteral("SettingsPanel.qml"),     QStringLiteral("WhatsNewDialog.qml"),
+};
+
+// The src/ui/qml files made after chunk 7: the same guard as kChunk5Files.
+const QStringList kLaterFiles = {
+    QStringLiteral("ColorPickerDialog.qml"),
 };
 
 // Colour literals a migrated file may still hold, each with its exact count
@@ -225,6 +232,23 @@ const Allowed kAllowed[] = {
     { "VideoOverlayItem.qml", "\"#ff3030\"", 1, "edit chrome over footage: outline, handles, move chip" },
     { "VideoOverlayItem.qml", "\"white\"", 1, "edit chrome over footage: handle edge" },
     { "VideoOverlayItem.qml", "Qt.rgba(0, 0, 0, 0.45)", 1, "edit chrome over footage: move chip ground" },
+    // The colour dialog draws colour itself: the area's two fades, the hue
+    // strip's rainbow, and the marker rings that must show on any colour.
+    { "ColorPickerDialog.qml", "\"#ffffffff\"", 1, "the colour area: white at the left edge" },
+    { "ColorPickerDialog.qml", "\"#00ffffff\"", 1, "the colour area: the white fades out to the right" },
+    { "ColorPickerDialog.qml", "\"#00000000\"", 1, "the colour area: no black at the top" },
+    { "ColorPickerDialog.qml", "\"#ff000000\"", 1, "the colour area: black at the bottom edge" },
+    { "ColorPickerDialog.qml", "\"#ff0000\"", 2, "the hue strip: red at both ends" },
+    { "ColorPickerDialog.qml", "\"#ffff00\"", 1, "the hue strip: yellow" },
+    { "ColorPickerDialog.qml", "\"#00ff00\"", 1, "the hue strip: green" },
+    { "ColorPickerDialog.qml", "\"#00ffff\"", 1, "the hue strip: cyan" },
+    { "ColorPickerDialog.qml", "\"#0000ff\"", 1, "the hue strip: blue" },
+    { "ColorPickerDialog.qml", "\"#ff00ff\"", 1, "the hue strip: magenta" },
+    { "ColorPickerDialog.qml", "\"#ffffff\"", 1, "the marker's inner ring: on any colour, so not a token" },
+    { "ColorPickerDialog.qml", "\"#000000\"", 1, "the marker's outer ring: on any colour, so not a token" },
+    { "ColorPickerDialog.qml", "\"red\"", 1, "a channel's name (the Red box's label), not a colour" },
+    { "ColorPickerDialog.qml", "\"green\"", 1, "a channel's name (the Green box's label), not a colour" },
+    { "ColorPickerDialog.qml", "\"blue\"", 1, "a channel's name (the Blue box's label), not a colour" },
 };
 
 // Theme members app QML must not read: the token tables behind the public
@@ -557,6 +581,9 @@ void AppChromeTest::appChromeUsesThemeTokens()
         if (!kChromeMigrated.contains(name))
             failures << name + QStringLiteral(" is no longer in kChromeMigrated");
     for (const QString& name : kChunk7Files)
+        if (!kChromeMigrated.contains(name))
+            failures << name + QStringLiteral(" is no longer in kChromeMigrated");
+    for (const QString& name : kLaterFiles)
         if (!kChromeMigrated.contains(name))
             failures << name + QStringLiteral(" is no longer in kChromeMigrated");
     // Every migrated file is served by the app (resources.qrc, bare alias):
@@ -3169,6 +3196,8 @@ QQmlContext* AppChromeTest::editorContext()
                                 "    property int unitSystem: 0\n"
                                 "    property string activeTemplatePath: \"\"\n"
                                 "    property string templateDirectory: \"\"\n"
+                                "    property var recentColors: []\n"
+                                "    function addRecentColor(c) { recentColors = [String(c)].concat(recentColors) }\n"
                                 "    function sectionExpanded(k, d) { return d }\n"
                                 "    function setSectionExpanded(k, e) {}\n}\n");
         if (m_editorConfig)
@@ -4960,6 +4989,11 @@ QQmlContext* AppChromeTest::profileContext()
     if (!m_profileContext) {
         m_overlayGeneratorStub = create("import QtQuick\nQtObject {\n"
                                         "    property bool hasColorScheme: false\n"
+                                        "    property color labelColor: \"#ffffff\"\n"
+                                        "    property color valueColor: \"#ffffff\"\n"
+                                        "    property color shadowColor: \"#000000\"\n"
+                                        "    property bool hasPrimaryColor: false\n"
+                                        "    property bool hasSecondaryColor: false\n"
                                         "    property color primaryColor: \"#000000\"\n"
                                         "    property color secondaryColor: \"#000000\"\n}\n");
         if (m_overlayGeneratorStub)

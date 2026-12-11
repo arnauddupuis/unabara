@@ -36,7 +36,7 @@ Item {
     }
 
     // Every colour swatch opens its dialog through this: the dialog shows
-    // the colour it is about to change. A ColorDialog keeps whatever it was
+    // the colour it is about to change. A colour dialog keeps whatever it was
     // left on — the colour of a pick the user cancelled, or nothing at all
     // (the template's scheme is loaded before this file exists, so no
     // signal ever tells a dialog about it) — so it is set at every open.
@@ -1200,9 +1200,10 @@ Item {
         }
     }
     
-    ColorDialog {
+    ColorPickerDialog {
         id: primaryColorDialog
         objectName: "primaryColorDialog"
+        overlay: root.generator
         title: qsTr("Select Template Primary Color")
 
         onAccepted: {
@@ -1210,9 +1211,10 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: secondaryColorDialog
         objectName: "secondaryColorDialog"
+        overlay: root.generator
         title: qsTr("Select Template Secondary Color")
 
         onAccepted: {
@@ -1220,9 +1222,10 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: labelColorDialog
         objectName: "labelColorDialog"
+        overlay: root.generator
         title: qsTr("Select Label Color")
 
         onAccepted: {
@@ -1235,9 +1238,10 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: valueColorDialog
         objectName: "valueColorDialog"
+        overlay: root.generator
         title: qsTr("Select Data Color")
 
         onAccepted: {
@@ -1250,9 +1254,10 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: shadowColorDialog
         objectName: "shadowColorDialog"
+        overlay: root.generator
         title: qsTr("Select Shadow Color")
 
         onAccepted: {

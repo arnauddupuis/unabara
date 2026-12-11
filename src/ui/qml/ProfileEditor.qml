@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Dialogs
 import Unabara.Core 1.0
 import Unabara.Generators 1.0
 import UnabaraTheme
@@ -13,7 +12,7 @@ Item {
     implicitHeight: mainColumn.implicitHeight
     implicitWidth: 400
 
-    // Which color the active ColorDialog is currently editing.
+    // Which color the colour dialog is currently editing.
     // Set when one of the three color buttons is clicked; consumed by the dialog's onAccepted.
     property string colorTarget: ""
 
@@ -524,8 +523,10 @@ Item {
         Item { Layout.fillHeight: true }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: colorDialog
+        objectName: "profileColorDialog"
+        overlay: overlayGenerator
         title: qsTr("Select Color")
         onAccepted: {
             if (!root.generator) return

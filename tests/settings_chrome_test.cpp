@@ -75,6 +75,7 @@ private slots:
     void videoExportProgressDialogKeepsItsContract();
     void templateColorsDialogKeepsItsContract();
     void diveSelectionDialogKeepsItsContract();
+    void colorPickerDialogKeepsItsContract();
     void mainQmlKeepsTheDialogsOpenersAndCancelPaths();
 
     // Chunk 7, pass B: the owner's behaviour changes.
@@ -1049,12 +1050,23 @@ namespace {
 const char kDialogConfigStub[] = R"QML(import QtQuick
 QtObject {
     property string profileColorSchemePolicy: "ask"
+    // The colour dialog's Recent row. The stub notes the call and keeps
+    // the list as the test set it.
+    property var recentColors: []
+    property var calls: []
+    function addRecentColor(c) { calls.push("addRecentColor:" + c) }
 }
 )QML";
 const char kDialogOverlayGeneratorStub[] = R"QML(import QtQuick
 QtObject {
     property color primaryColor: "#123456"
     property color secondaryColor: "#abcdef"
+    // The colour dialog's Template row.
+    property color labelColor: "#3182bc"
+    property color valueColor: "#f0f0f0"
+    property color shadowColor: "#202020"
+    property bool hasPrimaryColor: false
+    property bool hasSecondaryColor: false
 }
 )QML";
 const char kDialogProfileGeneratorStub[] = R"QML(import QtQuick
@@ -1624,6 +1636,275 @@ void SettingsChromeTest::diveSelectionDialogKeepsItsContract()
     QVERIFY(withText(rows().at(1), "QQuickLabel", QStringLiteral("Dive #7")));
     QMetaObject::invokeMethod(dialog, "close");
     QTRY_VERIFY(!dialog->property("visible").toBool());
+}
+
+// The app's colour dialog (ColorPickerDialog.qml, the approved mock of
+// 2026-12-11), used as Qt's ColorDialog was: the site writes selectedColor,
+// opens, and reads selectedColor on accepted.
+//  - A colour written, typed or clicked is kept to the bit (it is stored,
+//    not computed from the marker); only the area and the hue strip compute.
+//  - The hue handle stays where it is on a grey or on black.
+//  - Hex and the three boxes commit on Return / focus loss and never accept
+//    the dialog; text that is not a colour changes nothing and is replaced
+//    by the stored colour.
+//  - OK notes the colour as a recent one; Cancel, Escape and a click
+//    outside note nothing.
+void SettingsChromeTest::colorPickerDialogKeepsItsContract()
+{
+    setLookAndScheme(QStringLiteral("neutral"), QStringLiteral("light"));
+    m_window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(m_window));
+    QScopedPointer<QQuickItem> scene;
+    QObject* dialog = createDialog("ColorPickerDialog", scene);
+    QVERIFY(dialog);
+    dialog->setProperty("overlay", QVariant::fromValue(m_dialogOverlayGenerator));
+    m_dialogConfig->setProperty("recentColors", QStringList { QStringLiteral("#e05050"), QStringLiteral("#3cb371") });
+    const auto noted = [&] {
+        const QStringList calls = m_dialogConfig->property("calls").toStringList();
+        m_dialogConfig->setProperty("calls", QVariantList());
+        return calls;
+    };
+    noted();
+    const auto part = [&](const char* name) -> QQuickItem* {
+        for (QQuickItem* it : descendants(dialog->property("contentItem").value<QQuickItem*>()))
+            if (it->objectName() == QLatin1String(name))
+                return it;
+        return nullptr;
+    };
+    const auto swatches = [&](const char* row) {
+        QList<QQuickItem*> out;
+        for (QQuickItem* it : descendants(part(row)))
+            if (it->inherits("QQuickButton") && it->isVisible())
+                out << it;
+        std::sort(out.begin(), out.end(), [](QQuickItem* a, QQuickItem* b) { return a->x() < b->x(); });
+        return out;
+    };
+    const auto color = [&] { return dialog->property("selectedColor").value<QColor>(); };
+    const auto name = [&] { return color().name(); };
+    const auto openOn = [&](const char* hex) {
+        dialog->setProperty("selectedColor", QColor(QLatin1String(hex)));
+        return openDialog(dialog);
+    };
+    const auto clickIn = [&](QQuickItem* item, qreal x, qreal y) {
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, item->mapToScene(QPointF(x, y)).toPoint());
+        settle();
+    };
+    const auto key = [&](Qt::Key k) {
+        QTest::keyClick(m_window, k);
+        settle();
+    };
+    QSignalSpy accepted(dialog, SIGNAL(accepted()));
+    QSignalSpy rejected(dialog, SIGNAL(rejected()));
+
+    // Opens on the colour it was given; fits the smallest window.
+    QVERIFY(openOn("#3182bc"));
+    QCOMPARE(dialog->property("width").toReal(), 462.0);
+    QVERIFY2(dialog->property("height").toReal() <= 480.0,
+             qPrintable(QStringLiteral("%1 px high: more than a 520 px window shows").arg(dialog->property("height").toReal())));
+    QQuickItem* area = part("colorArea");
+    QQuickItem* strip = part("hueStrip");
+    QQuickItem* hexField = part("hexField");
+    QQuickItem* red = part("redBox");
+    QQuickItem* green = part("greenBox");
+    QQuickItem* blue = part("blueBox");
+    QVERIFY(area && strip && hexField && red && green && blue && part("colorBefore") && part("colorAfter"));
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#3182BC"));
+    QCOMPARE(red->property("value").toInt(), 0x31);
+    QCOMPARE(green->property("value").toInt(), 0x82);
+    QCOMPARE(blue->property("value").toInt(), 0xbc);
+    QCOMPARE(part("colorBefore")->property("color").value<QColor>().name(), QStringLiteral("#3182bc"));
+    QCOMPARE(part("colorAfter")->property("color").value<QColor>().name(), QStringLiteral("#3182bc"));
+    // Return at the opening = OK: the colour comes back untouched, noted.
+    key(Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 1);
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QCOMPARE(noted(), QStringList { QStringLiteral("addRecentColor:#3182bc") });
+
+    // The area: its right-top corner is the full colour of the hue, its
+    // bottom black — and black leaves the hue handle where it was.
+    QVERIFY(openOn("#3182bc"));
+    const qreal hueBefore = dialog->property("hue").toReal();
+    clickIn(area, area->width() - 1, 0);
+    QCOMPARE(color().hsvSaturation(), 255);
+    QCOMPARE(color().value(), 255);
+    QVERIFY(qAbs(color().hsvHueF() - hueBefore) < 0.01);
+    QCOMPARE(hexField->property("text").toString(), name().toUpper());
+    QCOMPARE(part("colorBefore")->property("color").value<QColor>().name(), QStringLiteral("#3182bc"));
+    QCOMPARE(part("colorAfter")->property("color").value<QColor>().name(), name());
+    QVERIFY(area->hasActiveFocus());
+    clickIn(area, 3, area->height() - 1);
+    QCOMPARE(name(), QStringLiteral("#000000"));
+    QCOMPARE(dialog->property("hue").toReal(), hueBefore);
+    // The hue strip: a third of the way is green.
+    clickIn(area, area->width() - 1, 0);
+    clickIn(strip, (strip->width() - 1) / 3, strip->height() / 2);
+    QVERIFY2(qAbs(color().hsvHue() - 120) <= 2, qPrintable(name()));
+    QCOMPARE(color().hsvSaturation(), 255);
+    QVERIFY(strip->hasActiveFocus());
+    // Arrow keys: one step of the strip, one of the area.
+    const qreal hueAt = dialog->property("hue").toReal();
+    key(Qt::Key_Right);
+    QVERIFY(qAbs(dialog->property("hue").toReal() - (hueAt + 1.0 / 360)) < 1e-6);
+    key(Qt::Key_Left);
+    QVERIFY(qAbs(dialog->property("hue").toReal() - hueAt) < 1e-6);
+    area->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Left);
+    key(Qt::Key_Down);
+    QVERIFY(qAbs(dialog->property("sat").toReal() - 0.99) < 1e-6);
+    QVERIFY(qAbs(dialog->property("val").toReal() - 0.99) < 1e-6);
+    // Tab order: area, strip, hex, red, green, blue, the first swatch.
+    key(Qt::Key_Tab);
+    QVERIFY(strip->hasActiveFocus());
+    key(Qt::Key_Tab);
+    QVERIFY(hexField->hasActiveFocus());
+    key(Qt::Key_Tab);
+    QVERIFY(red->hasActiveFocus());
+    key(Qt::Key_Tab);
+    QVERIFY(green->hasActiveFocus());
+    key(Qt::Key_Tab);
+    QVERIFY(blue->hasActiveFocus());
+    key(Qt::Key_Tab);
+    QCOMPARE(swatches("templateColors").size(), 3);
+    QVERIFY(swatches("templateColors").first()->hasActiveFocus());
+    // Return on a swatch neither picks nor accepts; Space picks it.
+    const QString beforeSwatch = name();
+    key(Qt::Key_Return);
+    QVERIFY(dialog->property("opened").toBool());
+    QCOMPARE(name(), beforeSwatch);
+    key(Qt::Key_Space);
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QVERIFY(dialog->property("opened").toBool());
+    // Return with the keyboard on the area accepts.
+    area->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 2);
+    QCOMPARE(noted(), QStringList { QStringLiteral("addRecentColor:#3182bc") });
+
+    // Hex: with or without "#", three or six digits, any case; Return
+    // commits and does not accept.
+    QVERIFY(openOn("#3182bc"));
+    typeInto(hexField, QStringLiteral("#AbCdEf"));
+    QCOMPARE(name(), QStringLiteral("#3182bc"));           // nothing while typing
+    key(Qt::Key_Return);
+    QVERIFY(dialog->property("opened").toBool());
+    QCOMPARE(name(), QStringLiteral("#abcdef"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#ABCDEF"));
+    QCOMPARE(red->property("value").toInt(), 0xab);
+    QCOMPARE(blue->property("value").toInt(), 0xef);
+    typeInto(hexField, QStringLiteral("123"));
+    key(Qt::Key_Return);
+    QCOMPARE(name(), QStringLiteral("#112233"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#112233"));
+    // Not a colour: nothing changes, the field shows the stored colour
+    // again (Return, then focus loss; the stored colour typed in lower
+    // case too).
+    typeInto(hexField, QStringLiteral("zzz"));
+    key(Qt::Key_Return);
+    QCOMPARE(name(), QStringLiteral("#112233"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#112233"));
+    typeInto(hexField, QStringLiteral("#11223"));
+    key(Qt::Key_Tab);
+    QCOMPARE(name(), QStringLiteral("#112233"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#112233"));
+    typeInto(hexField, QStringLiteral("#aabbcc"));
+    key(Qt::Key_Return);
+    typeInto(hexField, QStringLiteral("#aabbcc"));
+    key(Qt::Key_Return);
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#AABBCC"));
+    // A later change still shows: the field's binding is alive.
+    dialog->setProperty("selectedColor", QColor(QStringLiteral("#010203")));
+    settle();
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#010203"));
+    // A grey and black are kept to the bit, and leave the hue handle alone.
+    const qreal hueTyped = dialog->property("hue").toReal();
+    typeInto(hexField, QStringLiteral("808080"));
+    key(Qt::Key_Return);
+    QCOMPARE(name(), QStringLiteral("#808080"));
+    typeInto(hexField, QStringLiteral("000000"));
+    key(Qt::Key_Return);
+    QCOMPARE(name(), QStringLiteral("#000000"));
+    QCOMPARE(dialog->property("hue").toReal(), hueTyped);
+
+    // Red / Green / Blue: typed (clamped), stepped, exact.
+    typeInto(red, QStringLiteral("300"));
+    key(Qt::Key_Return);
+    QVERIFY(dialog->property("opened").toBool());
+    QCOMPARE(name(), QStringLiteral("#ff0000"));
+    QCOMPARE(red->property("value").toInt(), 255);
+    green->forceActiveFocus(Qt::TabFocusReason);
+    settle();
+    key(Qt::Key_Up);
+    QCOMPARE(name(), QStringLiteral("#ff0100"));
+    typeInto(blue, QStringLiteral("128"));
+    key(Qt::Key_Tab);
+    QCOMPARE(name(), QStringLiteral("#ff0180"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#FF0180"));
+    typeInto(red, QStringLiteral("17"));
+    key(Qt::Key_Return);
+    QCOMPARE(name(), QStringLiteral("#110180"));
+    // The boxes follow a colour set elsewhere (their bindings are alive).
+    clickIn(part("colorBefore"), 5, 5);
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QCOMPARE(red->property("value").toInt(), 0x31);
+    QCOMPARE(green->property("value").toInt(), 0x82);
+
+    // The Template row: label, data, shadow; the scheme pair when set.
+    QCOMPARE(swatches("templateColors").size(), 3);
+    clickAt(swatches("templateColors").at(1));
+    QCOMPARE(name(), QStringLiteral("#f0f0f0"));
+    clickAt(swatches("templateColors").at(2));
+    QCOMPARE(name(), QStringLiteral("#202020"));
+    m_dialogOverlayGenerator->setProperty("hasPrimaryColor", true);
+    m_dialogOverlayGenerator->setProperty("hasSecondaryColor", true);
+    settle();
+    QCOMPARE(swatches("templateColors").size(), 5);
+    clickAt(swatches("templateColors").at(4));
+    QCOMPARE(name(), QStringLiteral("#abcdef"));
+    m_dialogOverlayGenerator->setProperty("hasPrimaryColor", false);
+    m_dialogOverlayGenerator->setProperty("hasSecondaryColor", false);
+    // The Recent row; "None yet" without any.
+    QCOMPARE(swatches("recentColors").size(), 2);
+    QVERIFY(!part("recentColorsHint")->isVisible());
+    clickAt(swatches("recentColors").at(1));
+    QCOMPARE(name(), QStringLiteral("#3cb371"));
+    m_dialogConfig->setProperty("recentColors", QStringList());
+    settle();
+    QCOMPARE(swatches("recentColors").size(), 0);
+    QVERIFY(part("recentColorsHint")->isVisible());
+    m_dialogConfig->setProperty("recentColors", QStringList { QStringLiteral("#e05050"), QStringLiteral("#3cb371") });
+    settle();
+
+    // A hex typed and not committed, then a click on OK: the click takes
+    // the focus, which commits, before the dialog accepts.
+    typeInto(hexField, QStringLiteral("#445566"));
+    QCOMPARE(name(), QStringLiteral("#3cb371"));
+    QVERIFY(noted().isEmpty());
+    clickAt(dialogButton(dialog, QStringLiteral("OK")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(accepted.size(), 3);
+    QCOMPARE(noted(), QStringList { QStringLiteral("addRecentColor:#445566") });
+    QCOMPARE(name(), QStringLiteral("#445566"));
+
+    // Cancel notes nothing, whatever was picked.
+    QVERIFY(openOn("#3182bc"));
+    QCOMPARE(part("colorBefore")->property("color").value<QColor>().name(), QStringLiteral("#3182bc"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#3182BC"));
+    clickIn(area, 40, 40);
+    QVERIFY(name() != QStringLiteral("#3182bc"));
+    clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(rejected.size(), 1);
+    QCOMPARE(accepted.size(), 3);
+    QVERIFY(noted().isEmpty());
+    // Escape and a click outside reject.
+    checkEscapeAndOutsideClick(dialog, true);
+    QVERIFY(noted().isEmpty());
+    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, m_window->height() - 4));
 }
 
 // What stayed in main.qml when the dialogs moved out (source pins): every

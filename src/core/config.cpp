@@ -500,6 +500,38 @@ void Config::setReopenLastDiveOnStartup(bool reopen)
     }
 }
 
+// Recently picked colours (the colour dialog: eager, like a Settings key).
+QStringList Config::cleanRecentColors(const QStringList &stored)
+{
+    QStringList clean;
+    for (const QString &name : stored) {
+        const QColor color(name);
+        if (!color.isValid())
+            continue;
+        const QString rgb = color.name(QColor::HexRgb);
+        if (!clean.contains(rgb))
+            clean.append(rgb);
+        if (clean.size() == kMaxRecentColors)
+            break;
+    }
+    return clean;
+}
+
+void Config::addRecentColor(const QColor &color)
+{
+    if (!color.isValid())
+        return;
+    const QString rgb = color.name(QColor::HexRgb);
+    if (!m_recentColors.isEmpty() && m_recentColors.constFirst() == rgb)
+        return;
+    QStringList colors = m_recentColors;
+    colors.removeAll(rgb);
+    colors.prepend(rgb);
+    m_recentColors = colors.mid(0, kMaxRecentColors);
+    persistNow("ui/recentColors", m_recentColors);
+    emit recentColorsChanged();
+}
+
 // Appearance (Settings tab): eager, like the other Settings-tab keys.
 QString Config::uiLook() const
 {
@@ -935,6 +967,7 @@ void Config::loadConfig()
     // section name in ini files ("%General") and the value doesn't round-trip.
     m_checkUpdatesOnStartup = m_settings.value("app/checkUpdatesOnStartup", true).toBool();
     m_reopenLastDiveOnStartup = m_settings.value("app/reopenLastDiveOnStartup", true).toBool();
+    m_recentColors = cleanRecentColors(m_settings.value("ui/recentColors").toStringList());
     m_whatsNewSeenVersion = m_settings.value("app/whatsNewSeenVersion", QString()).toString();
     m_uiLook = m_settings.value("ui/look", "unabara").toString();
     m_uiColorScheme = m_settings.value("ui/colorScheme", "system").toString();
@@ -1130,6 +1163,7 @@ void Config::saveConfig()
     m_settings.setValue("profile/colorSchemePolicy", m_profileColorSchemePolicy);
     m_settings.setValue("app/checkUpdatesOnStartup", m_checkUpdatesOnStartup);
     m_settings.setValue("app/reopenLastDiveOnStartup", m_reopenLastDiveOnStartup);
+    m_settings.setValue("ui/recentColors", m_recentColors);
     m_settings.setValue("ui/look", m_uiLook);
     m_settings.setValue("ui/colorScheme", m_uiColorScheme);
     m_settings.setValue("app/whatsNewSeenVersion", m_whatsNewSeenVersion);

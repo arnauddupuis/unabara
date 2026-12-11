@@ -68,6 +68,10 @@ class Config : public QObject
     // recent-dives list is kept either way (Quick import, the Import menu).
     Q_PROPERTY(bool reopenLastDiveOnStartup READ reopenLastDiveOnStartup WRITE setReopenLastDiveOnStartup NOTIFY reopenLastDiveOnStartupChanged)
 
+    // The colour dialog's "Recent" row: the colours picked last, newest
+    // first, as "#rrggbb" names (see addRecentColor()).
+    Q_PROPERTY(QStringList recentColors READ recentColors NOTIFY recentColorsChanged)
+
     // Whether to query GitHub for a newer version at application startup
     Q_PROPERTY(bool checkUpdatesOnStartup READ checkUpdatesOnStartup WRITE setCheckUpdatesOnStartup NOTIFY checkUpdatesOnStartupChanged)
 
@@ -220,6 +224,17 @@ public:
     // Reopen the last dive at startup
     bool reopenLastDiveOnStartup() const;
     void setReopenLastDiveOnStartup(bool reopen);
+
+    // Recently picked colours (the colour dialog's "Recent" row): at most
+    // kMaxRecentColors opaque "#rrggbb" names, newest first, each once.
+    // addRecentColor() puts a colour in front (its alpha dropped; an
+    // invalid colour is ignored) and writes the key at once, alone.
+    static constexpr int kMaxRecentColors = 8;
+    QStringList recentColors() const { return m_recentColors; }
+    Q_INVOKABLE void addRecentColor(const QColor &color);
+    // A stored list made valid: colours only, as "#rrggbb", each once,
+    // kMaxRecentColors at most.
+    static QStringList cleanRecentColors(const QStringList &stored);
 
     // Appearance
     QString uiLook() const;
@@ -401,6 +416,7 @@ signals:
     void profileColorSchemePolicyChanged();
     void checkUpdatesOnStartupChanged();
     void reopenLastDiveOnStartupChanged();
+    void recentColorsChanged();
     void recentDivesChanged();
     void whatsNewSeenVersionChanged();
     void uiLookChanged();
@@ -481,6 +497,7 @@ private:
     QString m_profileColorSchemePolicy;
     bool m_checkUpdatesOnStartup;
     bool m_reopenLastDiveOnStartup = true;
+    QStringList m_recentColors;
     QString m_whatsNewSeenVersion;
     bool m_firstRun = false;
     

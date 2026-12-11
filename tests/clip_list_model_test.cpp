@@ -135,6 +135,7 @@ private slots:
     // eager persistNow round trip.
     void configUiAppearanceSettings();
     void configReopenLastDiveOnStartup();
+    void configRecentColors();
 
     // Per-template placement memory ("Overlay Positions", Loïc's request)
     void placementParseClamp();
@@ -2033,6 +2034,60 @@ void ClipListModelTest::configReopenLastDiveOnStartup()
     config->setReopenLastDiveOnStartup(true);
     QCOMPARE(spy.count(), 2);
     QCOMPARE(confValueOnDisk(QStringLiteral("app"), QStringLiteral("reopenLastDiveOnStartup")), QStringLiteral("true"));
+#endif
+}
+
+// The colour dialog's "Recent" row: the last eight colours picked, newest
+// first, each once, opaque "#rrggbb" names; a dialog key — written at once,
+// alone.
+void ClipListModelTest::configRecentColors()
+{
+    // What a stored list may hold after a hand edit: not a colour, a
+    // duplicate in another case, an alpha, more than eight.
+    QCOMPARE(Config::cleanRecentColors({ QStringLiteral("#FF0000"), QStringLiteral("nonsense"), QStringLiteral("#ff0000"),
+                                         QStringLiteral("#80112233"), QString(), QStringLiteral("blue") }),
+             (QStringList { QStringLiteral("#ff0000"), QStringLiteral("#112233"), QStringLiteral("#0000ff") }));
+    QStringList many;
+    for (int i = 0; i < 12; ++i)
+        many << QStringLiteral("#0000%1").arg(i + 16, 2, 16, QLatin1Char('0'));
+    QCOMPARE(Config::cleanRecentColors(many), many.mid(0, 8));
+#ifndef Q_OS_LINUX
+    QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+    Config* config = Config::instance();
+    QCOMPARE(config->recentColors(), QStringList());            // absent key: none yet
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")), QStringLiteral("<absent>"));
+
+    const QString showDepthBefore = confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth"));
+    config->setShowDepth(!config->showDepth());                 // exit-hook-only: must not ride along
+    QSignalSpy spy(config, &Config::recentColorsChanged);
+    config->addRecentColor(QColor(QStringLiteral("#3498DB")));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(config->recentColors(), QStringList { QStringLiteral("#3498db") });
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")), QStringLiteral("#3498db"));
+    QCOMPARE(confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth")), showDepthBefore);
+    // The newest goes first; an alpha is dropped (the dialog picks opaque
+    // colours); an invalid colour is ignored.
+    config->addRecentColor(QColor(10, 20, 30, 40));
+    config->addRecentColor(QColor());
+    QCOMPARE(spy.count(), 2);
+    QCOMPARE(config->recentColors(), (QStringList { QStringLiteral("#0a141e"), QStringLiteral("#3498db") }));
+    // Picked again: it moves to the front, once. Already in front: nothing.
+    config->addRecentColor(QColor(QStringLiteral("#3498db")));
+    QCOMPARE(spy.count(), 3);
+    QCOMPARE(config->recentColors(), (QStringList { QStringLiteral("#3498db"), QStringLiteral("#0a141e") }));
+    config->addRecentColor(QColor(QStringLiteral("#3498db")));
+    QCOMPARE(spy.count(), 3);
+    // Eight at most: the oldest leaves.
+    for (int i = 0; i < 8; ++i)
+        config->addRecentColor(QColor(i * 10, 0, 0));
+    QCOMPARE(config->recentColors().size(), 8);
+    QCOMPARE(config->recentColors().first(), QStringLiteral("#460000"));
+    QCOMPARE(config->recentColors().last(), QStringLiteral("#000000"));
+    QVERIFY(!config->recentColors().contains(QStringLiteral("#3498db")));
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")).count(QLatin1Char('#')), 8);
+
+    config->setShowDepth(!config->showDepth());                 // restore
 #endif
 }
 

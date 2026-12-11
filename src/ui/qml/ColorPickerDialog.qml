@@ -287,6 +287,11 @@ Dialog {
                         color: picker.startColor
                         MouseArea {
                             anchors.fill: parent
+                            // The focus first, as every other click in
+                            // the dialog: text typed and not committed
+                            // is committed now, then replaced — it
+                            // would otherwise come back at OK.
+                            onPressed: parent.forceActiveFocus()
                             onClicked: picker.selectedColor = picker.startColor
                         }
                     }

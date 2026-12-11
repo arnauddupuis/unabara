@@ -1853,6 +1853,18 @@ void SettingsChromeTest::colorPickerDialogKeepsItsContract()
     QCOMPARE(red->property("value").toInt(), 0x31);
     QCOMPARE(green->property("value").toInt(), 0x82);
 
+    // A click on Before while the dialog still shows it: text typed and
+    // not committed goes too (the click takes the focus first, as every
+    // other click in the dialog does) — it would come back at OK.
+    typeInto(hexField, QStringLiteral("#ff0000"));
+    clickIn(part("colorBefore"), 5, 5);
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QCOMPARE(hexField->property("text").toString(), QStringLiteral("#3182BC"));
+    typeInto(red, QStringLiteral("200"));
+    clickIn(part("colorBefore"), 5, 5);
+    QCOMPARE(name(), QStringLiteral("#3182bc"));
+    QCOMPARE(red->property("displayText").toString(), QStringLiteral("49"));
+
     // The Template row: label, data, shadow; the scheme pair when set.
     QCOMPARE(swatches("templateColors").size(), 3);
     clickAt(swatches("templateColors").at(1));

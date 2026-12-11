@@ -658,6 +658,10 @@ void UiStyleTest::liveSwitch()
     QVERIFY(theme("tint").value<QColor>().alpha() < 255);
     QCOMPARE(hexWithAlpha(theme("scrim")), QStringLiteral("#80000000"));
     QCOMPARE(hexWithAlpha(theme("scrimModeless")), QStringLiteral("#1f000000"));
+    // The edit chrome's dark second tone (over template art and footage):
+    // one value everywhere, black at 60 % (chunk 8: >= 3:1 over white, the
+    // light canvases and the video chrome's #ff3030).
+    QCOMPARE(hexWithAlpha(theme("chromeShade")), QStringLiteral("#99000000"));
     // Disabled controls stay dimmed after every switch too.
     checkDisabledControls(look + QLatin1Char('-') + scheme);
     if (QTest::currentTestFailed())

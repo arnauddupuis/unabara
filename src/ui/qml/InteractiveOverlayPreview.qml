@@ -340,8 +340,28 @@ Item {
                         ctx.clearRect(0, 0, width, height)
 
                         var guides = interactivePreview.alignmentGuides
+                        // Each 2 px guide has a 1 px dark second tone on
+                        // either side (Theme.chromeShade), so it reads on
+                        // light art and on a light canvas too.
+                        var shade = Theme.chromeShade
+                        var shadeStyle = Qt.rgba(shade.r, shade.g, shade.b, shade.a)
                         for (var i = 0; i < guides.length; i++) {
                             var guide = guides[i]
+                            var horizontal = guide.type.startsWith("horizontal")
+
+                            ctx.strokeStyle = shadeStyle
+                            ctx.lineWidth = 1
+                            for (var side = -1.5; side <= 1.5; side += 3) {
+                                ctx.beginPath()
+                                if (horizontal) {
+                                    ctx.moveTo(guide.x1, guide.y + side)
+                                    ctx.lineTo(guide.x2, guide.y + side)
+                                } else {
+                                    ctx.moveTo(guide.x + side, guide.y1)
+                                    ctx.lineTo(guide.x + side, guide.y2)
+                                }
+                                ctx.stroke()
+                            }
 
                             // Choose color based on alignment type
                             if (guide.type.includes("center")) {

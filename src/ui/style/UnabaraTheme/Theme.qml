@@ -165,6 +165,14 @@ QtObject {
     readonly property color okText: dark ? ok : "#1c7a48"
     readonly property color badText: dark ? bad : "#c03030"
     readonly property color videoText: dark ? video : "#a85400"
+    // The dark second tone of edit chrome drawn over user content (the
+    // overlay editor's guides, frames and dots on template art; the video
+    // overlays' red chrome on footage): a 1 px companion beside the
+    // coloured line, so that on any ground one of the two reads. Black at
+    // 60 %: >= 3:1 over white (5.74), the light canvases (4.88 / 4.90) and
+    // the #ff3030 chrome itself (3.43); the same in every look and scheme,
+    // like the chrome it goes with (chunk 8, pass8/chrome_sweep.py).
+    readonly property color chromeShade: "#99000000"
 
     // ── type ─────────────────────────────────────────────────────────────
     readonly property string uiFamily: "DejaVu Sans"

@@ -4752,6 +4752,45 @@ void AppChromeTest::overlayCellBordersPaintOverThePlate()
     // Selected wins over overlapping.
     preview->setProperty("selectedCellId", QStringLiteral("time"));
     QCOMPARE(edge(), QStringLiteral("#00ff00"));      // lime, not #007f00
+
+    // Two tones (chunk 8): the lime frame has a 1 px Theme.chromeShade
+    // companion just outside it, so that on white art (lime 1.37:1) or
+    // black art one of the two reads >= 3:1 against the art. The shade
+    // takes no input and leaves the cell's box alone. (The `depth` cell
+    // under `time` is overlapping: its red frame's shade lies under this
+    // one, so the shade pixel is two shades deep here.)
+    QTemporaryDir grounds;
+    QVERIFY(grounds.isValid());
+    QObject* generator = preview->property("generator").value<QObject*>();
+    for (const QColor ground : { QColor(Qt::white), QColor(Qt::black) }) {
+        const QString file = grounds.filePath(ground.name().mid(1) + QStringLiteral(".png"));
+        QImage img(400, 200, QImage::Format_RGB32);
+        img.fill(ground);
+        QVERIFY(img.save(file));
+        generator->setProperty("templatePath", file);
+        QTest::qWait(350);
+        const QImage shot = m_window->grabWindow();
+        const QPointF at(time->width() / 4, 0);
+        const QColor line(hexAt(shot, time, at + QPointF(0, time->height() - 1.5)));
+        const QColor shade(hexAt(shot, time, at + QPointF(0, time->height() + 0.5)));
+        const QColor art(hexAt(shot, time, at + QPointF(0, time->height() + 6.5)));
+        const QString tag = ground.name() + QStringLiteral(" art: lime ") + line.name() + QStringLiteral(" shade ")
+                            + shade.name() + QStringLiteral(" ground ") + art.name();
+        qInfo("%s: %.2f / %.2f", qPrintable(tag), contrastRatio(line, art), contrastRatio(shade, art));
+        QCOMPARE(art, ground);
+        QCOMPARE(line, QColor(Qt::green));
+        QVERIFY2(std::max(contrastRatio(line, art), contrastRatio(shade, art)) >= 3.0, qPrintable(tag));
+        if (ground == QColor(Qt::white))
+            QVERIFY2(contrastRatio(shade, art) >= 3.0, qPrintable(tag + QStringLiteral(": no dark second tone")));
+    }
+    // The shade sits 1 px outside the cell's box (the box itself is the
+    // cell's: its size follows the art, never the chrome).
+    QQuickItem* shadeItem = namedItem(time, QStringLiteral("cellFrameShade"));
+    QVERIFY2(shadeItem, "no cellFrameShade item");
+    QCOMPARE(shadeItem->mapRectToItem(time, QRectF(0, 0, shadeItem->width(), shadeItem->height())),
+             QRectF(-1, -1, time->width() + 2, time->height() + 2));
+    QCOMPARE(shadeItem->acceptedMouseButtons(), Qt::NoButton);
+    QVERIFY(shadeItem->childItems().isEmpty());
 }
 
 // The C++ renderer's cell box is the text plus 8 TEMPLATE pixels, the text

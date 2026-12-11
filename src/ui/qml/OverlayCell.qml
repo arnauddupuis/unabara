@@ -140,6 +140,7 @@ Rectangle {
     // than its text, and the C++ renderer clips to the box. The selection
     // border and resize handles stay outside so they are never clipped.
     Item {
+        id: content
         anchors.fill: parent
         clip: cellRoot.hasFixedSize || cellRoot.resizing
 
@@ -225,9 +226,22 @@ Rectangle {
         border.color: cellRoot.selected ? "lime" : "transparent"
         border.width: cellRoot.selected ? 3 : 0
     }
+    // The frame's dark second tone (Theme.chromeShade), 1 px just outside
+    // it: on light art the coloured frame alone vanishes (lime 1.37:1 on
+    // white). Drawn only; the cell's box and its MouseAreas are untouched.
+    Rectangle {
+        objectName: "cellFrameShade"
+        anchors.fill: parent
+        anchors.margins: -1
+        color: "transparent"
+        border.color: Theme.chromeShade
+        border.width: 1
+        visible: frame.border.width > 0 && frame.border.color.a > 0
+    }
 
     // Custom property indicators
     Row {
+        id: badges
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 2
@@ -239,6 +253,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "cyan"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomFont
 
             ToolTip.visible: customFontMouseArea.containsMouse
@@ -257,6 +282,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "magenta"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomLabelColor || hasCustomValueColor
 
             ToolTip.visible: customColorMouseArea.containsMouse
@@ -275,6 +311,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "orange"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomShadow
 
             ToolTip.visible: customShadowMouseArea.containsMouse
@@ -478,7 +525,10 @@ Rectangle {
             name: "dragging"
             when: mouseArea.drag.active
             PropertyChanges {
-                cellRoot.opacity: 0.7
+                // The content fades, not the frame: a faded frame's dark
+                // second tone would fall under 3:1 on light art.
+                content.opacity: 0.7
+                badges.opacity: 0.7
                 frame.border.color: overlapping ? "red" : "cyan"
                 frame.border.width: 3
             }

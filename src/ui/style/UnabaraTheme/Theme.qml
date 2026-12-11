@@ -41,37 +41,44 @@ QtObject {
     readonly property bool dark: schemeId === "dark"
                                  || (schemeId === "system" && osScheme !== Qt.ColorScheme.Light)
 
-    // ── token tables (values from the approved mockups) ──────────────────
+    // ── token tables ─────────────────────────────────────────────────────
+    // Values from the approved mockups, but for the contrast pass of
+    // 2026-12-11 (chunk 8, measured in rnd/UI_Research/chunk8): ctlBorder —
+    // the edge that alone shows a field, a box, a track, a scroll thumb —
+    // is 3:1 against panel and bg in every palette (it was 1.6-2.5);
+    // ctlHover is at least 1.15:1 against ctl and panel (the light ones
+    // were 1.03-1.09, not to be seen), ctlPressed the same step further in
+    // light; blueDark's accentPressed carries textOnAccent at 4.5:1.
     readonly property var palettes: ({
         neutralDark:  { bg: "#1f2124", panel: "#26282c", sunken: "#17181b", canvas: "#131416",
-                        ctl: "#33363b", ctlBorder: "#4a4e55", border: "#3a3d42",
+                        ctl: "#33363b", ctlBorder: "#6d7177", border: "#3a3d42",
                         text: "#e3e5e8", dim: "#a0a5ac", off: "#62666d",
                         accent: "#7fb2dc", textOnAccent: "#10161b",
-                        ctlHover: "#3b3f45", ctlPressed: "#2a2d31", tint: "#297fb2dc",
+                        ctlHover: "#3c4046", ctlPressed: "#2a2d31", tint: "#297fb2dc",
                         accentHover: "#92bfe3", accentPressed: "#6a9cc6",
                         scrim: "#80000000", scrimModeless: "#1f000000",
                         chartFill: "#477fb2dc", veil: "#e617181b" },
         neutralLight: { bg: "#eef0f1", panel: "#f9fafa", sunken: "#ffffff", canvas: "#c9cdd1",
-                        ctl: "#ffffff", ctlBorder: "#bcc1c7", border: "#d4d8dc",
+                        ctl: "#ffffff", ctlBorder: "#868b90", border: "#d4d8dc",
                         text: "#1d2024", dim: "#596069", off: "#a6abb1",
                         accent: "#2b6a99", textOnAccent: "#ffffff",
-                        ctlHover: "#f3f5f6", ctlPressed: "#e6e9eb", tint: "#1f2b6a99",
+                        ctlHover: "#e8eaec", ctlPressed: "#d8dbdd", tint: "#1f2b6a99",
                         accentHover: "#357ab0", accentPressed: "#22577e",
                         scrim: "#80000000", scrimModeless: "#1f000000",
                         chartFill: "#382b6a99", veil: "#e6ffffff" },
         blueDark:     { bg: "#071c2c", panel: "#0b2942", sunken: "#04141f", canvas: "#031019",
-                        ctl: "#103654", ctlBorder: "#1e5f8b", border: "#14405f",
+                        ctl: "#103654", ctlBorder: "#3d769c", border: "#14405f",
                         text: "#e6f1f9", dim: "#8fb8d6", off: "#47708c",
                         accent: "#3498db", textOnAccent: "#04141f",
                         ctlHover: "#154268", ctlPressed: "#0c2b44", tint: "#2e3498db",
-                        accentHover: "#4aa5e2", accentPressed: "#2a80bb",
+                        accentHover: "#4aa5e2", accentPressed: "#2b83be",
                         scrim: "#80000000", scrimModeless: "#1f000000",
                         chartFill: "#4c3498db", veil: "#e604141f" },
         blueLight:    { bg: "#e6f1f9", panel: "#f6fafd", sunken: "#ffffff", canvas: "#b9cedd",
-                        ctl: "#ffffff", ctlBorder: "#9cc0da", border: "#c3dbea",
+                        ctl: "#ffffff", ctlBorder: "#6a8ea9", border: "#c3dbea",
                         text: "#0a2f4b", dim: "#3c6c8d", off: "#9db6c7",
                         accent: "#1b6aa3", textOnAccent: "#ffffff",
-                        ctlHover: "#f0f7fc", ctlPressed: "#dfedf7", tint: "#1f1b6aa3",
+                        ctlHover: "#e2ebf2", ctlPressed: "#cddde9", tint: "#1f1b6aa3",
                         accentHover: "#2279ba", accentPressed: "#155685",
                         scrim: "#80000000", scrimModeless: "#1f000000",
                         chartFill: "#3d1b6aa3", veil: "#e6ffffff" }

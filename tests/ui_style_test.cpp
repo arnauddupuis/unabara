@@ -229,20 +229,20 @@ const char* const kPaletteTokenNames[kPaletteTokenCount] = {
 QHash<QString, QString> expectedPalette(const QString& look, const QString& scheme)
 {
     static const char* const neutralDark[kPaletteTokenCount] = {
-        "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#4a4e55", "#3a3d42", "#e3e5e8", "#a0a5ac",
-        "#62666d", "#7fb2dc", "#10161b", "#3b3f45", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc", "#80000000", "#1f000000",
+        "#1f2124", "#26282c", "#17181b", "#131416", "#33363b", "#6d7177", "#3a3d42", "#e3e5e8", "#a0a5ac",
+        "#62666d", "#7fb2dc", "#10161b", "#3c4046", "#2a2d31", "#92bfe3", "#6a9cc6", "#297fb2dc", "#80000000", "#1f000000",
         "#477fb2dc", "#e617181b" };
     static const char* const neutralLight[kPaletteTokenCount] = {
-        "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#bcc1c7", "#d4d8dc", "#1d2024", "#596069",
-        "#a6abb1", "#2b6a99", "#ffffff", "#f3f5f6", "#e6e9eb", "#357ab0", "#22577e", "#1f2b6a99", "#80000000", "#1f000000",
+        "#eef0f1", "#f9fafa", "#ffffff", "#c9cdd1", "#ffffff", "#868b90", "#d4d8dc", "#1d2024", "#596069",
+        "#a6abb1", "#2b6a99", "#ffffff", "#e8eaec", "#d8dbdd", "#357ab0", "#22577e", "#1f2b6a99", "#80000000", "#1f000000",
         "#382b6a99", "#e6ffffff" };
     static const char* const blueDark[kPaletteTokenCount] = {
-        "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#1e5f8b", "#14405f", "#e6f1f9", "#8fb8d6",
-        "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2a80bb", "#2e3498db", "#80000000", "#1f000000",
+        "#071c2c", "#0b2942", "#04141f", "#031019", "#103654", "#3d769c", "#14405f", "#e6f1f9", "#8fb8d6",
+        "#47708c", "#3498db", "#04141f", "#154268", "#0c2b44", "#4aa5e2", "#2b83be", "#2e3498db", "#80000000", "#1f000000",
         "#4c3498db", "#e604141f" };
     static const char* const blueLight[kPaletteTokenCount] = {
-        "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#9cc0da", "#c3dbea", "#0a2f4b", "#3c6c8d",
-        "#9db6c7", "#1b6aa3", "#ffffff", "#f0f7fc", "#dfedf7", "#2279ba", "#155685", "#1f1b6aa3", "#80000000", "#1f000000",
+        "#e6f1f9", "#f6fafd", "#ffffff", "#b9cedd", "#ffffff", "#6a8ea9", "#c3dbea", "#0a2f4b", "#3c6c8d",
+        "#9db6c7", "#1b6aa3", "#ffffff", "#e2ebf2", "#cddde9", "#2279ba", "#155685", "#1f1b6aa3", "#80000000", "#1f000000",
         "#3d1b6aa3", "#e6ffffff" };
     const bool dark = scheme == QLatin1String("dark");
     const char* const* values = look == QLatin1String("neutral") ? (dark ? neutralDark : neutralLight)
@@ -318,6 +318,7 @@ private slots:
     void ratchetEveryTypeComesFromOurStyle();
     void liveSwitch_data();
     void liveSwitch();
+    void tokensMeetTheContrastTargets();
     void openPopupsFollowSwitch();
 
     // Chunk 2: the everyday controls.
@@ -883,6 +884,45 @@ static double contrast(const QColor& a, const QColor& b)
     const double la = lum(a);
     const double lb = lum(b);
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+// The contrast pass of 2026-12-11 (chunk 8), as numbers that must hold in
+// the four palettes — a token moved later has to keep them:
+//  - ctlBorder, the edge that alone shows a field, a box, a slider track
+//    or a resting scroll thumb: 3:1 against the two grounds controls sit
+//    on (panel, bg);
+//  - a hover ground: 1.15:1 against the resting ground of a button (ctl)
+//    and of a flat tool button or a list row (panel); the pressed ground
+//    the same step from the hover one;
+//  - text on the accent fill, at rest, under the mouse and pressed: 4.5:1;
+//    body and dim text on the panel, the window and a field: 4.5:1.
+void UiStyleTest::tokensMeetTheContrastTargets()
+{
+    struct Pair { const char* fg; const char* ground; double target; };
+    static const Pair pairs[] = {
+        { "ctlBorder", "panel", 3.0 },         { "ctlBorder", "bg", 3.0 },
+        { "ctlHover", "ctl", 1.15 },           { "ctlHover", "panel", 1.15 },
+        { "ctlPressed", "ctlHover", 1.15 },
+        { "textOnAccent", "accent", 4.5 },     { "textOnAccent", "accentHover", 4.5 },
+        { "textOnAccent", "accentPressed", 4.5 },
+        { "text", "panel", 4.5 },              { "text", "bg", 4.5 },          { "text", "sunken", 4.5 },
+        { "text", "ctl", 4.5 },                { "text", "ctlHover", 4.5 },    { "text", "ctlPressed", 4.5 },
+        { "dim", "panel", 4.5 },               { "dim", "bg", 4.5 },           { "dim", "sunken", 4.5 },
+    };
+    QStringList failures;
+    for (const char* look : { "neutral", "unabara" }) {
+        for (const char* scheme : { "light", "dark" }) {
+            setLookAndScheme(QLatin1String(look), QLatin1String(scheme));
+            for (const Pair& p : pairs) {
+                const double ratio = contrast(theme(p.fg).value<QColor>(), theme(p.ground).value<QColor>());
+                if (ratio < p.target)
+                    failures << QStringLiteral("%1 %2: %3 on %4 is %5:1, under %6")
+                                    .arg(QLatin1String(look), QLatin1String(scheme), QLatin1String(p.fg), QLatin1String(p.ground))
+                                    .arg(ratio, 0, 'f', 2).arg(p.target);
+            }
+        }
+    }
+    QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QStringLiteral("; "))));
 }
 
 QQuickItem* UiStyleTest::item(const QString& objectName) const

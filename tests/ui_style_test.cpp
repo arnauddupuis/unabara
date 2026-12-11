@@ -328,6 +328,7 @@ private slots:
     void focusRingOnEveryControl();
     void onlyADialogsAcceptButtonShowsTheStrongFocusRing();
     void keyboardFocusShowsInsideAnAccentFill();
+    void focusedFieldsHaveATwoPixelEdge();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
     void spinBoxClampsATypedNumber();
@@ -1634,6 +1635,98 @@ void UiStyleTest::keyboardFocusShowsInsideAnAccentFill()
             first = false;
         }
     }
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QLatin1Char('\n'))));
+}
+
+// A focused field, number box or combo shows by a 2 px accent edge (chunk
+// 8, S12): with the stronger resting edge (ctlBorder at 3:1) a 1 px accent
+// edge was only 1.55-2.17:1 from it. Both pixels of the edge are the accent,
+// all the way round — also on the SpinBox's arrow side while an arrow is
+// hovered (its ground lies over the background's inner pixel). Nothing
+// moves: size and the text's x are the same focused or not. Without focus
+// the inner pixel is not the accent.
+void UiStyleTest::focusedFieldsHaveATwoPixelEdge()
+{
+    QVERIFY(requireActiveWindow());
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+    const auto quick = [] { QCoreApplication::processEvents(); };
+    const auto pixel = [&](const QImage& shot, QQuickItem* it, qreal x, qreal y) {
+        const QPointF p = it->mapToScene(QPointF(x, y)) * shot.devicePixelRatio();
+        return shot.pixelColor(int(std::floor(p.x())), int(std::floor(p.y())));
+    };
+    QStringList faults;
+    for (const char* look : { "neutral", "unabara" }) {
+        for (const char* scheme : { "light", "dark" }) {
+            setLookAndScheme(QLatin1String(look), QLatin1String(scheme));
+            const QColor accent = theme("accent").value<QColor>();
+            for (const char* name : { "ratchet_TextField", "ratchet_SpinBox", "ratchet_ComboBox" }) {
+                const QString tag = QLatin1String(look) + QLatin1Char('-') + QLatin1String(scheme) + QLatin1Char(' ')
+                                    + QLatin1String(name);
+                QQuickItem* it = item(QLatin1String(name));
+                if (!it) {
+                    faults << tag + QStringLiteral(": missing");
+                    continue;
+                }
+                auto* content = qobject_cast<QQuickItem*>(it->property("contentItem").value<QObject*>());
+                QQuickItem* text = content ? content : it;
+                const qreal h = it->height();
+                moveMouseAway();
+                clearFocus();
+                const QImage rest = m_window->grabWindow();
+                const QSizeF restSize(it->width(), it->height());
+                const qreal restTextX = text->mapToItem(it, QPointF(0, 0)).x();
+                if (pixel(rest, it, 1.5, h / 2) == accent)
+                    faults << tag + QStringLiteral(": inner pixel is the accent without focus");
+                it->forceActiveFocus(Qt::TabFocusReason);
+                quick();
+                const QImage shot = m_window->grabWindow();
+                for (const qreal x : { 0.5, 1.5 })
+                    if (pixel(shot, it, x, h / 2) != accent)
+                        faults << QStringLiteral("%1: focused, left side at %2 px: %3").arg(tag).arg(x - 0.5)
+                                      .arg(pixel(shot, it, x, h / 2).name());
+                if (QSizeF(it->width(), it->height()) != restSize
+                    || text->mapToItem(it, QPointF(0, 0)).x() != restTextX)
+                    faults << tag + QStringLiteral(": moved or resized by the focus");
+                if (QLatin1String(name) == QLatin1String("ratchet_SpinBox")) {
+                    // An arrow hovered, then pressed: the right side and the
+                    // top / bottom over the arrow column stay whole.
+                    auto* up = qobject_cast<QQuickItem*>(propertyAt(it, { "up" }, "indicator").value<QObject*>());
+                    if (!up) {
+                        faults << tag + QStringLiteral(": no up indicator");
+                    } else {
+                        QTest::mouseMove(m_window, sceneCenter(up).toPoint());
+                        quick();
+                        const QImage hovered = m_window->grabWindow();
+                        const qreal w = it->width();
+                        const qreal ax = up->mapToItem(it, QPointF(up->width() / 2, 0)).x();
+                        const QList<QPointF> spots = { { w - 0.5, h / 4 }, { w - 1.5, h / 4 },
+                                                       { ax, 0.5 }, { ax, 1.5 }, { ax, h - 0.5 }, { ax, h - 1.5 },
+                                                       { up->mapToItem(it, QPointF(-0.5, 0)).x(), 1.5 } };
+                        if (pixel(hovered, up, up->width() / 2, up->height() / 2) == pixel(shot, up, up->width() / 2, up->height() / 2))
+                            faults << tag + QStringLiteral(": the arrow shows no hover");
+                        for (const QPointF& p : spots)
+                            if (pixel(hovered, it, p.x(), p.y()) != accent)
+                                faults << QStringLiteral("%1: arrow hovered, edge at %2,%3: %4").arg(tag).arg(p.x()).arg(p.y())
+                                              .arg(pixel(hovered, it, p.x(), p.y()).name());
+                        const QVariant value = it->property("value");
+                        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(up).toPoint());
+                        quick();
+                        const QImage pressed = m_window->grabWindow();
+                        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(up).toPoint());
+                        quick();
+                        it->setProperty("value", value);
+                        for (const QPointF& p : spots)
+                            if (pixel(pressed, it, p.x(), p.y()) != accent)
+                                faults << QStringLiteral("%1: arrow pressed, edge at %2,%3: %4").arg(tag).arg(p.x()).arg(p.y())
+                                              .arg(pixel(pressed, it, p.x(), p.y()).name());
+                    }
+                }
+            }
+        }
+    }
+    moveMouseAway();
+    clearFocus();
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
     QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QLatin1Char('\n'))));
 }

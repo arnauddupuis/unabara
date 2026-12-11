@@ -151,7 +151,11 @@ T.SpinBox {
         implicitHeight: Theme.ctlHeight
         radius: Theme.radius
         color: control.enabled ? Theme.sunken : "transparent"
-        border.width: 1
+        // Focus: 2 px of accent (with ctlBorder at 3:1 a 1 px accent edge
+        // was too close to the resting one), drawn inside; the arrow
+        // column's grounds and dividers would cover its inner pixel there,
+        // so `focusEdge` below repeats it on top of them.
+        border.width: control.enabled && control.activeFocus ? 2 : 1
         border.color: !control.enabled ? Theme.border
                       : control.activeFocus ? Theme.accent
                       : control.hovered ? Theme.dim : Theme.ctlBorder
@@ -174,5 +178,24 @@ T.SpinBox {
         }
 
         FocusRing { shown: control.enabled && control.activeFocus }
+    }
+
+    // The 2 px focus edge again, ABOVE the arrow grounds (hovered or
+    // pressed, they lie over the background's inner pixel) and the
+    // dividers, so it stays whole all the way round. Drawn only: no input,
+    // and it moves nothing.
+    Rectangle {
+        objectName: "focusEdge"
+        parent: control
+        x: control.background ? control.background.x : 0
+        y: control.background ? control.background.y : 0
+        width: control.background ? control.background.width : control.width
+        height: control.background ? control.background.height : control.height
+        z: 3
+        radius: Theme.radius
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
+        visible: control.enabled && control.activeFocus
     }
 }

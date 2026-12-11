@@ -114,7 +114,10 @@ T.ComboBox {
                : control.editable ? Theme.sunken
                : control.down || control.popup.visible ? Theme.ctlPressed
                : control.hovered ? Theme.ctlHover : Theme.ctl
-        border.width: 1
+        // Focus (the FocusRing's condition): 2 px of accent, drawn inside —
+        // with ctlBorder at 3:1 a 1 px accent edge was too close to the
+        // resting one. An open list keeps its 1 px accent edge.
+        border.width: control.enabled && (control.visualFocus || (control.editable && control.activeFocus)) ? 2 : 1
         border.color: !control.enabled ? Theme.border
                       : control.visualFocus || control.popup.visible
                         || (control.editable && control.activeFocus) ? Theme.accent

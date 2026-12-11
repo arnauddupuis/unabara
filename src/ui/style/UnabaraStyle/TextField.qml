@@ -73,7 +73,9 @@ T.TextField {
         radius: Theme.radius
         color: !control.enabled ? "transparent"
                : control.readOnly ? Theme.panel : Theme.sunken
-        border.width: 1
+        // Focus: 2 px of accent (with ctlBorder at 3:1 a 1 px accent edge
+        // was too close to the resting one); drawn inside, nothing moves.
+        border.width: control.activeFocus && control.enabled && !control.readOnly ? 2 : 1
         border.color: !control.enabled || control.readOnly ? Theme.border
                       : control.activeFocus ? Theme.accent
                       : control.hovered ? Theme.dim : Theme.ctlBorder

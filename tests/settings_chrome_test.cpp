@@ -1402,6 +1402,42 @@ void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
     QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Progress: 42%")));
     QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Encoding frame 126 of 300")));
     QVERIFY2(pulse->isVisible(), "no pulse while the export runs");
+    // Two tones (chunk 8): the Theme.text core alone was 1.78-2.82:1 on the
+    // accent fill; a 1 px Theme.textOnAccent edge just outside it reads
+    // there. On the track AND on the fill one tone reads >= 3:1, in the
+    // four palettes; the edge is drawn only.
+    {
+        QQuickItem* edge = nullptr;
+        for (QQuickItem* it : pulse->childItems())
+            if (it->objectName() == QLatin1String("pulseEdge"))
+                edge = it;
+        QVERIFY2(edge, "no pulseEdge on the pulse");
+        QCOMPARE(edge->mapRectToItem(pulse, QRectF(0, 0, edge->width(), edge->height())),
+                 QRectF(-1, -1, pulse->width() + 2, pulse->height() + 2));
+        QCOMPARE(edge->acceptedMouseButtons(), Qt::NoButton);
+        QCOMPARE(edge->property("color").value<QColor>().alpha(), 0);
+        QCOMPARE(edge->property("border").value<QObject*>()->property("width").toReal(), 1.0);
+        QStringList faults;
+        for (const char* look : { "neutral", "unabara" })
+            for (const char* scheme : { "light", "dark" }) {
+                setLookAndScheme(QLatin1String(look), QLatin1String(scheme));
+                const QColor core = pulse->property("color").value<QColor>();
+                const QColor rim = edge->property("border").value<QObject*>()->property("color").value<QColor>();
+                const QString combo = QLatin1String(look) + QLatin1Char('-') + QLatin1String(scheme);
+                if (core != m_theme->property("text").value<QColor>() || rim != m_theme->property("textOnAccent").value<QColor>())
+                    faults << combo + QStringLiteral(": core %1 / edge %2").arg(core.name(), rim.name());
+                for (const char* ground : { "border", "accent" }) { // the track, the fill
+                    const QColor g = m_theme->property(ground).value<QColor>();
+                    const double best = std::max(contrastRatio(core, g), contrastRatio(rim, g));
+                    qInfo("%s: pulse on %s: core %.2f, edge %.2f", qPrintable(combo), ground, contrastRatio(core, g),
+                          contrastRatio(rim, g));
+                    if (best < 3.0)
+                        faults << QStringLiteral("%1: pulse on %2 at best %3:1").arg(combo, QLatin1String(ground)).arg(best);
+                }
+            }
+        setLookAndScheme(QStringLiteral("deepblue"), QStringLiteral("light"));
+        QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QLatin1Char('\n'))));
+    }
     dialog->setProperty("value", 100);
     settle();
     QVERIFY(!pulse->isVisible());

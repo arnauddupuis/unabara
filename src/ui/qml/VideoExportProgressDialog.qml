@@ -77,6 +77,20 @@ Dialog {
                     color: Theme.text
                     visible: parent.value > 0 && parent.value < 1.0
                     y: (parent.height - height) / 2
+
+                    // ...and a 1 px Theme.textOnAccent edge just outside it:
+                    // over the accent fill the text core alone was
+                    // 1.78-2.82:1, the edge reads there (>= 5.77). With it
+                    // the pulse is as tall as the bar.
+                    Rectangle {
+                        objectName: "pulseEdge"
+                        anchors.fill: parent
+                        anchors.margins: -1
+                        radius: height / 2
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Theme.textOnAccent
+                    }
                     
                     SequentialAnimation on x {
                         loops: Animation.Infinite

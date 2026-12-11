@@ -95,17 +95,19 @@ Dialog {
                     SequentialAnimation on x {
                         loops: Animation.Infinite
                         running: pulseAnimation.visible
-                        // Start from the left side
+                        // Start from the left side. 1 px in at either end:
+                        // the pulse's edge is drawn 1 px outside it and
+                        // must stay inside the bar.
                         PropertyAnimation {
-                            from: 0
-                            to: exportProgressBar.width - pulseAnimation.width
+                            from: 1
+                            to: exportProgressBar.width - pulseAnimation.width - 1
                             duration: 1500
                             easing.type: Easing.InOutQuad // Smoother easing
                         }
                         // Go back to the start
                         PropertyAnimation {
-                            from: exportProgressBar.width - pulseAnimation.width
-                            to: 0
+                            from: exportProgressBar.width - pulseAnimation.width - 1
+                            to: 1
                             duration: 1500
                             easing.type: Easing.InOutQuad
                         }

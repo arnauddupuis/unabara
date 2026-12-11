@@ -4871,7 +4871,20 @@ void AppChromeTest::overlayCellBordersPaintOverThePlate()
         img.fill(ground);
         QVERIFY(img.save(file));
         generator->setProperty("templatePath", file);
-        QTest::qWait(350);
+        // The art is loaded asynchronously and the cell is then laid out
+        // again over it: wait for the picture to be there — the art under
+        // the cell, the frame on its edge, no frame colour outside it —
+        // not for a fixed time.
+        // (The cell's size follows the art: its width is read anew each
+        // time.)
+        QTRY_VERIFY([&] {
+            const QImage now = m_window->grabWindow();
+            const QPointF x(time->width() / 4, 0);
+            return QColor(hexAt(now, time, x + QPointF(0, time->height() + 6.5))) == ground
+                   && QColor(hexAt(now, time, x + QPointF(0, time->height() - 1.5))) == QColor(Qt::green)
+                   && QColor(hexAt(now, time, x + QPointF(0, time->height() + 0.5))) != QColor(Qt::green);
+        }());
+        settle();
         const QImage shot = m_window->grabWindow();
         const QPointF at(time->width() / 4, 0);
         const QColor line(hexAt(shot, time, at + QPointF(0, time->height() - 1.5)));

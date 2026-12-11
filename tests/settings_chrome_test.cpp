@@ -1416,6 +1416,24 @@ void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
                  QRectF(-1, -1, pulse->width() + 2, pulse->height() + 2));
         QCOMPARE(edge->acceptedMouseButtons(), Qt::NoButton);
         QCOMPARE(edge->property("color").value<QColor>().alpha(), 0);
+        // The pulse travels INSIDE the bar, its edge included: from 1 px
+        // in to 1 px short of the end (it ran from 0 to the end, and the
+        // edge then stuck out of the bar by a pixel on either side).
+        {
+            int legs = 0;
+            for (QObject* o : pulse->findChildren<QObject*>()) {
+                if (!o->inherits("QQuickPropertyAnimation"))
+                    continue;
+                ++legs;
+                for (const char* end : { "from", "to" }) {
+                    const qreal x = o->property(end).toReal();
+                    QVERIFY2(x >= 1.0 && x + pulse->width() <= bar->width() - 1.0,
+                             qPrintable(QStringLiteral("the pulse's travel has an end at x = %1 (pulse %2 wide, bar %3)")
+                                            .arg(x).arg(pulse->width()).arg(bar->width())));
+                }
+            }
+            QCOMPARE(legs, 2);
+        }
         QCOMPARE(edge->property("border").value<QObject*>()->property("width").toReal(), 1.0);
         QStringList faults;
         for (const char* look : { "neutral", "unabara" })

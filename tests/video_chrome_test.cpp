@@ -1673,6 +1673,65 @@ Item {
     drag();
     QVERIFY(item->property("normalizedRect").toRectF() != fixed);
     QCOMPARE(committed.count(), 1);
+
+    // Chunk 8: the chrome reads on any footage. The red outline and each
+    // handle have a dark second tone (Theme.chromeShade), 1 px just outside
+    // them, drawn only: no input, and the outline's and handles' rects and
+    // hit areas are what they were. The move chip's ground is opaque
+    // enough for its red glyph to read >= 4.5:1 over WHITE footage.
+    {
+        const QColor shadeTone = m_theme->property("chromeShade").value<QColor>();
+        QVERIFY(shadeTone.alpha() > 0);
+        const QRectF box(0, 0, item->width(), item->height());
+        QList<QQuickItem*> shades;
+        for (QQuickItem* d : descendants(item))
+            if (d->objectName() == QLatin1String("chromeShade"))
+                shades << d;
+        QCOMPARE(shades.size(), 9); // the outline + 8 handles
+        int outlineShades = 0;
+        for (QQuickItem* s : shades) {
+            QVERIFY(s->isVisible());
+            QCOMPARE(s->acceptedMouseButtons(), Qt::NoButton);
+            QVERIFY(s->childItems().isEmpty());
+            QCOMPARE(s->property("color").value<QColor>().alpha(), 0);
+            QObject* edge = s->property("border").value<QObject*>();
+            QVERIFY(edge);
+            QCOMPARE(edge->property("color").value<QColor>(), shadeTone);
+            QCOMPARE(edge->property("width").toReal(), 1.0);
+            QQuickItem* owner = s->parentItem();
+            QCOMPARE(s->mapRectToItem(owner, QRectF(0, 0, s->width(), s->height())),
+                     QRectF(-1, -1, owner->width() + 2, owner->height() + 2));
+            if (owner->property("corner").isValid()) {
+                QCOMPARE(owner->width(), item->property("handleSize").toReal());
+                for (QQuickItem* c : owner->childItems())
+                    if (c->inherits("QQuickMouseArea"))
+                        QCOMPARE(c->mapRectToItem(owner, QRectF(0, 0, c->width(), c->height())),
+                                 QRectF(0, 0, owner->width(), owner->height()));
+            } else {
+                ++outlineShades;
+                QCOMPARE(owner->mapRectToItem(item, QRectF(0, 0, owner->width(), owner->height())), box);
+            }
+        }
+        QCOMPARE(outlineShades, 1);
+        QQuickItem* chip = nullptr;
+        QQuickItem* chipText = nullptr;
+        for (QQuickItem* it : item->childItems())
+            for (QQuickItem* c : it->childItems())
+                if (c->inherits("QQuickText")) {
+                    chip = it;
+                    chipText = c;
+                }
+        QVERIFY2(chip, "no move chip");
+        const QColor ground = chip->property("color").value<QColor>();
+        const QColor glyph = chipText->property("color").value<QColor>();
+        const double a = ground.alphaF();
+        const QColor overWhite = QColor::fromRgbF(ground.redF() * a + (1 - a), ground.greenF() * a + (1 - a),
+                                                  ground.blueF() * a + (1 - a));
+        const double ratio = contrastRatio(glyph, overWhite);
+        qInfo("move chip glyph %s on %s over white footage: %.2f:1", qPrintable(glyph.name()),
+              qPrintable(ground.name(QColor::HexArgb)), ratio);
+        QVERIFY2(ratio >= 4.5, qPrintable(QString::number(ratio)));
+    }
     scene.reset();
 
     // the keep-in-sync code, byte for byte as HEAD has it (line ends

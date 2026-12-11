@@ -231,7 +231,7 @@ const Allowed kAllowed[] = {
     { "VideoSyncPlayer.qml", "\"black\"", 1, "the video frame, behind the footage (the letterbox bars show the canvas)" },
     { "VideoOverlayItem.qml", "\"#ff3030\"", 1, "edit chrome over footage: outline, handles, move chip" },
     { "VideoOverlayItem.qml", "\"white\"", 1, "edit chrome over footage: handle edge" },
-    { "VideoOverlayItem.qml", "Qt.rgba(0, 0, 0, 0.45)", 1, "edit chrome over footage: move chip ground" },
+    { "VideoOverlayItem.qml", "Qt.rgba(0, 0, 0, 0.9)", 1, "edit chrome over footage: move chip ground (its red glyph 4.76:1 over white footage)" },
     // The colour dialog draws colour itself: the area's two fades, the hue
     // strip's rainbow, and the marker rings that must show on any colour.
     { "ColorPickerDialog.qml", "\"#ffffffff\"", 1, "the colour area: white at the left edge" },

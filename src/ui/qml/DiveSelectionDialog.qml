@@ -112,8 +112,11 @@ Dialog {
 
                         Item { Layout.fillHeight: true }
 
+                        // The dive's name as its parser gives it, the
+                        // one the toolbar shows ("Dive" for a dive
+                        // without a number): not rebuilt here.
                         Label {
-                            text: qsTr("Dive #%1").arg(modelData.diveNumber)
+                            text: modelData.diveName
                             font.bold: true
                             color: diveRow.highlighted ? Theme.textOnAccent : Theme.text
                             Layout.fillWidth: true

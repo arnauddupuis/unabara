@@ -1060,7 +1060,8 @@ QVariantMap dive(int number, const QString& site, int index)
 {
     QVariantMap d;
     d.insert(QStringLiteral("diveNumber"), number);
-    d.insert(QStringLiteral("diveName"), QStringLiteral("Dive %1").arg(number));
+    // The name as the parsers give it (parse_utils::diveName).
+    d.insert(QStringLiteral("diveName"), number > 0 ? QStringLiteral("Dive #%1").arg(number) : QStringLiteral("Dive"));
     d.insert(QStringLiteral("startText"), QStringLiteral("2026-07-%1 10:00").arg(index));
     d.insert(QStringLiteral("diveSiteName"), site);
     d.insert(QStringLiteral("location"), QString());
@@ -1594,6 +1595,21 @@ void SettingsChromeTest::diveSelectionDialogKeepsItsContract()
     checkEscapeAndOutsideClick(dialog, true);
     QCOMPARE(dialog->property("selectedDiveIndex").toInt(), 0);
     QVERIFY(selected().isEmpty());
+    // A row is named as its dive is — the parser's name, the one the
+    // toolbar shows: a dive without a number reads "Dive" (it read
+    // "Dive #0", built here from the number).
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    const QVariantList mixed = { dive(0, QStringLiteral("Lobos"), 20), dive(7, QStringLiteral("Monastery"), 21) };
+    QMetaObject::invokeMethod(dialog, "show", Q_ARG(QVariant, QVariant(mixed)));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    settle();
+    QCOMPARE(rows().size(), 2);
+    QVERIFY(withText(rows().at(0), "QQuickLabel", QStringLiteral("Dive")));
+    QVERIFY(!withText(rows().at(0), "QQuickLabel", QStringLiteral("Dive #0")));
+    QVERIFY(withText(rows().at(1), "QQuickLabel", QStringLiteral("Dive #7")));
+    QMetaObject::invokeMethod(dialog, "close");
+    QTRY_VERIFY(!dialog->property("visible").toBool());
 }
 
 // What stayed in main.qml when the dialogs moved out (source pins): every

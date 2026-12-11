@@ -817,6 +817,12 @@ void AppChromeTest::mainToolbarFollowsTheMock()
     static const QRegularExpression minH(QStringLiteral("\\n    minimumHeight:[^\\n]*\\b600\\b"));
     QVERIFY2(root.contains(minW), "the window declares no minimumWidth");
     QVERIFY2(root.contains(minH), "the window declares no minimumHeight");
+    // It opens at 1280 x 720, which a 1366 x 768 screen shows whole (it
+    // opened at 1280 x 1024, taller than that screen).
+    static const QRegularExpression startW(QStringLiteral("\\n    width:\\s*1280\\n"));
+    static const QRegularExpression startH(QStringLiteral("\\n    height:\\s*720\\n"));
+    QVERIFY2(root.contains(startW), "the window does not open 1280 px wide");
+    QVERIFY2(root.contains(startH), "the window does not open 720 px high");
 }
 
 // ── TimelineView.qml ─────────────────────────────────────────────────────

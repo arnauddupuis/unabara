@@ -10,8 +10,10 @@ import UnabaraTheme
 
 ApplicationWindow {
     id: window
+    // The size the window opens at: a 1366 x 768 screen shows it whole
+    // (1024 high, it did not fit there).
     width: 1280
-    height: 1024
+    height: 720
     // Below ~946 px the tab-0 canvas strip clips (in the Unabara look, the
     // widest), below 557 the last tab is cut. Enforced by the window
     // system only: offscreen runs (tests, boot smoke) and a bare X server

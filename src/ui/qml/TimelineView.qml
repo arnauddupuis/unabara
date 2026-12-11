@@ -766,6 +766,18 @@ Item {
 
                     // Draw current time indicator (2 px on whole pixels: crisp)
                     var currentX = Math.round(((timeline.currentTime - timeline.startTime) / timeRange) * width);
+                    // ...with a 1 px edge of the chart's own ground on each
+                    // side: over the deco zone (or a band) the red alone was
+                    // 1.54-2.86:1, against the ground it is >= 3.86.
+                    var edge = Theme.sunken;
+                    ctx.strokeStyle = Qt.rgba(edge.r, edge.g, edge.b, 1);
+                    ctx.lineWidth = 1;
+                    for (var side = -1.5; side <= 1.5; side += 3) {
+                        ctx.beginPath();
+                        ctx.moveTo(currentX + side, 0);
+                        ctx.lineTo(currentX + side, height);
+                        ctx.stroke();
+                    }
                     ctx.beginPath();
                     ctx.moveTo(currentX, 0);
                     ctx.lineTo(currentX, height);

@@ -1039,6 +1039,7 @@ void AppChromeTest::timelineCurveStaysOutOfTheTimeLabelStrip()
     QVERIFY(view);
     auto* canvas = view->findChild<QQuickItem*>(QStringLiteral("timelineCanvas"));
     QVERIFY(canvas);
+    view->setProperty("currentTime", 1700.0);   // the cursor, in the water above the diver
     QSignalSpy painted(canvas, SIGNAL(painted()));
     QVERIFY(QMetaObject::invokeMethod(canvas, "requestPaint"));
     QVERIFY2(painted.wait(2000), "the Canvas never emitted painted()");
@@ -1080,6 +1081,28 @@ void AppChromeTest::timelineCurveStaysOutOfTheTimeLabelStrip()
     QVERIFY2(!isGround(image.pixel(col, qRound(plotH * 0.30))), "the water above the diver is not tinted");
     QVERIFY2(isGround(image.pixel(col, qRound(plotH * 0.92))), "the area under the curve is tinted");
     QVERIFY2(inStrip == 0, qPrintable(QStringLiteral("%1 curve pixels in the time-label strip").arg(inStrip)));
+
+    // The time cursor (chunk 8): 2 px of Theme.bad with a 1 px Theme.sunken
+    // edge on each side, so it reads over any zone painted under it (over
+    // the default deco zone the red alone was 1.54-2.86:1); bad vs sunken
+    // is >= 3:1 in every palette. Found on a row of the tinted water.
+    {
+        const QColor bad = m_theme->property("bad").value<QColor>();
+        const int row = qRound(plotH * 0.30) + 1;
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(row));
+        int first = -1, last = -1;
+        for (int x = 0; x < image.width(); ++x)
+            if (QColor(line[x]) == bad) {
+                if (first < 0)
+                    first = x;
+                last = x;
+            }
+        QVERIFY2(first > 2 && last == first + 1, qPrintable(QStringLiteral("cursor columns %1..%2").arg(first).arg(last)));
+        QVERIFY2(isGround(line[first - 1]) && isGround(line[last + 1]),
+                 qPrintable(QStringLiteral("cursor edges %1 | %2, want the chart ground %3")
+                                .arg(QColor(line[first - 1]).name(), QColor(line[last + 1]).name(), ground.name())));
+        QVERIFY2(!isGround(line[first - 2]) && !isGround(line[last + 2]), "the edge is wider than 1 px");
+    }
 }
 
 // A log whose samples are all at 0 m (a bench test, a surface interval) has

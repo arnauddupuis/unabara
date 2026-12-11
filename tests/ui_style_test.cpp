@@ -926,6 +926,9 @@ void UiStyleTest::tokensMeetTheContrastTargets()
         { "badgeFont", "panel", 3.0 },  { "badgeFont", "ctlHover", 3.0 },  { "badgeFont", "panel|tint", 3.0 },
         { "badgeColor", "panel", 3.0 }, { "badgeColor", "ctlHover", 3.0 }, { "badgeColor", "panel|tint", 3.0 },
         { "badgeShadow", "panel", 3.0 }, { "badgeShadow", "ctlHover", 3.0 }, { "badgeShadow", "panel|tint", 3.0 },
+        // The timeline cursor (bad) and its 1 px edges (the chart's
+        // ground, sunken): the pair reads over any zone under the cursor.
+        { "bad", "sunken", 3.0 },
     };
     const auto colourOf = [&](const char* expr) {
         const QStringList parts = QString::fromLatin1(expr).split(QLatin1Char('|'));

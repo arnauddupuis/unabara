@@ -18,10 +18,10 @@ double parseLocaleDouble(QStringView s);
 // Returns an invalid QDateTime on failure.
 QDateTime parseISO8601(QStringView s);
 
-// The name the Subsurface and UDDF parsers give a dive: "Dive #<number>"
-// for a numbered dive, "Dive" for one without a number (number <= 0). Never
-// empty: an empty name reads "Unnamed dive" in the toolbar, the Import menu
-// and the start page. (The FIT parser has its own fallback, "Garmin Dive".)
+// The name the three parsers give a dive: "Dive #<number>" for a numbered
+// dive, "Dive" for one without a number (number <= 0). Never empty: an
+// empty name reads "Unnamed dive" in the toolbar, the Import menu and the
+// start page.
 QString diveName(int number);
 
 } // namespace parse_utils

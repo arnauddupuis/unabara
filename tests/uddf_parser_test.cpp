@@ -166,8 +166,8 @@ private slots:
         qDeleteAll(dives);
     }
 
-    // The naming rule (parse_utils::diveName; the Subsurface parser's
-    // fallback too): unchanged for UDDF, pinned here.
+    // The naming rule the three parsers share (parse_utils::diveName):
+    // unchanged for UDDF, pinned here.
     void diveNameFollowsTheNumber()
     {
         QString err;

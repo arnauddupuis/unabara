@@ -281,10 +281,10 @@ private slots:
     }
 
     // A dive without a number is named "Dive" (parse_utils::diveName, the
-    // UDDF parser's fallback too): an empty name made the toolbar, the
+    // one rule of the three parsers): an empty name made the toolbar, the
     // Import menu and the start page print "Unnamed dive" for a Subsurface
-    // log only (UDDF named it "Dive", FIT "Garmin Dive"). A numbered dive
-    // keeps the name built from its number attribute.
+    // log only. A numbered dive keeps the name built from its number
+    // attribute.
     void diveWithoutNumberIsNamedDive()
     {
         QString err;

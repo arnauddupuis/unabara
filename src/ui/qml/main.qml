@@ -746,9 +746,9 @@ ApplicationWindow {
 
             // Centred in the room between the buttons and the wordmark;
             // the margins keep an elided long name off both neighbours.
-            // Every parser names a dive, also one without a number ("Dive";
-            // "Garmin Dive" from a FIT file); the fallback keeps the slot
-            // from looking empty should a dive ever come without a name.
+            // Every parser names a dive, also one without a number ("Dive");
+            // the fallback keeps the slot from looking empty should a dive
+            // ever come without a name.
             Label {
                 text: !mainWindow.hasActiveDive ? qsTr("No dive loaded")
                       : mainWindow.currentDive.diveName !== "" ? mainWindow.currentDive.diveName

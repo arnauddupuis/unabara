@@ -6,11 +6,29 @@ import Unabara.UI 1.0
 import Unabara.Generators 1.0
 import Unabara.Export 1.0
 import Unabara.Core 1.0
+import UnabaraTheme
 
 ApplicationWindow {
     id: window
+    // The size the window opens at. 720 high is under the height of a
+    // 1366 x 768 screen (1024 was above it): what a panel and a title bar
+    // take there, the window manager has to cut, and it is little.
     width: 1280
-    height: 1024
+    height: 720
+    // Below ~946 px the tab-0 canvas strip clips (in the Unabara look, the
+    // widest), below 557 the last tab is cut. Enforced by the window
+    // system only: offscreen runs (tests, boot smoke) and a bare X server
+    // allow smaller sizes, so the layout must still survive them.
+    minimumWidth: 960
+    // 600 px high — 520 on a screen under 700 px, where 600 plus a title
+    // bar and a panel cannot be shown (a 1366 x 768 laptop at 125 % is
+    // 614 px high): the window manager could then neither show the window
+    // whole nor make it smaller. 520 is the lowest height at which every
+    // tab and the export dialog were seen whole. The screen's height only:
+    // what a panel leaves free is not known everywhere (on Wayland Qt
+    // reports the whole screen as free) and a title bar's height nowhere.
+    // 0 = no screen known yet.
+    minimumHeight: Screen.height > 0 && Screen.height < 700 ? 520 : 600
     visible: true
     title: qsTr("Unabara - Dive Telemetry Overlay")
     
@@ -19,6 +37,28 @@ ApplicationWindow {
     // "What's New" recall button alive for the whole session even though
     // closing the dialog stamps the notes as seen.
     property var whatsNewStartupNotes: []
+
+    // The recently opened dives, newest first, as the "Quick import" lists
+    // of the two no-dive cards show them (name, detail line, whether the
+    // file is still there). The list itself lives in Config; a dive enters
+    // it when it becomes current (main.cpp).
+    readonly property var recentDiveItems: mainWindow.describeRecentDives(config.recentDives)
+
+    // Load a dive of that list again — the dive itself, without the
+    // selection dialog of a multi-dive log. A failure (the file is gone, or
+    // no longer holds the dive) is a toast, never a modal: this also runs at
+    // start-up. After a failure the entries whose file is gone leave the
+    // list — so call this deferred (Qt.callLater) from a row or a menu item
+    // of that list: the change destroys it.
+    function openRecentDive(entry) {
+        if (!entry)
+            return false
+        if (logParser.reopenDive(entry.path, entry.diveKey, entry.diveNumber))
+            return true
+        toast.show(logParser.lastError)
+        mainWindow.forgetMissingRecentDives()
+        return false
+    }
 
     // File-type routing shared by the video import dialog and the
     // window-level drop target. Generous on video extensions: anything the
@@ -427,6 +467,20 @@ ApplicationWindow {
         }
     }
 
+    // Appearance: the Theme singleton (UnabaraTheme) has no Config of its
+    // own — it works standalone with defaults — so the two Settings-tab
+    // values are pushed in here. Unknown stored ids fall back inside Theme.
+    Binding {
+        target: Theme
+        property: "look"
+        value: config.uiLook
+    }
+    Binding {
+        target: Theme
+        property: "scheme"
+        value: config.uiColorScheme
+    }
+
     // Per-template overlay placement memory (Loïc's request): the model
     // only ever learns the active template through this binding — it never
     // reads Config or the generator itself.
@@ -483,6 +537,19 @@ ApplicationWindow {
             updateChecker.checkForUpdates()
         }
 
+        // Back to where the last session was: reopen the dive opened last
+        // (its videos and their sync follow, they belong to the dive),
+        // unless the Settings tab says not to. Here, with the whole UI
+        // built — every handler of a dive change is listening — and before
+        // the notes below can open.
+        if (config.reopenLastDiveOnStartup && config.recentDives.length > 0)
+            window.openRecentDive(config.recentDives[0])
+        // The dives whose log file is gone leave the list. AFTER the
+        // reopen: when the last dive is one of them, the toast above says
+        // so once and nothing is opened in its place — never the next dive
+        // of the list.
+        mainWindow.forgetMissingRecentDives()
+
         // "What's New": a brand-new install gets silently stamped (nothing
         // to diff against — the whole app is new to them); an existing
         // config sees the notes for versions newer than the last dismissal.
@@ -506,16 +573,25 @@ ApplicationWindow {
 
     // Main UI layout
     header: ToolBar {
+        // The approved mock: Import, Export | Undo Redo, the dive name
+        // centred in the room left, the wordmark at the right end.
         RowLayout {
             anchors.fill: parent
+            spacing: 4
             ToolButton {
                 id: importButton
                 text: qsTr("Import")
                 icon.name: "document-open"
-                onClicked: importMenu.open()
-                
+                // The button toggles its menu: with the press-outside-PARENT
+                // policy below, a press on the button no longer closes the
+                // menu (whose release would re-open it), so this decides.
+                onClicked: importMenu.visible ? importMenu.close() : importMenu.open()
+
                 Menu {
                     id: importMenu
+                    // Under the button, left-aligned (not on top of it).
+                    y: parent.height
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                     MenuItem {
                         text: qsTr("Import Dive Log")
                         onTriggered: importDiveLogFileDialog.open()
@@ -525,21 +601,58 @@ ApplicationWindow {
                         enabled: mainWindow.hasActiveDive
                         onTriggered: importVideoFileDialog.open()
                     }
+
+                    // Quick import: the recently opened dives, newest
+                    // first, under a separator (no room taken while the
+                    // list is empty). One item per dive, kept in step with
+                    // the list by the Instantiator; a dive whose file is
+                    // gone is listed but disabled.
+                    MenuSeparator {
+                        visible: window.recentDiveItems.length > 0
+                        height: visible ? implicitHeight : 0
+                    }
+                    Instantiator {
+                        model: window.recentDiveItems
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: (modelData.name ? modelData.name : qsTr("Unnamed dive")) + " — "
+                                  + (modelData.available === true ? modelData.summary : qsTr("file not found"))
+                            enabled: modelData.available === true
+                            // Deferred: loading the dive changes the list,
+                            // which destroys this very item.
+                            onTriggered: Qt.callLater(window.openRecentDive, modelData)
+                        }
+                        // After the two commands and the separator.
+                        onObjectAdded: function(index, object) { importMenu.insertItem(index + 3, object) }
+                        onObjectRemoved: function(index, object) { importMenu.removeItem(object) }
+                    }
                 }
             }
             
             ToolButton {
+                id: exportButton
                 // Exports whichever overlay the currently active tab represents.
                 // Tab 0 = dive computer overlay, Tab 1 = dive profile. Tab 2
                 // (video) opens the dialog with a content chooser and
                 // defaults the range to the imported video. Only the Settings
                 // tab has nothing to export.
-                text: {
-                    if (contentTabs.currentIndex === 1) return qsTr("Export Profile")
-                    if (contentTabs.currentIndex === 2) return qsTr("Export...")
-                    return qsTr("Export Overlay")
-                }
+                readonly property var labels: [qsTr("Export Overlay"), qsTr("Export Profile"), qsTr("Export...")]
+                readonly property int labelIndex: contentTabs.currentIndex === 1 ? 1
+                                                  : contentTabs.currentIndex === 2 ? 2 : 0
+                text: labels[labelIndex]
                 icon.name: "document-save"
+                // One width on every tab: that of the widest label in the
+                // current look, measured by the hidden twins below as this
+                // button would show each label. A shorter label leaves the
+                // difference as right padding, so the icon and the label stay
+                // where they are and nothing right of the button moves when
+                // the tab changes.
+                rightPadding: horizontalPadding
+                              + Math.max(exportTwin0.implicitWidth, exportTwin1.implicitWidth, exportTwin2.implicitWidth)
+                              - [exportTwin0, exportTwin1, exportTwin2][labelIndex].implicitWidth
+                ToolButton { id: exportTwin0; visible: false; Accessible.ignored: true; text: exportButton.labels[0]; icon.name: exportButton.icon.name }
+                ToolButton { id: exportTwin1; visible: false; Accessible.ignored: true; text: exportButton.labels[1]; icon.name: exportButton.icon.name }
+                ToolButton { id: exportTwin2; visible: false; Accessible.ignored: true; text: exportButton.labels[2]; icon.name: exportButton.icon.name }
                 enabled: mainWindow.hasActiveDive && contentTabs.currentIndex !== 3
                 ToolTip.visible: hovered && contentTabs.currentIndex === 2
                 ToolTip.delay: 500
@@ -573,8 +686,7 @@ ApplicationWindow {
                             compositeRangeWhole.checked = true
                         } else {
                             exportContentComputer.checked = true
-                            if (exportVideoRangeOnly.enabled)
-                                exportVideoRangeOnly.checked = true
+                            exportImagesDialog.checkDefaultOverlayRange()
                         }
                     } else if (contentTabs.currentIndex === 1) {
                         exportImagesDialog.targetGenerator = profileGenerator
@@ -594,24 +706,31 @@ ApplicationWindow {
                 }
             }
             
-            ToolButton {
-                text: qsTr("Edit")
-                icon.name: "edit-undo"
-                onClicked: editMenu.open()
+            ToolSeparator {}
 
-                Menu {
-                    id: editMenu
-                    MenuItem {
-                        text: qsTr("Undo")
-                        enabled: undoManager.canUndo
-                        onTriggered: undoManager.undo()
-                    }
-                    MenuItem {
-                        text: qsTr("Redo")
-                        enabled: undoManager.canRedo
-                        onTriggered: undoManager.redo()
-                    }
-                }
+            // Template-editor undo / redo, icon-only as in the mock. Same
+            // guard as the Shortcuts above: never mid-export.
+            ToolButton {
+                icon.name: "edit-undo"
+                display: AbstractButton.IconOnly
+                horizontalPadding: 10
+                enabled: undoManager.canUndo && !imageExporter.busy && !videoExporter.busy
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Undo (%1)").arg(mainWindow.standardShortcutText(StandardKey.Undo))
+                Accessible.name: qsTr("Undo")
+                onClicked: undoManager.undo()
+            }
+            ToolButton {
+                icon.name: "edit-redo"
+                display: AbstractButton.IconOnly
+                horizontalPadding: 10
+                enabled: undoManager.canRedo && !imageExporter.busy && !videoExporter.busy
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Redo (%1)").arg(mainWindow.standardShortcutText(StandardKey.Redo))
+                Accessible.name: qsTr("Redo")
+                onClicked: undoManager.redo()
             }
 
             ToolButton {
@@ -628,16 +747,25 @@ ApplicationWindow {
                 }
             }
 
-            Item { Layout.fillWidth: true }
-            
+            // Centred in the room between the buttons and the wordmark;
+            // the margins keep an elided long name off both neighbours.
+            // Every parser names a dive, also one without a number ("Dive");
+            // the fallback keeps the slot from looking empty should a dive
+            // ever come without a name.
             Label {
-                text: mainWindow.hasActiveDive ? mainWindow.currentDive.diveName : qsTr("No dive loaded")
+                text: !mainWindow.hasActiveDive ? qsTr("No dive loaded")
+                      : mainWindow.currentDive.diveName !== "" ? mainWindow.currentDive.diveName
+                      : qsTr("Unnamed dive")
+                color: mainWindow.hasActiveDive ? Theme.text : Theme.dim
+                font.bold: mainWindow.hasActiveDive
                 elide: Text.ElideRight
                 horizontalAlignment: Qt.AlignHCenter
                 Layout.fillWidth: true
+                Layout.leftMargin: 12
+                Layout.rightMargin: 12
             }
-            
-            Item { Layout.fillWidth: true }
+
+            Wordmark {}
         }
     }
     
@@ -657,13 +785,16 @@ ApplicationWindow {
                 anchors.fill: parent
                 spacing: 0
 
+                // Content-width tabs packed left, as in the approved
+                // mockups (without a width, TabBar gives each tab an equal
+                // share and the longest title elides in a narrow window).
                 TabBar {
                     id: contentTabs
                     Layout.fillWidth: true
-                    TabButton { text: qsTr("Dive Computer Overlay") }
-                    TabButton { text: qsTr("Dive Profile") }
-                    TabButton { text: qsTr("Video") }
-                    TabButton { text: qsTr("Settings") }
+                    TabButton { text: qsTr("Dive Computer Overlay"); width: implicitWidth }
+                    TabButton { text: qsTr("Dive Profile"); width: implicitWidth }
+                    TabButton { text: qsTr("Video"); width: implicitWidth }
+                    TabButton { text: qsTr("Settings"); width: implicitWidth }
                 }
 
                 StackLayout {
@@ -686,128 +817,37 @@ ApplicationWindow {
                             cellModel: overlayCellModel
                             tabActive: contentTabs.currentIndex === 0
                             onImportRequested: importDiveLogFileDialog.open()
+                            recentDives: window.recentDiveItems
+                            onRecentDiveRequested: function(index) {
+                                // Deferred: the load changes the list, which
+                                // destroys the row this handler runs in.
+                                Qt.callLater(window.openRecentDive, window.recentDiveItems[index])
+                            }
                         }
 
                         // Overlay Editor Panel. Collapsible from its own
-                        // header (replaces the old toolbar-wide toggle);
-                        // collapsed it shrinks to a slim strip so the expand
-                        // chevron stays discoverable.
-                        Rectangle {
+                        // title bar; collapsed it shrinks to a slim strip so
+                        // the expand chevron stays discoverable.
+                        SidePanel {
                             id: overlayEditorPanel
-                            SplitView.preferredWidth: 420
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 300
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: palette.window
-                            border.color: palette.mid
-                            border.width: 1
+                            title: qsTr("Overlay Editor")
+                            showTip: qsTr("Show the overlay editor")
+                            hideTip: qsTr("Hide the overlay editor")
+                            initialWidth: 420
+                            minimumExpandedWidth: 300
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 420
-                            onCollapsedChanged: {
-                                // SplitView writes preferredWidth when the user
-                                // drags the handle, so restore it imperatively.
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    overlayEditorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    overlayEditorPanel.SplitView.preferredWidth = expandedWidth
+                            OverlayEditor {
+                                id: overlayEditor
+                                width: overlayEditorPanel.availableWidth
+                                generator: overlayGenerator
+                                onTemplateLoadFailed: function(path) {
+                                    messageDialog.title = qsTr("Template Error")
+                                    messageDialog.message = qsTr("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable. The previous template is still active.").arg(path)
+                                    messageDialog.open()
                                 }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — same affordance as the
-                                // inspector's collapsible sections (visible bar,
-                                // hover highlight, full-row hit area). The beta
-                                // panel found the bare chevron button invisible
-                                // while the section idiom was understood by all.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: overlayEditorHeaderMouse.containsMouse ? palette.midlight : palette.mid
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: overlayEditorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Overlay Editor")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !overlayEditorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: overlayEditorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: overlayEditorPanel.collapsed = !overlayEditorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: overlayEditorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: overlayEditorPanel.collapsed
-                                                  ? qsTr("Show the overlay editor")
-                                                  : qsTr("Hide the overlay editor")
-                                }
-
-                                ScrollView {
-                                    id: overlayEditorScroll
-                                    visible: !overlayEditorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: overlayEditor.implicitHeight
-
-                                    // Scroll an inspector control into view (What's
-                                    // New "Show me" targets can sit below the fold).
-                                    function ensureItemVisible(item) {
-                                        var flickable = contentItem as Flickable
-                                        if (!flickable)
-                                            return
-                                        var y = item.mapToItem(overlayEditor, 0, 0).y
-                                        flickable.contentY = Math.max(0, Math.min(
-                                            y - 8, flickable.contentHeight - flickable.height))
-                                    }
-
-                                    OverlayEditor {
-                                        id: overlayEditor
-                                        width: overlayEditorScroll.availableWidth
-                                        generator: overlayGenerator
-                                        onTemplateLoadFailed: function(path) {
-                                            messageDialog.title = qsTr("Template Error")
-                                            messageDialog.message = qsTr("Could not load the template:\n%1\n\nThe file may be corrupt or unreadable. The previous template is still active.").arg(path)
-                                            messageDialog.open()
-                                        }
-                                        timeline: timelineView.timeline
-                                        dive: mainWindow.currentDive
-                                        cellModel: overlayCellModel
-                                    }
-                                }
-
-                                // Keeps the header pinned to the top while the
-                                // ScrollView is hidden (a lone layout child
-                                // gets vertically centered otherwise).
-                                Item {
-                                    visible: overlayEditorPanel.collapsed
-                                    Layout.fillHeight: true
-                                }
+                                timeline: timelineView.timeline
+                                dive: mainWindow.currentDive
+                                cellModel: overlayCellModel
                             }
                         }
                     } // end Tab 1 SplitView (mainContentArea)
@@ -817,20 +857,22 @@ ApplicationWindow {
                         id: profileTab
                         orientation: Qt.Horizontal
 
-                        // Preview area
-                        Item {
+                        // Preview area, on the canvas ground (no strip).
+                        Rectangle {
                             id: profilePreviewArea
                             SplitView.fillWidth: true
                             SplitView.minimumWidth: 400
+                            color: Theme.canvas
 
+                            // The picture's bounds: 95 % of the area. No frame
+                            // of its own: the 1 px frame hugs the PAINTED
+                            // picture (profileImageFrame below).
                             Rectangle {
                                 id: profilePreviewFrame
                                 anchors.centerIn: parent
                                 width: parent.width * 0.95
                                 height: parent.height * 0.95
                                 color: "transparent"
-                                border.color: palette.mid
-                                border.width: 1
                                 visible: mainWindow.hasActiveDive
 
                                 // Double-buffered preview: two Image elements share the
@@ -941,6 +983,36 @@ ApplicationWindow {
                                         }
                                     }
 
+                                    // The catch-up the guard above needs: nothing renders
+                                    // while this tab is hidden, so render when it becomes
+                                    // the current one (a dive was imported, or the cursor
+                                    // moved, on another tab). A dive imported while this
+                                    // tab is current already arrives through the handler
+                                    // above: Timeline::setDiveData() emits
+                                    // currentTimeChanged. updatePreview() itself requires a
+                                    // dive. In Pulsing mode the tick below draws the tab
+                                    // within 80 ms and with the right phase, so the
+                                    // un-phased refresh is skipped — decided from the
+                                    // tick's own inputs, not from its `running`: a handler
+                                    // runs before the bindings derived from its source.
+                                    // Leaving drops a refresh still waiting in the debounce
+                                    // (keyboard navigation crosses this tab faster than
+                                    // that); coming back asks again.
+                                    Connections {
+                                        target: contentTabs
+                                        function onCurrentIndexChanged() {
+                                            if (contentTabs.currentIndex !== 1) {
+                                                profileUpdateTimer.stop()
+                                                return
+                                            }
+                                            var pulsing = profileGenerator
+                                                          && profileGenerator.indicatorMode === 1
+                                                          && !videoSyncPlayer.playing
+                                            if (!pulsing)
+                                                profilePreviewImage.updatePreview()
+                                        }
+                                    }
+
                                     // Pulse-mode animation tick. Wall-clock phase passes
                                     // through the URL so each tick produces a distinct
                                     // frame even when the dive cursor is idle. Goes
@@ -974,107 +1046,71 @@ ApplicationWindow {
                                 }
                             }
 
+                            // A 1 px frame just outside the picture the visible
+                            // buffer paints, on whole pixels; only with a dive
+                            // and once something is painted. PreserveAspectFit
+                            // centres the picture in the buffer's box at an
+                            // offset TRUNCATED to a whole number (measured on Qt
+                            // 6.8.3 and 6.10.3), so the frame follows that: near
+                            // edge = box + trunc(slack / 2), far edge = near +
+                            // painted size. Assuming an untruncated centre left
+                            // one or two pixels of canvas between picture and
+                            // frame on the right and bottom.
+                            Rectangle {
+                                id: profileImageFrame
+                                objectName: "profileImageFrame"
+                                readonly property Image shown: profilePreviewImage.useA ? bufferA : bufferB
+                                readonly property real boxX: profilePreviewFrame.x + profilePreviewImage.x
+                                readonly property real boxY: profilePreviewFrame.y + profilePreviewImage.y
+                                readonly property real nearX: boxX + Math.trunc((profilePreviewImage.width - shown.paintedWidth) / 2)
+                                readonly property real nearY: boxY + Math.trunc((profilePreviewImage.height - shown.paintedHeight) / 2)
+                                readonly property real x0: Math.ceil(nearX - 0.5) - 1
+                                readonly property real y0: Math.ceil(nearY - 0.5) - 1
+                                readonly property real x1: Math.ceil(nearX + shown.paintedWidth - 0.5) + 1
+                                readonly property real y1: Math.ceil(nearY + shown.paintedHeight - 0.5) + 1
+                                // profilePreviewFrame.visible, not mainWindow.hasActiveDive
+                                // again: one binding on the context property less to
+                                // complain at teardown.
+                                visible: profilePreviewFrame.visible && shown.paintedWidth > 0 && shown.paintedHeight > 0
+                                x: x0
+                                y: y0
+                                width: x1 - x0
+                                height: y1 - y0
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Theme.dim
+                            }
+
                             // Placeholder when no dive is loaded
-                            Label {
-                                anchors.centerIn: parent
+                            EmptyState {
+                                objectName: "noDiveProfileState"
+                                anchors.fill: parent
                                 visible: !mainWindow.hasActiveDive
-                                text: qsTr("Import a dive log to see the profile")
-                                font.pixelSize: 16
-                                color: palette.placeholderText
+                                title: qsTr("No Dive Data Loaded")
+                                hint: qsTr("Import a dive log to see the profile")
+                                recentItems: window.recentDiveItems
+                                onRecentChosen: function(index) {
+                                    // Deferred: the load changes the list, which
+                                    // destroys the row this handler runs in.
+                                    Qt.callLater(window.openRecentDive, window.recentDiveItems[index])
+                                }
                             }
                         }
 
-                        // Editor sidebar — same collapse behavior as the
+                        // Editor sidebar — the same component as the
                         // overlay editor panel on tab 0.
-                        Rectangle {
+                        SidePanel {
                             id: profileEditorPanel
-                            SplitView.preferredWidth: 400
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 280
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            color: palette.window
-                            border.color: palette.mid
-                            border.width: 1
+                            title: qsTr("Profile Editor")
+                            showTip: qsTr("Show the profile editor")
+                            hideTip: qsTr("Hide the profile editor")
+                            initialWidth: 400
+                            minimumExpandedWidth: 280
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 400
-                            onCollapsedChanged: {
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    profileEditorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    profileEditorPanel.SplitView.preferredWidth = expandedWidth
-                                }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — see the overlay editor
-                                // panel header above for the rationale.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: profileEditorHeaderMouse.containsMouse ? palette.midlight : palette.mid
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: profileEditorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Profile Editor")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !profileEditorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: profileEditorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: profileEditorPanel.collapsed = !profileEditorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: profileEditorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: profileEditorPanel.collapsed
-                                                  ? qsTr("Show the profile editor")
-                                                  : qsTr("Hide the profile editor")
-                                }
-
-                                ScrollView {
-                                    id: profileEditorScroll
-                                    visible: !profileEditorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: profileEditor.implicitHeight
-
-                                    ProfileEditor {
-                                        id: profileEditor
-                                        width: profileEditorScroll.availableWidth
-                                        generator: profileGenerator
-                                    }
-                                }
-
-                                Item {
-                                    visible: profileEditorPanel.collapsed
-                                    Layout.fillHeight: true
-                                }
+                            ProfileEditor {
+                                id: profileEditor
+                                width: profileEditorPanel.availableWidth
+                                generator: profileGenerator
                             }
                         }
                     }
@@ -1093,12 +1129,21 @@ ApplicationWindow {
                             SplitView.minimumWidth: 400
 
                             ClipStrip {
+                                id: clipStrip
                                 Layout.fillWidth: true
-                                // Clips follow the dive (the model's sessions are
-                                // keyed by it), and video import is gated on a
-                                // loaded dive everywhere else too.
-                                visible: mainWindow.hasActiveDive
-                                onAddRequested: importVideoFileDialog.open()
+                                // Shown without a dive too (the tab reads the
+                                // same either way), but clips follow the dive
+                                // — the model's sessions are keyed by it — so
+                                // adding one is gated on a loaded dive here as
+                                // everywhere else: the strip dims its "+" and
+                                // says why, and a click on it gets the toast.
+                                diveLoaded: mainWindow.hasActiveDive
+                                onAddRequested: {
+                                    if (mainWindow.hasActiveDive)
+                                        importVideoFileDialog.open()
+                                    else
+                                        toast.show(qsTr("Import a dive log before adding videos."))
+                                }
                             }
 
                             VideoSyncPlayer {
@@ -1118,114 +1163,35 @@ ApplicationWindow {
                             }
                         }
 
-                        // Video inspector panel — same collapse behavior as
-                        // the editor sidebars on tabs 0/1. Gated on a loaded
-                        // dive like the clip strip.
-                        Rectangle {
+                        // Video inspector panel — the same component as the
+                        // editor sidebars on tabs 0/1. Shown without a dive
+                        // too, like the clip strip (its sections then say
+                        // there is no video).
+                        SidePanel {
                             id: videoInspectorPanel
-                            SplitView.preferredWidth: 400
-                            SplitView.minimumWidth: collapsed ? collapsedWidth : 280
-                            SplitView.maximumWidth: collapsed ? collapsedWidth : Infinity
-                            visible: mainWindow.hasActiveDive
-                            color: palette.window
-                            border.color: palette.mid
-                            border.width: 1
+                            title: qsTr("Video Inspector")
+                            showTip: qsTr("Show the video inspector")
+                            hideTip: qsTr("Hide the video inspector")
+                            initialWidth: 400
+                            minimumExpandedWidth: 280
 
-                            property bool collapsed: false
-                            readonly property int collapsedWidth: 40
-                            property real expandedWidth: 400
-                            onCollapsedChanged: {
-                                // SplitView writes preferredWidth when the user
-                                // drags the handle, so restore it imperatively.
-                                if (collapsed) {
-                                    expandedWidth = width
-                                    videoInspectorPanel.SplitView.preferredWidth = collapsedWidth
-                                } else {
-                                    videoInspectorPanel.SplitView.preferredWidth = expandedWidth
+                            VideoInspector {
+                                id: videoInspector
+                                width: videoInspectorPanel.availableWidth
+                                videoClip: clipList.activeClip
+                                dive: mainWindow.currentDive
+                                videoOffset: timelineView.timeline ? timelineView.timeline.videoOffset : 0
+                                videoPositionSeconds: videoSyncPlayer.videoPositionSeconds
+
+                                // Manual sync gestures route through the
+                                // Timeline facade, which attributes the
+                                // write as SyncSource.Manual (PR A2).
+                                onSyncOffsetComputed: function(offset) {
+                                    timelineView.timeline.videoOffset = offset
                                 }
-                            }
-
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 1
-                                spacing: 0
-
-                                // Clickable header bar — see the overlay editor
-                                // panel header above for the rationale.
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 32
-                                    radius: 4
-                                    color: videoInspectorHeaderMouse.containsMouse ? palette.midlight : palette.mid
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        Label {
-                                            text: videoInspectorPanel.collapsed ? "«" : "»"
-                                            font.bold: true
-                                        }
-
-                                        Label {
-                                            text: qsTr("Video Inspector")
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            visible: !videoInspectorPanel.collapsed
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: videoInspectorHeaderMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: videoInspectorPanel.collapsed = !videoInspectorPanel.collapsed
-                                    }
-
-                                    ToolTip.visible: videoInspectorHeaderMouse.containsMouse
-                                    ToolTip.delay: 500
-                                    ToolTip.text: videoInspectorPanel.collapsed
-                                                  ? qsTr("Show the video inspector")
-                                                  : qsTr("Hide the video inspector")
-                                }
-
-                                ScrollView {
-                                    id: videoInspectorScroll
-                                    visible: !videoInspectorPanel.collapsed
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    Layout.margins: 4
-                                    clip: true
-                                    contentWidth: availableWidth
-                                    contentHeight: videoInspector.implicitHeight
-
-                                    VideoInspector {
-                                        id: videoInspector
-                                        width: videoInspectorScroll.availableWidth
-                                        videoClip: clipList.activeClip
-                                        dive: mainWindow.currentDive
-                                        videoOffset: timelineView.timeline ? timelineView.timeline.videoOffset : 0
-                                        videoPositionSeconds: videoSyncPlayer.videoPositionSeconds
-
-                                        // Manual sync gestures route through the
-                                        // Timeline facade, which attributes the
-                                        // write as SyncSource.Manual (PR A2).
-                                        onSyncOffsetComputed: function(offset) {
-                                            timelineView.timeline.videoOffset = offset
-                                        }
-                                        onProfileApplied: function(profileName, clipCount) {
-                                            toast.show(qsTr("Applied camera profile \"%1\" to %n clip(s).", "", clipCount)
-                                                       .arg(profileName))
-                                        }
-                                    }
-                                }
-
-                                Item {
-                                    visible: videoInspectorPanel.collapsed
-                                    Layout.fillHeight: true
+                                onProfileApplied: function(profileName, clipCount) {
+                                    toast.show(qsTr("Applied camera profile \"%1\" to %n clip(s).", "", clipCount)
+                                               .arg(profileName))
                                 }
                             }
                         }
@@ -1253,9 +1219,9 @@ ApplicationWindow {
             SplitView.preferredHeight: 200
             SplitView.minimumHeight: timelineView.collapsed ? collapsedHeight : 150
             SplitView.maximumHeight: timelineView.collapsed ? collapsedHeight : Infinity
-            color: palette.mid
+            color: Theme.panel
 
-            readonly property int collapsedHeight: 32
+            readonly property int collapsedHeight: timelineView.barHeight
             property real expandedHeight: 200
 
             Connections {
@@ -1286,7 +1252,7 @@ ApplicationWindow {
                 text: qsTr("Import a dive log to view timeline data")
                 visible: !mainWindow.hasActiveDive
                 font.pixelSize: 16
-                color: palette.placeholderText
+                color: Theme.dim
             }
         }
     }
@@ -1388,8 +1354,8 @@ ApplicationWindow {
         Rectangle {
             anchors.fill: parent
             visible: fileDropArea.containsDrag
-            color: "#66000000"
-            border.color: "#ff8c00"
+            color: Theme.scrim
+            border.color: Theme.video
             border.width: 3
 
             Label {
@@ -1496,6 +1462,27 @@ ApplicationWindow {
             chooseContent && compositeCapable
             && (exportModeComposited.checked || exportModePlaced.checked)
 
+        // The overlay-content range a Video-tab export starts on: the active
+        // clip's range when there is one, else the whole dive. ONE rule for
+        // the two places that need it: the Export button (an open without
+        // a probed clip) and a switch from a composite mode to DC / Profile
+        // only, whose range radios the composite modes hide — the five
+        // range radios are one exclusive group, so leaving Composited or
+        // Placed left none of the three visible ones checked (and OK then
+        // exported the whole dive).
+        function checkDefaultOverlayRange() {
+            if (exportVideoRangeOnly.enabled)
+                exportVideoRangeOnly.checked = true
+            else
+                exportFullDive.checked = true
+        }
+        // ...only when none of the three overlay ranges is checked: a range
+        // the user picked while staying within overlay content is kept.
+        function keepAnOverlayRange() {
+            if (!exportFullDive.checked && !exportRangeOnly.checked && !exportVideoRangeOnly.checked)
+                checkDefaultOverlayRange()
+        }
+
         // Export range in CLIP seconds for the composite modes: the whole
         // clip, or the visible timeline range clipped to the clip.
         function compositeRange() {
@@ -1599,7 +1586,13 @@ ApplicationWindow {
                         messageDialog.open();
                     }
                 } else if (exportTypeImages.checked) {
-                    // Images export mode
+                    // Images export mode. The rate the box shows, set here
+                    // as the video path sets its own: the box's
+                    // onValueChanged feeds the exporter only while the
+                    // Images radio is checked, so a rate changed in the
+                    // Settings tab while the radio stood on Video left the
+                    // exporter at the old one.
+                    imageExporter.frameRate = frameRateSpinBox.value;
                     let path = imageExporter.createDefaultExportDir(mainWindow.currentDive, videoFile, contentType);
                     if (path) {
                         imageExporter.exportPath = path;
@@ -1704,7 +1697,6 @@ ApplicationWindow {
                 handleExport();
             }
             onRejected: exportImagesDialog.reject()
-            padding: 10
         }
 
         // The dialog height is a declarative binding (see `height` above):
@@ -1842,6 +1834,7 @@ ApplicationWindow {
                                 if (checked && exportImagesDialog.chooseContent) {
                                     exportImagesDialog.targetGenerator = overlayGenerator
                                     exportImagesDialog.contentType = "dive_computer"
+                                    exportImagesDialog.keepAnOverlayRange()
                                 }
                             }
                         }
@@ -1854,6 +1847,7 @@ ApplicationWindow {
                                 if (checked && exportImagesDialog.chooseContent) {
                                     exportImagesDialog.targetGenerator = profileGenerator
                                     exportImagesDialog.contentType = "dive_profile"
+                                    exportImagesDialog.keepAnOverlayRange()
                                 }
                             }
                         }
@@ -1861,8 +1855,8 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             text: {
                                 if (exportModeComposited.checked && exportImagesDialog.compositeCapable)
                                     return qsTr("The overlays are burned into your footage at their preview positions — one ready-to-share video file.")
@@ -1885,7 +1879,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.topMargin: 4
                             implicitHeight: 1
-                            color: palette.mid
+                            color: Theme.border
                         }
 
                         CheckBox {
@@ -1904,8 +1898,8 @@ ApplicationWindow {
                             // Aligned with the checkbox's text column.
                             leftPadding: exportImagesDialog.radioTextIndent(exportEveryClipCheckbox)
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             text: exportImagesDialog.enabledClipCount === 0
                                   ? qsTr("No clips are enabled — enable at least one clip to export a batch.")
                                   : qsTr("Each of the %n enabled clip(s) exports its whole range as its own file, with its own sync offset and overlay layout.",
@@ -1986,8 +1980,8 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(compositeRangeWhole)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip || clip.durationSeconds <= 0)
@@ -2022,8 +2016,8 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(compositeRangeVisible)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip || clip.durationSeconds <= 0)
@@ -2089,8 +2083,8 @@ ApplicationWindow {
                             leftPadding: exportImagesDialog.radioTextIndent(exportVideoRangeOnly)
                             topPadding: -4
                             wrapMode: Text.Wrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             text: {
                                 var clip = clipList.activeClip
                                 if (!clip)
@@ -2113,18 +2107,28 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     visible: exportTypeImages.checked && !exportImagesDialog.compositeMode
                     
+                    // A labelled row of the side panels (RowLabel, 112 px, 10 px
+                    // to the control); the box at its own width, as the
+                    // Settings tab's number rows and the video rate below.
                     RowLayout {
                         Layout.fillWidth: true
-                        
-                        Label {
-                            text: qsTr("Frame rate:")
-                        }
-                        
+                        spacing: 10
+
+                        RowLabel { text: qsTr("Frame rate") }
+
                         SpinBox {
                             id: frameRateSpinBox
                             value: config ? Math.round(config.frameRate) : 10
                             from: 1
                             to: 60
+                            // Typed text commits on Return / focus loss,
+                            // clamped to 1-60 (the style's SpinBox); a click
+                            // on OK takes the focus first, so a half-typed
+                            // rate is committed before handleExport reads it.
+                            // (Editable is the style's default too: said here,
+                            // as the Settings boxes say it, so the export
+                            // dialog never depends on that default.)
+                            editable: true
                             
                             onValueChanged: {
                                 if (exportTypeImages.checked) {
@@ -2173,18 +2177,17 @@ ApplicationWindow {
                             // rate — the dialog rate only drives overlay-only
                             // video exports (config.videoFrameRate default).
                             visible: !exportImagesDialog.compositeMode
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Frame rate:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Frame rate") }
 
+                            // At its own width, like the image rate above.
                             SpinBox {
                                 id: videoFrameRateSpinBox
                                 value: config ? Math.round(config.videoFrameRate) : 30
                                 from: 1
                                 to: 60
-                                Layout.fillWidth: true
+                                editable: true   // as frameRateSpinBox
                                 onValueModified: {
                                     if (config)
                                         config.videoFrameRate = value
@@ -2208,8 +2211,8 @@ ApplicationWindow {
                                      && clipList.activeClip !== null
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             // Batch mode exports many clips, each at its own
                             // geometry — the active clip's numbers would lie.
                             text: {
@@ -2226,11 +2229,9 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Codec:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Codec") }
 
                             ComboBox {
                                 id: codecComboBox
@@ -2316,7 +2317,7 @@ ApplicationWindow {
                             visible: !exportImagesDialog.compositeMode
                                      && !videoExporter.codecSupportsAlpha(codecComboBox.currentText)
                             text: qsTr("This codec does not support transparency. The overlay background will be opaque.")
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2324,11 +2325,9 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 10
 
-                            Label {
-                                text: qsTr("Quality:")
-                                Layout.preferredWidth: 100
-                            }
+                            RowLabel { text: qsTr("Quality") }
 
                             // Quality tier combo (PR B3) — replaced the bitrate
                             // slider, which never worked for h264/hevc (the
@@ -2364,8 +2363,8 @@ ApplicationWindow {
                                      && clipList.activeClip !== null
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                             // Keyed on the dialog's visibility like the grade
                             // row below: the invokable reads the clip's probed
                             // audio fields, which carry no dependency of their
@@ -2392,7 +2391,7 @@ ApplicationWindow {
                                          || clipList.activeClip.colorTransfer === "smpte2084"
                                          || clipList.activeClip.colorTransfer === "arib-std-b67")
                             text: qsTr("10-bit/HDR source — exported as 8-bit SDR in v0.4")
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2418,7 +2417,7 @@ ApplicationWindow {
                                         clipList.activeClip.colorSpace,
                                         clipList.activeClip.height)
                                   : ""
-                            color: "#FF8800"
+                            color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
@@ -2455,8 +2454,8 @@ ApplicationWindow {
                                   : ""
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                         }
 
                         // Batch mode exports each clip with its OWN grade (the
@@ -2469,8 +2468,8 @@ ApplicationWindow {
                             text: qsTr("Colour grades: applied per clip where enabled")
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11
-                            color: palette.placeholderText
+                            font.pixelSize: 12
+                            color: Theme.dim
                         }
 
                         // Resolution options (overlay-only exports; composites
@@ -2498,165 +2497,25 @@ ApplicationWindow {
     }
 
 
-    Dialog {
+    DiveSelectionDialog {
         id: diveSelectionDialog
-        title: qsTr("Select Dive")
-        modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        width: 500
-        height: 400
-        
-        property var diveList: []
-        property int selectedDiveIndex: -1
-        
-        function show(dives) {
-            diveList = dives
-            selectedDiveIndex = -1
-            listView.currentIndex = -1
-            open()
-        }
-        
-        onAccepted: {
-            if (selectedDiveIndex >= 0 && selectedDiveIndex < diveList.length) {
-                // Get the selected dive data
-                var selectedDiveData = diveList[selectedDiveIndex]
-                console.log("User selected dive:", selectedDiveData.diveNumber, selectedDiveData.diveName)
-                
-                // Use the index to select the dive
-                mainWindow.selectDiveByIndex(selectedDiveData.index)
-            }
-        }
-        
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-            
-            Label {
-                text: qsTr("This file contains multiple dives. Please select one:")
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.bold: true
-            }
-            
-            ScrollView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                
-                ListView {
-                    id: listView
-                    model: diveSelectionDialog.diveList
-                    
-                    delegate: ItemDelegate {
-                        width: listView.width
-                        height: 60
-                        
-                        Rectangle {
-                            anchors.fill: parent
-                            color: parent.hovered ? palette.midlight : (listView.currentIndex === index ? palette.highlight : "transparent")
-                            radius: 4
-                            
-                            ColumnLayout {
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.margins: 10
-                                spacing: 2
-                                
-                                Label {
-                                    text: qsTr("Dive #%1").arg(modelData.diveNumber)
-                                    font.bold: true
-                                    Layout.fillWidth: true
-                                }
-                                
-                                Label {
-                                    text: {
-                                        var info = ""
-                                        if (modelData.startTime && modelData.startTime.toString() !== "") {
-                                            var date = new Date(modelData.startTime)
-                                            info = date.toLocaleDateString() + " " + date.toLocaleTimeString()
-                                        }
-                                        if (modelData.diveSiteName && modelData.diveSiteName !== "") {
-                                            if (info !== "") info += " - "
-                                            info += modelData.diveSiteName
-                                        } else if (modelData.location && modelData.location !== "") {
-                                            if (info !== "") info += " - "
-                                            info += modelData.location
-                                        }
-                                        return info
-                                    }
-                                    color: palette.windowText
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-                        
-                        onClicked: {
-                            listView.currentIndex = index
-                            diveSelectionDialog.selectedDiveIndex = index
-                        }
-                        
-                        onDoubleClicked: {
-                            listView.currentIndex = index
-                            diveSelectionDialog.selectedDiveIndex = index
-                            diveSelectionDialog.accept()
-                        }
-                    }
-                }
-            }
-            
-            Label {
-                text: qsTr("Double-click a dive to select it, or select and click OK.")
-                Layout.fillWidth: true
-                color: palette.placeholderText
-                font.italic: true
-            }
-        }
     }
     
-    Dialog {
+    ExportProgressDialog {
         id: exportProgressDialog
-        title: qsTr("Exporting Images")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Cancel
-        width: 400
-        height: 200
-        
-        property int value: 0
-        
+
         onRejected: {
             imageExporter.cancelExport()
         }
-        
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 20
-            
-            Label {
-                text: qsTr("Generating overlay images...")
-                Layout.fillWidth: true
-            }
-            
-            ProgressBar {
-                value: exportProgressDialog.value / 100
-                Layout.fillWidth: true
-            }
-        }
     }
     
-    Dialog {
+    VideoExportProgressDialog {
         id: videoExportProgressDialog
-        title: qsTr("Exporting Video")
-        modal: true
-        closePolicy: Popup.NoAutoClose
-        standardButtons: Dialog.Cancel
-        width: 500
-        height: 280
-        
-        property int value: 0
-        property string statusText: qsTr("Preparing...")
-        
+        batchActive: clipExportQueue.active
+        batchPosition: clipExportQueue.position
+        batchTotal: clipExportQueue.paths.length
+        batchName: clipExportQueue.currentName
+
         onRejected: {
             // Inter-clip gap of a batch: no export is in flight, so
             // cancelExport() below would be a no-op and the pending
@@ -2673,208 +2532,18 @@ ApplicationWindow {
             // Try to cancel the FFmpeg process
             videoExporter.cancelExport();
         }
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 20
-
-            // Batch position line (PR A6). The bar/percentage below stay
-            // per-clip — each clip is its own full 0-100% export run.
-            Label {
-                visible: clipExportQueue.active
-                text: qsTr("Clip %1 of %2 — %3")
-                          .arg(clipExportQueue.position)
-                          .arg(clipExportQueue.paths.length)
-                          .arg(clipExportQueue.currentName)
-                Layout.fillWidth: true
-                elide: Text.ElideRight
-            }
-
-            Label {
-                text: videoExportProgressDialog.statusText
-                Layout.fillWidth: true
-                font.bold: true
-            }
-            
-            // Wrap the ProgressBar in a container
-            Item {
-                id: progressBarContainer
-                Layout.fillWidth: true
-                Layout.preferredHeight: 24
-                
-                ProgressBar {
-                    id: exportProgressBar
-                    anchors.fill: parent
-                    value: videoExportProgressDialog.value / 100
-                    
-                    // Add a pulse animation to indicate activity
-                    Rectangle {
-                        id: pulseAnimation
-                        width: Math.min(30, exportProgressBar.width / 10) // Make width proportional but not too wide
-                        height: Math.min(4, parent.height * 0.5)
-                        radius: height / 2 // Rounded corners to match progress bar
-                        color: Qt.rgba(1, 1, 1, 0.25) // Subtle white with low opacity
-                        visible: parent.value > 0 && parent.value < 1.0
-                        y: (parent.height - height) / 2
-                        
-                        SequentialAnimation on x {
-                            loops: Animation.Infinite
-                            running: pulseAnimation.visible
-                            // Start from the left side
-                            PropertyAnimation {
-                                from: 0
-                                to: exportProgressBar.width - pulseAnimation.width
-                                duration: 1500
-                                easing.type: Easing.InOutQuad // Smoother easing
-                            }
-                            // Go back to the start
-                            PropertyAnimation {
-                                from: exportProgressBar.width - pulseAnimation.width
-                                to: 0
-                                duration: 1500
-                                easing.type: Easing.InOutQuad
-                            }
-                        }
-                    }
-                    
-                    onValueChanged: {
-                        // console.log("Progress bar value updated to:", Math.round(value * 100), "%");
-                    }
-                }
-            }
-            
-            Label {
-                text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
-                Layout.alignment: Qt.AlignHCenter
-            }
-
-            Item {
-                Layout.fillHeight: true
-            }
-
-            Label {
-                text: qsTr("This process can take several minutes depending on video length and settings.\nDo not close the application during export.")
-                Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.italic: true
-            }
-        }
     }
     
-    Dialog {
+    InfoDialog {
         id: messageDialog
-        title: ""
-        property string message: ""
-        modal: true
-        standardButtons: Dialog.Ok
-        width: 400
-        height: 200
-
-        ColumnLayout {
-            anchors.fill: parent
-
-            Label {
-                text: messageDialog.message
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-        }
     }
 
-    Dialog {
+    UpdateDialog {
         id: updateDialog
-        title: qsTr("Update Available")
-        property string latestVersion: ""
-        property string releaseUrl: ""
-        modal: true
-        width: 450
-        height: 200
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 15
-
-            Label {
-                text: qsTr("A new version of Unabara (%1) is available!\n\nYou are currently running version %2.").arg(updateDialog.latestVersion).arg(appVersion)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 10
-
-                Button {
-                    text: qsTr("Dismiss")
-                    onClicked: updateDialog.close()
-                }
-
-                Button {
-                    text: qsTr("Open Downloads")
-                    highlighted: true
-                    onClicked: {
-                        Qt.openUrlExternally(updateDialog.releaseUrl)
-                        updateDialog.close()
-                    }
-                }
-            }
-        }
     }
 
-    Dialog {
+    TemplateColorsDialog {
         id: templateColorsDialog
-        title: qsTr("Apply Template Colors?")
-        property string templateName: ""
-        modal: true
-        width: 450
-        // No explicit height: the dialog sizes to its content. A fixed height
-        // overflows when the wrapped text needs more lines (theme/font/locale
-        // dependent), pushing the buttons outside the popup.
-
-        onAboutToShow: rememberColorChoiceCheck.checked = false
-
-        ColumnLayout {
-            width: parent.width
-            spacing: 15
-
-            Label {
-                text: qsTr("The template \"%1\" comes with a color scheme.\n\nApply it to the dive profile (curve, indicator, grid and deco zone colors)?").arg(templateColorsDialog.templateName)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-            }
-
-            CheckBox {
-                id: rememberColorChoiceCheck
-                text: qsTr("Remember my choice for all templates")
-                checked: false
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignRight
-                spacing: 10
-
-                Button {
-                    text: qsTr("No")
-                    onClicked: {
-                        if (rememberColorChoiceCheck.checked)
-                            config.profileColorSchemePolicy = "never"
-                        templateColorsDialog.close()
-                    }
-                }
-
-                Button {
-                    text: qsTr("Apply")
-                    highlighted: true
-                    onClicked: {
-                        if (rememberColorChoiceCheck.checked)
-                            config.profileColorSchemePolicy = "always"
-                        profileGenerator.applyColorScheme(overlayGenerator.primaryColor,
-                                                          overlayGenerator.secondaryColor)
-                        templateColorsDialog.close()
-                    }
-                }
-            }
-        }
     }
 
     WhatsNewDialog {
@@ -2892,7 +2561,9 @@ ApplicationWindow {
                 break
             case "timeline":
                 contentTabs.currentIndex = 0
-                showMeFlash.flash(timelineView)
+                // The pane, not the view: without a dive the view is hidden
+                // (the pane then shows its "import a dive" line).
+                showMeFlash.flash(timelineArea)
                 break
             case "profile":
                 contentTabs.currentIndex = 1
@@ -2902,6 +2573,22 @@ ApplicationWindow {
                 contentTabs.currentIndex = 2
                 showMeFlash.flash(videoSyncPlayer)
                 break
+            case "clip_strip":
+                contentTabs.currentIndex = 2
+                showMeFlash.flash(clipStrip)
+                break
+            case "video_sync_section":
+            case "video_colour_section": {
+                // A section of the Video Inspector: reveal the chain (tab,
+                // inspector, section); the flash scrolls to it and frames
+                // it once the layout has settled.
+                contentTabs.currentIndex = 2
+                videoInspectorPanel.collapsed = false
+                var section = videoInspector.showMeTarget(target)
+                if (section)
+                    showMeFlash.flash(section, videoInspectorPanel)
+                break
+            }
             case "settings":
                 contentTabs.currentIndex = 3
                 showMeFlash.flash(settingsPanel)
@@ -2914,17 +2601,13 @@ ApplicationWindow {
             case "text_section": {
                 // Inspector targets: the control sits inside a collapsible
                 // section of the overlay editor sidebar. Reveal the whole
-                // chain (tab, sidebar, section), then scroll + flash once
-                // the geometry has settled.
+                // chain (tab, sidebar, section); the flash scrolls the
+                // panel and frames the control once the layout has settled.
                 contentTabs.currentIndex = 0
                 overlayEditorPanel.collapsed = false
                 var item = overlayEditor.showMeTarget(target)
-                if (item) {
-                    Qt.callLater(function() {
-                        overlayEditorScroll.ensureItemVisible(item)
-                        showMeFlash.flash(item)
-                    })
-                }
+                if (item)
+                    showMeFlash.flash(item, overlayEditorPanel)
                 break
             }
             }
@@ -2944,62 +2627,9 @@ ApplicationWindow {
         }
     }
 
-    // "Show me" target highlight: an Unabara-blue border pulsing slowly
-    // twice over ~2 seconds, then gone. Lives in the window overlay layer
-    // (not the content item) so it can also draw over toolbar targets —
-    // the header stacks above regular content children.
-    Rectangle {
+    // "Show me" target highlight (measures its target once the layout has
+    // taken the reveal in; see ShowMeFlash.qml).
+    ShowMeFlash {
         id: showMeFlash
-        parent: Overlay.overlay
-        visible: false
-        opacity: 0
-        color: "transparent"
-        border.color: "#3498db"
-        border.width: 4
-        radius: 4
-        z: 1000
-
-        property Item target: null
-
-        function flash(item) {
-            target = item
-            // Measure only after the tab switch has propagated visibility
-            // and geometry.
-            Qt.callLater(begin)
-        }
-
-        function begin() {
-            if (!target || !target.visible)
-                return
-            var pos = target.mapToItem(showMeFlash.parent, 0, 0)
-            x = pos.x - 3
-            y = pos.y - 3
-            width = target.width + 6
-            height = target.height + 6
-            visible = true
-            flashAnimation.restart()
-        }
-
-        SequentialAnimation {
-            id: flashAnimation
-            loops: 2
-
-            NumberAnimation {
-                target: showMeFlash
-                property: "opacity"
-                from: 0.0; to: 1.0
-                duration: 500
-                easing.type: Easing.InOutQuad
-            }
-            NumberAnimation {
-                target: showMeFlash
-                property: "opacity"
-                from: 1.0; to: 0.0
-                duration: 500
-                easing.type: Easing.InOutQuad
-            }
-
-            onFinished: showMeFlash.visible = false
-        }
     }
 }

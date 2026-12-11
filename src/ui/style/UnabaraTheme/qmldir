@@ -1,0 +1,8 @@
+module UnabaraTheme
+singleton Theme 1.0 Theme.qml
+singleton Icons 1.0 Icons.qml
+UIcon 1.0 UIcon.qml
+UIconText 1.0 UIconText.qml
+FocusRing 1.0 FocusRing.qml
+Wordmark 1.0 Wordmark.qml
+SegmentedSwitch 1.0 SegmentedSwitch.qml

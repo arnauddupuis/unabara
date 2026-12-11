@@ -2,6 +2,8 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
+#include <QQuickStyle>
+#include <QStyleHints>
 #include <QIcon>
 #include <QFontDatabase>
 #include <QDebug>
@@ -29,6 +31,7 @@
 #include "include/core/units.h"
 #include "include/core/update_checker.h"
 #include "include/core/whatsnew.h"
+#include "include/core/recent_dives.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 #include "include/core/ffmpeg_info.h"
@@ -78,6 +81,23 @@ public:
     }
 };
 
+// Feeds the Appearance "Theme" setting to the platform, so the OS title
+// bar and native dialogs follow an explicit Light/Dark choice where the
+// platform supports it (Plasma, and Qt 6.8's gtk3 theme, ignore the
+// request — harmless). "system", and any unknown stored id, hands the
+// decision back to the OS. The QML Theme singleton reads the same setting
+// through its own Binding; this only concerns what Qt draws natively.
+static void applyUiColorScheme(const QString& scheme)
+{
+    QStyleHints* hints = QGuiApplication::styleHints();
+    if (scheme == QLatin1String("light"))
+        hints->setColorScheme(Qt::ColorScheme::Light);
+    else if (scheme == QLatin1String("dark"))
+        hints->setColorScheme(Qt::ColorScheme::Dark);
+    else
+        hints->unsetColorScheme();
+}
+
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
@@ -109,6 +129,22 @@ int main(int argc, char *argv[])
     QFont::insertSubstitution(QStringLiteral("Sans Serif"), QStringLiteral("DejaVu Sans"));
 
     qInfo() << "Starting Unabara version" << UNABARA_VERSION_STR;
+
+    // Unabara's own Qt Quick Controls style (src/ui/style/UnabaraStyle,
+    // served from :/UnabaraStyle). Set before any QML engine exists, and
+    // it wins over QT_QUICK_CONTROLS_STYLE and the desktop's platform
+    // style — the look no longer depends on the OS. Its control files read
+    // the UnabaraTheme singleton, which main.qml feeds from Config. Never
+    // pair this with QApplication::setFont(): the overlay/profile renderers
+    // paint with the application default font, so an app-wide font would
+    // change exports; the style sets its font on the window instead.
+    QQuickStyle::setStyle(QStringLiteral("UnabaraStyle"));
+
+    // OS colour-scheme hint for the Appearance "Theme" setting (GUI thread).
+    applyUiColorScheme(Config::instance()->uiColorScheme());
+    QObject::connect(Config::instance(), &Config::uiColorSchemeChanged, &app, []() {
+        applyUiColorScheme(Config::instance()->uiColorScheme());
+    });
     
     // Register C++ types with QML
     qmlRegisterType<Timeline>("Unabara.UI", 1, 0, "Timeline");
@@ -133,6 +169,9 @@ int main(int argc, char *argv[])
 
     // Create the QML engine
     QQmlApplicationEngine engine;
+    // Makes the style and theme modules (:/UnabaraStyle, :/UnabaraTheme)
+    // findable through their qmldir files.
+    engine.addImportPath(QStringLiteral(":/"));
     
     // Debug resource paths
     qDebug() << "Resource file exists:" << QFile::exists(":/main.qml");
@@ -337,6 +376,15 @@ int main(int argc, char *argv[])
                         profileFrameCache->invalidate();
                     });
     
+    // Remember every dive that becomes current — imported, picked in the
+    // selection dialog, dropped or reopened — at the head of the recent
+    // list ("Quick import", and the dive reopened at the next start).
+    QObject::connect(&mainWindow, &MainWindow::currentDiveChanged, &mainWindow, [&mainWindow]() {
+        Config *config = Config::instance();
+        config->setRecentDives(RecentDives::withEntry(config->recentDives(),
+                                                      RecentDives::entryFor(mainWindow.currentDive())));
+    });
+
     qDebug() << "Connected LogParser::diveImported to MainWindow::onDiveImported";
     
     // Expose C++ objects to QML
@@ -377,6 +425,17 @@ int main(int argc, char *argv[])
         }, Qt::QueuedConnection
     );
     engine.load(url);
-    
+
+    // One line for the boot smoke test: the real binary runs under our own
+    // style, and Config's appearance settings reached the theme (the two
+    // Bindings in main.qml). Nothing else can see a broken wiring here.
+    if (!engine.rootObjects().isEmpty()) {
+        if (QObject *theme = engine.singletonInstance<QObject *>("UnabaraTheme", "Theme")) {
+            qInfo().noquote() << "UI style:" << QQuickStyle::name()
+                              << "look:" << theme->property("lookId").toString()
+                              << "scheme:" << theme->property("schemeId").toString();
+        }
+    }
+
     return app.exec();
 }

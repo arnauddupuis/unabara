@@ -131,6 +131,11 @@ private slots:
     void overlayLayoutRestoreSeedsDeterministically();
     void lastUsedLayoutIsRectsOnly();
     void configOverlayLayoutBlobCompat();
+    // Appearance settings (unified UI): default, unknown stored id kept,
+    // eager persistNow round trip.
+    void configUiAppearanceSettings();
+    void configReopenLastDiveOnStartup();
+    void configRecentColors();
 
     // Per-template placement memory ("Overlay Positions", Loïc's request)
     void placementParseClamp();
@@ -218,6 +223,15 @@ void ClipListModelTest::initTestCase()
                        QJsonObject::fromVariantMap(layoutAt(0.34).toVariantMap()));
         seed.setValue("video/overlayLayouts",
                       QString::fromUtf8(QJsonDocument(layouts).toJson(QJsonDocument::Compact)));
+        // configUiAppearanceSettings: an id this build does not know (a
+        // look from a newer build) is stored for ui/look; ui/colorScheme is
+        // left absent so its default is observable.
+        seed.setValue("ui/look", QStringLiteral("instrument"));
+        // configRecentColors: a stored list with what a hand edit may
+        // leave (not a colour, the same colour in another case).
+        seed.setValue("ui/recentColors", QStringList { QStringLiteral("#FF0000"), QStringLiteral("nonsense"),
+                                                       QStringLiteral("#ff0000"), QStringLiteral("#00ff00") });
+        seed.remove("ui/colorScheme");
         seed.setValue("video/lastOverlayLayout",
                       QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(
                           layoutAt(0.56).toVariantMap())).toJson(QJsonDocument::Compact)));
@@ -1928,6 +1942,164 @@ void ClipListModelTest::lastUsedLayoutIsRectsOnly()
     // The bucket this first joiner seeded carries the same thing.
     QCOMPARE(m_store.layouts.value(m_model->overlayBucketKey(clip)),
              layoutAt(0.44).toVariantMap());
+}
+
+#ifdef Q_OS_LINUX
+// One key of the isolated Unabara.conf, read from the FILE's text: QSettings
+// objects on one file share a process-wide cache, so only the bytes on disk
+// prove a sync happened.
+static QString confValueOnDisk(const QString& section, const QString& key)
+{
+    QFile f(QDir(QString::fromLocal8Bit(qgetenv("XDG_CONFIG_HOME")))
+                .filePath(QStringLiteral("UnabaraProject/Unabara.conf")));
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return QStringLiteral("<no file>");
+    QString current;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']')))
+            current = line.mid(1, line.size() - 2);
+        else if (current == section && line.startsWith(key + QLatin1Char('=')))
+            return line.mid(key.size() + 1);
+    }
+    return QStringLiteral("<absent>");
+}
+#endif
+
+void ClipListModelTest::configUiAppearanceSettings()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+    Config* config = Config::instance(); // seeds from initTestCase are loaded once
+
+    // Unknown stored id: kept verbatim (never rewritten to the default —
+    // a newer build's look survives a run of this one); its consumers fall
+    // back (Theme -> "unabara", the OS hint -> "system").
+    QCOMPARE(config->uiLook(), QStringLiteral("instrument"));
+    // Absent key: the default.
+    QCOMPARE(config->uiColorScheme(), QStringLiteral("system"));
+
+    const auto onDisk = &confValueOnDisk;
+
+    // persistNow, not a full saveConfig(): an exit-hook-only setting
+    // changed first must NOT reach the disk along with the eager key.
+    const QString showDepthBefore = onDisk(QStringLiteral("overlay"), QStringLiteral("showDepth"));
+    config->setShowDepth(!config->showDepth());
+
+    QSignalSpy lookSpy(config, &Config::uiLookChanged);
+    QSignalSpy schemeSpy(config, &Config::uiColorSchemeChanged);
+    config->setUiLook(QStringLiteral("neutral"));
+    config->setUiColorScheme(QStringLiteral("dark"));
+    QCOMPARE(lookSpy.count(), 1);
+    QCOMPARE(schemeSpy.count(), 1);
+    QCOMPARE(config->uiLook(), QStringLiteral("neutral"));
+    QCOMPARE(config->uiColorScheme(), QStringLiteral("dark"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("look")), QStringLiteral("neutral"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("colorScheme")), QStringLiteral("dark"));
+    QCOMPARE(onDisk(QStringLiteral("overlay"), QStringLiteral("showDepth")), showDepthBefore);
+
+    // Same value again: no signal, nothing to write.
+    config->setUiLook(QStringLiteral("neutral"));
+    QCOMPARE(lookSpy.count(), 1);
+
+    // Restore: leave the singleton as other slots expect it.
+    config->setShowDepth(!config->showDepth());
+    config->setUiLook(QStringLiteral("unabara"));
+    config->setUiColorScheme(QStringLiteral("system"));
+    QCOMPARE(onDisk(QStringLiteral("ui"), QStringLiteral("look")), QStringLiteral("unabara"));
+#endif
+}
+
+// "Reopen the last dive at startup" (Settings tab): on unless switched off,
+// and a Settings-tab key — written at once, alone.
+void ClipListModelTest::configReopenLastDiveOnStartup()
+{
+#ifndef Q_OS_LINUX
+    QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+    Config* config = Config::instance();
+    QCOMPARE(config->reopenLastDiveOnStartup(), true);          // absent key: the default
+    QCOMPARE(confValueOnDisk(QStringLiteral("app"), QStringLiteral("reopenLastDiveOnStartup")), QStringLiteral("<absent>"));
+
+    const QString showDepthBefore = confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth"));
+    config->setShowDepth(!config->showDepth());                 // exit-hook-only: must not ride along
+    QSignalSpy spy(config, &Config::reopenLastDiveOnStartupChanged);
+    config->setReopenLastDiveOnStartup(false);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(config->reopenLastDiveOnStartup(), false);
+    QCOMPARE(confValueOnDisk(QStringLiteral("app"), QStringLiteral("reopenLastDiveOnStartup")), QStringLiteral("false"));
+    QCOMPARE(confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth")), showDepthBefore);
+    config->setReopenLastDiveOnStartup(false);                  // same value: no signal
+    QCOMPARE(spy.count(), 1);
+
+    // Restore: leave the singleton as other slots expect it.
+    config->setShowDepth(!config->showDepth());
+    config->setReopenLastDiveOnStartup(true);
+    QCOMPARE(spy.count(), 2);
+    QCOMPARE(confValueOnDisk(QStringLiteral("app"), QStringLiteral("reopenLastDiveOnStartup")), QStringLiteral("true"));
+#endif
+}
+
+// The colour dialog's "Recent" row: the last eight colours picked, newest
+// first, each once, opaque "#rrggbb" names; a dialog key — written at once,
+// alone.
+void ClipListModelTest::configRecentColors()
+{
+    // What a stored list may hold after a hand edit: not a colour, a
+    // duplicate in another case, an alpha, more than eight.
+    QCOMPARE(Config::cleanRecentColors({ QStringLiteral("#FF0000"), QStringLiteral("nonsense"), QStringLiteral("#ff0000"),
+                                         QStringLiteral("#80112233"), QString(), QStringLiteral("blue") }),
+             (QStringList { QStringLiteral("#ff0000"), QStringLiteral("#112233"), QStringLiteral("#0000ff") }));
+    QStringList many;
+    for (int i = 0; i < 12; ++i)
+        many << QStringLiteral("#0000%1").arg(i + 16, 2, 16, QLatin1Char('0'));
+    QCOMPARE(Config::cleanRecentColors(many), many.mid(0, 8));
+#ifndef Q_OS_LINUX
+    QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+    // The list seeded in initTestCase is read cleaned; the file keeps what
+    // it held until a colour is picked.
+    Config* config = Config::instance();
+    QCOMPARE(config->recentColors(), (QStringList { QStringLiteral("#ff0000"), QStringLiteral("#00ff00") }));
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")),
+             QStringLiteral("#FF0000, nonsense, #ff0000, #00ff00"));
+
+    const QString showDepthBefore = confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth"));
+    config->setShowDepth(!config->showDepth());                 // exit-hook-only: must not ride along
+    QSignalSpy spy(config, &Config::recentColorsChanged);
+    config->addRecentColor(QColor(QStringLiteral("#3498DB")));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(config->recentColors(),
+             (QStringList { QStringLiteral("#3498db"), QStringLiteral("#ff0000"), QStringLiteral("#00ff00") }));
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")),
+             QStringLiteral("#3498db, #ff0000, #00ff00"));
+    QCOMPARE(confValueOnDisk(QStringLiteral("overlay"), QStringLiteral("showDepth")), showDepthBefore);
+    // The newest goes first; an alpha is dropped (the dialog picks opaque
+    // colours); an invalid colour is ignored.
+    config->addRecentColor(QColor(10, 20, 30, 40));
+    config->addRecentColor(QColor());
+    QCOMPARE(spy.count(), 2);
+    QCOMPARE(config->recentColors().mid(0, 2), (QStringList { QStringLiteral("#0a141e"), QStringLiteral("#3498db") }));
+    QCOMPARE(config->recentColors().size(), 4);
+    // Picked again: it moves to the front, once. Already in front: nothing.
+    config->addRecentColor(QColor(QStringLiteral("#3498db")));
+    QCOMPARE(spy.count(), 3);
+    QCOMPARE(config->recentColors().mid(0, 2), (QStringList { QStringLiteral("#3498db"), QStringLiteral("#0a141e") }));
+    QCOMPARE(config->recentColors().size(), 4);
+    config->addRecentColor(QColor(QStringLiteral("#3498db")));
+    QCOMPARE(spy.count(), 3);
+    // Eight at most: the oldest leaves.
+    for (int i = 0; i < 8; ++i)
+        config->addRecentColor(QColor(i * 10, 0, 0));
+    QCOMPARE(config->recentColors().size(), 8);
+    QCOMPARE(config->recentColors().first(), QStringLiteral("#460000"));
+    QCOMPARE(config->recentColors().last(), QStringLiteral("#000000"));
+    QVERIFY(!config->recentColors().contains(QStringLiteral("#3498db")));
+    QCOMPARE(confValueOnDisk(QStringLiteral("ui"), QStringLiteral("recentColors")).count(QLatin1Char('#')), 8);
+
+    config->setShowDepth(!config->showDepth());                 // restore
+#endif
 }
 
 void ClipListModelTest::configOverlayLayoutBlobCompat()

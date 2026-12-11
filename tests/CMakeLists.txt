@@ -50,6 +50,7 @@ add_library(unabara_testlib STATIC
     ${CMAKE_SOURCE_DIR}/src/core/log_parser.cpp
     ${CMAKE_SOURCE_DIR}/src/core/units.cpp
     ${CMAKE_SOURCE_DIR}/src/core/whatsnew.cpp
+    ${CMAKE_SOURCE_DIR}/src/core/recent_dives.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/fit_decoder.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/fit_parser.cpp
     ${CMAKE_SOURCE_DIR}/src/core/format_parsers/subsurface_parser.cpp
@@ -143,6 +144,111 @@ target_link_libraries(timeline_facade_test PRIVATE unabara_testlib Qt6::Test Qt6
 add_dependencies(timeline_facade_test unabara_test_fixtures)
 add_test(NAME timeline_facade_test COMMAND timeline_facade_test)
 set_tests_properties(timeline_facade_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Unabara's own Qt Quick Controls style (src/ui/style). ui_gallery shows
+# every control type the app uses under the style (interactive by default;
+# --shots <dir> saves one PNG per look x scheme). ui_style_test drives the
+# same page with the same setup code (gallery_support.cpp) and the same
+# .qrc, which lists the src/ui/style source files themselves — never copies.
+# Neither touches Config: the Theme singleton works standalone.
+find_package(Qt6 REQUIRED COMPONENTS Qml QuickControls2 Widgets)
+set(UI_GALLERY_SHARED
+    ui_gallery/gallery_support.h
+    ui_gallery/gallery_support.cpp
+    ui_gallery/ui_gallery.qrc)
+add_executable(ui_gallery ui_gallery/main.cpp ${UI_GALLERY_SHARED})
+target_link_libraries(ui_gallery PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets)
+
+add_executable(ui_style_test ui_style_test.cpp ${UI_GALLERY_SHARED})
+target_include_directories(ui_style_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ui_style_test PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(ui_style_test PRIVATE
+    STYLE_SOURCE_DIR="${CMAKE_SOURCE_DIR}/src/ui/style"
+    RESOURCES_QRC="${CMAKE_SOURCE_DIR}/resources.qrc"
+    GALLERY_QRC="${CMAKE_CURRENT_SOURCE_DIR}/ui_gallery/ui_gallery.qrc"
+    # Child process for the wrong-style-name check (the style is set once
+    # per process).
+    UI_GALLERY_BIN="$<TARGET_FILE:ui_gallery>")
+add_dependencies(ui_style_test ui_gallery)
+# One round of ui_style_test hands the window its focus with the reason a
+# Wayland compositor's activation carries, through QWindowSystemInterface (a
+# QPA header of Qt's private Gui module). Linked when the module is there —
+# it always is with the CI's Qt — and the round is compiled out otherwise.
+set(QT_NO_PRIVATE_MODULE_WARNING ON)
+find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+if(TARGET Qt6::GuiPrivate)
+    target_link_libraries(ui_style_test PRIVATE Qt6::GuiPrivate)
+    target_compile_definitions(ui_style_test PRIVATE UNABARA_TEST_HAS_QPA)
+else()
+    message(STATUS "ui_style_test: Qt6::GuiPrivate not found, the Wayland focus-reason round is compiled out")
+endif()
+add_test(NAME ui_style_test COMMAND ui_style_test)
+# Software scene graph: deterministic and available on every headless
+# runner (no GPU / GL context needed under offscreen).
+# QML_DISABLE_DISK_CACHE: the binaries must not leave .qmlc files in the
+# user's cache directory.
+set(UI_STYLE_TEST_ENV "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QML_DISABLE_DISK_CACHE=1")
+if(WIN32)
+    # On Windows the offscreen plugin uses the FreeType font database, which
+    # warns "Cannot find font directory .../lib/fonts" when the Qt install
+    # ships none — and this suite fails on any Qt warning. Point it at the
+    # bundled fonts. (Reasoned from Qt 6.8.3 source; first confirmed or
+    # refuted by the Windows CI run.)
+    list(APPEND UI_STYLE_TEST_ENV "QT_QPA_FONTDIR=${CMAKE_SOURCE_DIR}/resources/fonts")
+endif()
+set_tests_properties(ui_style_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}")
+
+# The app's own chrome QML (unified UI, chunk 4): source scans of the files
+# migrated onto Theme tokens, the Theme-token existence check over
+# src/ui/qml, the toolbar wordmark in every look, and the real
+# TimelineView.qml / ToastNotification.qml loaded by source path. Same set-up
+# and the same environment as ui_style_test (gallery window, our style, the
+# Theme from ui_gallery.qrc). TimelineView needs the C++ Timeline and
+# ClipListModel: unabara_testlib + timeline.cpp (provider symbols stubbed in
+# the test, as in timeline_facade_test). Config is linked but never
+# constructed — the view's `config` is a stub object.
+add_executable(app_chrome_test app_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED}
+    ${CMAKE_SOURCE_DIR}/include/ui/timeline.h
+    ${CMAKE_SOURCE_DIR}/src/ui/timeline.cpp)
+target_include_directories(app_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(app_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(app_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME app_chrome_test COMMAND app_chrome_test)
+# TIMEOUT: one slot guards an endless paint loop (a 0 m dive); if that
+# guard goes the binary hangs instead of failing.
+set_tests_properties(app_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
+
+# The Video tab's chrome (unified UI, chunk 6): the runtime checks of the
+# clip strip, the Video Inspector and the player's chrome, loaded by source
+# path on app_chrome_test's set-up (app_chrome_harness.h, listed in both
+# targets so AUTOMOC sees its stub classes). Its own executable and ctest
+# entry: app_chrome_test already uses most of its TIMEOUT on the Windows CI
+# job. No timeline.cpp: nothing here instantiates the C++ Timeline.
+add_executable(video_chrome_test video_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED})
+target_include_directories(video_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(video_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(video_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME video_chrome_test COMMAND video_chrome_test)
+set_tests_properties(video_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
+
+# The Settings tab and the dialogs (unified UI, chunk 7): SettingsPanel and
+# the dialog files loaded by source path on the same harness, plus source
+# pins on main.qml's export flow. Its own executable and ctest entry, as
+# video_chrome_test.
+add_executable(settings_chrome_test settings_chrome_test.cpp app_chrome_harness.h ${UI_GALLERY_SHARED})
+target_include_directories(settings_chrome_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(settings_chrome_test PRIVATE unabara_testlib
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Widgets Qt6::Test)
+target_compile_definitions(settings_chrome_test PRIVATE
+    APP_QML_DIR="${CMAKE_SOURCE_DIR}/src/ui/qml")
+add_test(NAME settings_chrome_test COMMAND settings_chrome_test)
+set_tests_properties(settings_chrome_test PROPERTIES ENVIRONMENT "${UI_STYLE_TEST_ENV}" TIMEOUT 120)
 
 # Golden-render regression test: every bundled template rendered through
 # render_utp and SHA-256-compared against tests/golden/renders.sha256.

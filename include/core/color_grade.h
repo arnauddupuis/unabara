@@ -195,7 +195,7 @@ public:
 
     // Interpolation weight toward the DEEP anchor at depthMeters, clamped
     // to [0,1] — the exact weight resolveAtDepth() blends with (C3's
-    // "N % toward Deep" readout must never disagree with the resolve).
+    // "N % toward deep" readout must never disagree with the resolve).
     // Returns -1.0 when hasDepthRamp() is false.
     double rampWeightAt(double depthMeters) const;
 

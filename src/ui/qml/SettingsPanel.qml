@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import Unabara.Core 1.0
+import UnabaraTheme
 
 /**
  * Application settings tab.
@@ -12,9 +13,20 @@ import Unabara.Core 1.0
  * that previously had no UI at all (update check, camera profile
  * management, default export frame rate). Everything writes straight to the
  * Config singleton, which persists on change or at exit.
+ *
+ * Look (unified UI, chunk 7): the style's GroupBoxes in one centred 640 px
+ * column; the rows of the three gridded groups (Appearance, Templates,
+ * Export Defaults) share ONE label column — RowLabel, labelColumn px wide
+ * (it holds "Image sequence frame rate" on one line in every look; longer
+ * labels wrap) — so their controls all start at the same x. Hints: 12 px,
+ * Theme.dim; the two readouts (camera offset, FFmpeg encoders) in the
+ * number role.
  */
 Item {
     id: root
+
+    // The label column of every gridded row of the tab.
+    readonly property int labelColumn: 200
 
     // Asks main.qml to open the What's New dialog with the full changelog.
     signal showWhatsNew()
@@ -46,6 +58,83 @@ Item {
             spacing: 16
 
             Item { Layout.preferredHeight: 4 }
+
+            // Look of the application itself (not of the overlays). Both
+            // apply live: main.qml binds config.uiLook / uiColorScheme into
+            // the Theme singleton. Config stores the stable ids below; an
+            // unknown stored id shows as the default entry (index 0), which
+            // is also what Theme falls back to.
+            GroupBox {
+                title: qsTr("Appearance")
+                Layout.fillWidth: true
+
+                GridLayout {
+                    anchors.fill: parent
+                    columns: 2
+                    columnSpacing: 10
+                    rowSpacing: 8
+
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Theme") }
+                    ComboBox {
+                        id: uiColorSchemeCombo
+                        Layout.fillWidth: true
+                        readonly property var ids: ["system", "light", "dark"]
+                        model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
+                        currentIndex: Math.max(0, ids.indexOf(config ? config.uiColorScheme : "system"))
+                        // Same channels as videoCodecCombo: re-derive after
+                        // a model change, and resync when the setting
+                        // changes from anywhere else.
+                        function syncToConfig() {
+                            currentIndex = Math.max(0, ids.indexOf(config ? config.uiColorScheme : "system"))
+                        }
+                        onModelChanged: syncToConfig()
+                        onActivated: {
+                            if (config)
+                                config.uiColorScheme = ids[currentIndex]
+                        }
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onUiColorSchemeChanged() { uiColorSchemeCombo.syncToConfig() }
+                        }
+                    }
+
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Style") }
+                    ComboBox {
+                        id: uiLookCombo
+                        Layout.fillWidth: true
+                        readonly property var ids: ["unabara", "deepblue", "neutral"]
+                        readonly property var hints: [qsTr("Brand colours and typefaces"),
+                                                      qsTr("Brand colours, plain typeface"),
+                                                      qsTr("Grey, plain typeface")]
+                        model: [qsTr("Unabara"), qsTr("Deep Blue"), qsTr("Neutral")]
+                        currentIndex: Math.max(0, ids.indexOf(config ? config.uiLook : "unabara"))
+                        function syncToConfig() {
+                            currentIndex = Math.max(0, ids.indexOf(config ? config.uiLook : "unabara"))
+                        }
+                        onModelChanged: syncToConfig()
+                        onActivated: {
+                            if (config)
+                                config.uiLook = ids[currentIndex]
+                        }
+                        Connections {
+                            target: config
+                            enabled: config !== null
+                            function onUiLookChanged() { uiLookCombo.syncToConfig() }
+                        }
+                    }
+
+                    Item { Layout.preferredWidth: 1 }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        objectName: "settingsHint"
+                        font.pixelSize: 12
+                        color: Theme.dim
+                        text: uiLookCombo.currentIndex >= 0 ? uiLookCombo.hints[uiLookCombo.currentIndex] : ""
+                    }
+                }
+            }
 
             GroupBox {
                 title: qsTr("General")
@@ -94,7 +183,7 @@ Item {
                         }
                     }
 
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: palette.mid }
+                    Rectangle { objectName: "settingsRule"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
                     CheckBox {
                         text: qsTr("Check for updates at startup")
@@ -102,6 +191,15 @@ Item {
                         onToggled: {
                             if (config)
                                 config.checkUpdatesOnStartup = checked
+                        }
+                    }
+
+                    CheckBox {
+                        text: qsTr("Reopen the last dive at startup")
+                        checked: config ? config.reopenLastDiveOnStartup : true
+                        onToggled: {
+                            if (config)
+                                config.reopenLastDiveOnStartup = checked
                         }
                     }
 
@@ -134,7 +232,7 @@ Item {
                     columnSpacing: 10
                     rowSpacing: 8
 
-                    Label { text: qsTr("Template directory:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Template directory") }
                     RowLayout {
                         Layout.fillWidth: true
 
@@ -150,7 +248,7 @@ Item {
                         }
                     }
 
-                    Label { text: qsTr("When a template carries profile colors:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("When a template carries profile colors") }
                     ComboBox {
                         id: colorSchemePolicyCombo
                         Layout.fillWidth: true
@@ -179,8 +277,9 @@ Item {
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 11
-                        color: palette.placeholderText
+                        objectName: "settingsHint"
+                        font.pixelSize: 12
+                        color: Theme.dim
                         text: qsTr("Saved camera clock offsets, used to suggest the video sync offset automatically. Profiles are created from the Video tab.")
                     }
 
@@ -188,7 +287,7 @@ Item {
                         visible: root.cameraProfileNames.length === 0
                         text: qsTr("No camera profiles saved yet.")
                         font.italic: true
-                        color: palette.placeholderText
+                        color: Theme.dim
                     }
 
                     Repeater {
@@ -206,8 +305,10 @@ Item {
                             Label {
                                 text: qsTr("offset constant: %1 s")
                                       .arg(config.cameraCalibrationConstant(modelData).toFixed(1))
-                                color: palette.placeholderText
-                                font.family: "monospace"
+                                objectName: "settingsReadout"
+                                color: Theme.dim
+                                font.family: Theme.numFamily
+                                font.pixelSize: Theme.numPx
                             }
 
                             Button {
@@ -232,7 +333,7 @@ Item {
                     columnSpacing: 10
                     rowSpacing: 8
 
-                    Label { text: qsTr("Export directory:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Export directory") }
                     RowLayout {
                         Layout.fillWidth: true
 
@@ -252,12 +353,13 @@ Item {
                         Layout.columnSpan: 2
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 11
-                        color: palette.placeholderText
+                        objectName: "settingsHint"
+                        font.pixelSize: 12
+                        color: Theme.dim
                         text: qsTr("Each export creates an automatically named sub-folder or file inside this directory. It can also be changed from the export dialog.")
                     }
 
-                    Label { text: qsTr("Image sequence frame rate:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Image sequence frame rate") }
                     SpinBox {
                         id: frameRateSetting
                         editable: true
@@ -280,7 +382,7 @@ Item {
                         }
                     }
 
-                    Label { text: qsTr("Video codec:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Video codec") }
                     ComboBox {
                         id: videoCodecCombo
                         Layout.fillWidth: true
@@ -310,7 +412,7 @@ Item {
                         }
                     }
 
-                    Label { text: qsTr("Video quality:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Video quality") }
                     ComboBox {
                         id: videoQualityCombo
                         Layout.fillWidth: true
@@ -326,7 +428,7 @@ Item {
                         }
                     }
 
-                    Label { text: qsTr("Video frame rate:") }
+                    RowLabel { columnWidth: root.labelColumn; text: qsTr("Video frame rate") }
                     SpinBox {
                         id: videoFrameRateSetting
                         editable: true
@@ -352,8 +454,9 @@ Item {
                         Layout.columnSpan: 2
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 11
-                        color: palette.placeholderText
+                        objectName: "settingsHint"
+                        font.pixelSize: 12
+                        color: Theme.dim
                         text: qsTr("The video frame rate applies to overlay-only video exports. Composited exports always use the clip's own resolution and frame rate.")
                     }
                 }
@@ -380,17 +483,20 @@ Item {
                     Label {
                         visible: ffmpegInfo.available
                         text: ffmpegInfo.capabilitiesText
-                        font.family: "monospace"
-                        color: palette.placeholderText
+                        objectName: "settingsReadout"
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
+                        color: Theme.dim
                     }
 
-                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: palette.mid }
+                    Rectangle { objectName: "settingsRule"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
                     Label {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 11
-                        color: palette.placeholderText
+                        objectName: "settingsHint"
+                        font.pixelSize: 12
+                        color: Theme.dim
                         text: qsTr("Leave the override empty to use the FFmpeg found automatically. Set it to use a specific FFmpeg executable instead.")
                     }
 

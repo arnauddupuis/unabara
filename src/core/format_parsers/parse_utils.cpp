@@ -30,4 +30,9 @@ QDateTime parseISO8601(QStringView s)
     return dt;
 }
 
+QString diveName(int number)
+{
+    return number > 0 ? QStringLiteral("Dive #%1").arg(number) : QStringLiteral("Dive");
+}
+
 } // namespace parse_utils

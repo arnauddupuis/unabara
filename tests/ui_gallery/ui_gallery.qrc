@@ -1,0 +1,53 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Gallery.qml">Gallery.qml</file>
+        <!-- The SAME style/theme source files as resources.qrc (never
+             copies), served at the same :/UnabaraStyle/... and
+             :/UnabaraTheme/... paths. ui_style_test checks that every .qml
+             in src/ui/style is listed here, in resources.qrc and in its
+             module's qmldir. -->
+        <file alias="UnabaraStyle/qmldir">../../src/ui/style/UnabaraStyle/qmldir</file>
+        <file alias="UnabaraStyle/ApplicationWindow.qml">../../src/ui/style/UnabaraStyle/ApplicationWindow.qml</file>
+        <file alias="UnabaraStyle/BusyIndicator.qml">../../src/ui/style/UnabaraStyle/BusyIndicator.qml</file>
+        <file alias="UnabaraStyle/Button.qml">../../src/ui/style/UnabaraStyle/Button.qml</file>
+        <file alias="UnabaraStyle/CheckBox.qml">../../src/ui/style/UnabaraStyle/CheckBox.qml</file>
+        <file alias="UnabaraStyle/ComboBox.qml">../../src/ui/style/UnabaraStyle/ComboBox.qml</file>
+        <file alias="UnabaraStyle/Dialog.qml">../../src/ui/style/UnabaraStyle/Dialog.qml</file>
+        <file alias="UnabaraStyle/DialogButtonBox.qml">../../src/ui/style/UnabaraStyle/DialogButtonBox.qml</file>
+        <file alias="UnabaraStyle/Frame.qml">../../src/ui/style/UnabaraStyle/Frame.qml</file>
+        <file alias="UnabaraStyle/GroupBox.qml">../../src/ui/style/UnabaraStyle/GroupBox.qml</file>
+        <file alias="UnabaraStyle/ItemDelegate.qml">../../src/ui/style/UnabaraStyle/ItemDelegate.qml</file>
+        <file alias="UnabaraStyle/Label.qml">../../src/ui/style/UnabaraStyle/Label.qml</file>
+        <file alias="UnabaraStyle/Menu.qml">../../src/ui/style/UnabaraStyle/Menu.qml</file>
+        <file alias="UnabaraStyle/MenuItem.qml">../../src/ui/style/UnabaraStyle/MenuItem.qml</file>
+        <file alias="UnabaraStyle/MenuSeparator.qml">../../src/ui/style/UnabaraStyle/MenuSeparator.qml</file>
+        <file alias="UnabaraStyle/Popup.qml">../../src/ui/style/UnabaraStyle/Popup.qml</file>
+        <file alias="UnabaraStyle/ProgressBar.qml">../../src/ui/style/UnabaraStyle/ProgressBar.qml</file>
+        <file alias="UnabaraStyle/RadioButton.qml">../../src/ui/style/UnabaraStyle/RadioButton.qml</file>
+        <file alias="UnabaraStyle/ScrollBar.qml">../../src/ui/style/UnabaraStyle/ScrollBar.qml</file>
+        <file alias="UnabaraStyle/ScrollIndicator.qml">../../src/ui/style/UnabaraStyle/ScrollIndicator.qml</file>
+        <file alias="UnabaraStyle/ScrollView.qml">../../src/ui/style/UnabaraStyle/ScrollView.qml</file>
+        <file alias="UnabaraStyle/Slider.qml">../../src/ui/style/UnabaraStyle/Slider.qml</file>
+        <file alias="UnabaraStyle/SpinBox.qml">../../src/ui/style/UnabaraStyle/SpinBox.qml</file>
+        <file alias="UnabaraStyle/SplitView.qml">../../src/ui/style/UnabaraStyle/SplitView.qml</file>
+        <file alias="UnabaraStyle/TabBar.qml">../../src/ui/style/UnabaraStyle/TabBar.qml</file>
+        <file alias="UnabaraStyle/TabButton.qml">../../src/ui/style/UnabaraStyle/TabButton.qml</file>
+        <file alias="UnabaraStyle/TextField.qml">../../src/ui/style/UnabaraStyle/TextField.qml</file>
+        <file alias="UnabaraStyle/ToolBar.qml">../../src/ui/style/UnabaraStyle/ToolBar.qml</file>
+        <file alias="UnabaraStyle/ToolButton.qml">../../src/ui/style/UnabaraStyle/ToolButton.qml</file>
+        <file alias="UnabaraStyle/ToolSeparator.qml">../../src/ui/style/UnabaraStyle/ToolSeparator.qml</file>
+        <file alias="UnabaraStyle/ToolTip.qml">../../src/ui/style/UnabaraStyle/ToolTip.qml</file>
+        <file alias="UnabaraTheme/qmldir">../../src/ui/style/UnabaraTheme/qmldir</file>
+        <file alias="UnabaraTheme/Theme.qml">../../src/ui/style/UnabaraTheme/Theme.qml</file>
+        <file alias="UnabaraTheme/Icons.qml">../../src/ui/style/UnabaraTheme/Icons.qml</file>
+        <file alias="UnabaraTheme/UIcon.qml">../../src/ui/style/UnabaraTheme/UIcon.qml</file>
+        <file alias="UnabaraTheme/UIconText.qml">../../src/ui/style/UnabaraTheme/UIconText.qml</file>
+        <file alias="UnabaraTheme/FocusRing.qml">../../src/ui/style/UnabaraTheme/FocusRing.qml</file>
+        <file alias="UnabaraTheme/Wordmark.qml">../../src/ui/style/UnabaraTheme/Wordmark.qml</file>
+        <file alias="UnabaraTheme/SegmentedSwitch.qml">../../src/ui/style/UnabaraTheme/SegmentedSwitch.qml</file>
+        <file alias="fonts/DejaVuSans.ttf">../../resources/fonts/DejaVuSans.ttf</file>
+        <file alias="fonts/DejaVuSans-Bold.ttf">../../resources/fonts/DejaVuSans-Bold.ttf</file>
+        <file alias="fonts/Orbitron.ttf">../../resources/fonts/Orbitron.ttf</file>
+        <file alias="fonts/ShareTechMono-Regular.ttf">../../resources/fonts/ShareTechMono-Regular.ttf</file>
+    </qresource>
+</RCC>

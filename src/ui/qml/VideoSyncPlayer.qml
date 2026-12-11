@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtMultimedia
 import Unabara.Core 1.0
+import UnabaraTheme
 
 Item {
     id: root
@@ -88,9 +89,17 @@ Item {
         target: colorGrade
         function onPlaybackSampleInvalidated() { root.pushDepthSample() }
     }
+    // Both values computed from the sources (see updateCursor() below):
+    // this runs from onExactDiveTimeChanged, BEFORE the sibling binding
+    // videoPositionSeconds re-evaluates, so reading that binding here
+    // pushed the previous video time — after a paused seek the controller
+    // held the new depth with the OLD video position (an anchor's "Go"
+    // then jumped to the wrong frame).
     function pushDepthSample() {
-        if (depthLinkFeedActive)
-            colorGrade.setCurrentDiveTime(exactDiveTime, videoPositionSeconds)
+        if (depthLinkFeedActive) {
+            const position = syncPlayer.position / 1000.0
+            colorGrade.setCurrentDiveTime(position + root.videoOffset, position)
+        }
     }
 
     // "Go to" on a depth-anchor row seeks the player to the anchor's
@@ -104,9 +113,15 @@ Item {
 
     // Push the red timeline cursor to the current frame's dive-time. No-op unless
     // this tab is active and a video + dive are loaded.
+    //
+    // Computed from the sources, NOT read from `exactDiveTime`: this runs
+    // from onVideoOffsetChanged (and the player's positionChanged), i.e.
+    // BEFORE that binding re-evaluates, so the binding still holds the
+    // previous value here — the cursor and the Time label then trailed
+    // every offset edit by one step until the video position moved.
     function updateCursor() {
         if (tabActive && videoSource != "" && root.dive !== null)
-            root.cursorTimeRequested(exactDiveTime)
+            root.cursorTimeRequested((syncPlayer.position / 1000.0) + root.videoOffset)
     }
 
     // Re-drive the cursor whenever the frame's dive-time can change: the offset is
@@ -189,6 +204,13 @@ Item {
     // stale cached frame (observed: ~1 in 3 unit flips stayed stale).
     function bumpRefreshTick() { root.refreshTick++ }
     function requestRefresh()  { Qt.callLater(root.bumpRefreshTick) }
+    // A new dive (the first import, or a switch) changes what both
+    // providers draw at an unchanged dive time: without a new URL the
+    // pictures kept what they had — at start-up the providers' black
+    // placeholder (no dive yet), until the first play. Deferred like the
+    // rest: main.cpp hands the providers the dive in a C++ slot, which
+    // runs after this handler.
+    onDiveChanged: requestRefresh()
     Connections {
         target: overlayGenerator
         function onFontChanged()              { root.requestRefresh() }
@@ -251,6 +273,21 @@ Item {
         videoOutput: videoOut
     }
 
+    // The player's total for its CURRENT source, in ms. A source that
+    // cannot be opened (not a video) drops QMediaPlayer's duration to 0
+    // WITHOUT durationChanged (Qt 6.8.3 and 6.10.3): a binding on duration
+    // alone kept showing the previous clip's total. The media status does
+    // change; while a source loads, the old value is not this one's either.
+    readonly property int durationMs: syncPlayer.mediaStatus === MediaPlayer.LoadingMedia
+                                      || syncPlayer.mediaStatus === MediaPlayer.InvalidMedia
+                                      ? 0 : syncPlayer.duration
+    // The total the transport row is LAID OUT for: the clip's own, known
+    // from its probe before the player has loaded it. While a source loads
+    // durationMs is 0 ("0:00", narrower): laid out for that, the parts that
+    // had given way popped back for a moment at every clip switch.
+    readonly property real layoutSeconds: Math.max(root.durationMs / 1000,
+                                                   root.videoClip ? root.videoClip.durationSeconds : 0)
+
     Connections {
         target: syncPlayer
         function onPositionChanged() {
@@ -275,12 +312,36 @@ Item {
         anchors.fill: parent
         spacing: 0
 
-        // Video display area
+        // Video display area: the canvas, and on it the footage's black
+        // frame (the letterbox bars round it show the canvas).
         Rectangle {
             id: videoSurface
             Layout.fillWidth: true
             Layout.fillHeight: true
-            color: "black"
+            color: Theme.canvas
+            // The stage clips: an overlay's resize handles are centred on
+            // its edges, so with the overlay against an edge of the picture
+            // half a handle stood outside — over the clip strip's rule at
+            // the top. The stage, not the picture: a handle on the edge of a
+            // letterboxed picture still shows whole over the bar.
+            clip: true
+
+            // The frame behind the picture: its own rect (contentRect, in
+            // videoOut's coordinates; videoOut fills this Rectangle), only
+            // with a source. Before the first frame contentRect is the
+            // whole item, so a clip not played yet still shows a black
+            // area, as before. Declared before videoOut: the picture
+            // paints over it, and the graded effect (which hides videoOut)
+            // too.
+            Rectangle {
+                objectName: "videoFrame"
+                x: videoOut.contentRect.x
+                y: videoOut.contentRect.y
+                width: videoOut.contentRect.width
+                height: videoOut.contentRect.height
+                visible: root.videoSource != ""
+                color: "black"
+            }
 
             VideoOutput {
                 id: videoOut
@@ -420,34 +481,105 @@ Item {
                 }
             }
 
-            Label {
-                anchors.centerIn: parent
+            // No active clip: the tabs' empty card. A later sibling than
+            // videoContentArea, and not inside it (that area has no size
+            // without a source).
+            EmptyState {
+                anchors.fill: parent
                 visible: root.videoSource == ""
-                text: qsTr("No video loaded.\nImport a video using the Import menu.")
-                horizontalAlignment: Text.AlignHCenter
-                color: "#888888"
-                font.pixelSize: 16
+                title: qsTr("No Video Loaded")
+                hint: qsTr("Import a video using the Import menu.")
             }
         }
 
-        // Transport bar. Must stay on a theme-neutral surface: standard
-        // controls (checkboxes, labels) draw theme-colored text/indicators,
-        // which are unreadable on palette.dark in light mode.
+        // Transport bar: 50 px of panel under a 1 px rule. Under 520 px
+        // (the stage's minimum is 400) margins and gaps tighten to 6 px.
+        // Then, when the row at its widest for this clip ("Pause", the
+        // position at the clip's total) would leave the seek slider less
+        // than sliderMin, the " / total" half gives way first, then the
+        // Play / Pause label (its icon stays, a tooltip names it). Decided
+        // from widths that never depend on those two choices (no loop),
+        // so a click on Play, a ticking position or a source being loaded
+        // never flips them, and a wider bar never shows less.
         Rectangle {
+            id: transportBar
             Layout.fillWidth: true
-            implicitHeight: 48
-            color: palette.window
+            implicitHeight: 50
+            color: Theme.panel
+
+            readonly property int sliderMin: 60
+            // The parts that never give way: the slider's minimum, the
+            // position at its widest, the two check boxes (whole pixels:
+            // a fraction short left the slider under its minimum).
+            readonly property real partsNeed: sliderMin + Math.ceil(widestPosition.advanceWidth)
+                                              + Math.ceil(dcVisibleBox.implicitWidth)
+                                              + Math.ceil(profileVisibleBox.implicitWidth)
+            readonly property real playNeed: Math.ceil(playButtonWidest.implicitWidth)
+            readonly property real totalNeed: Math.ceil(widestTotal.advanceWidth)
+            // Tight margins and gaps under 520 px — and for as long as the
+            // roomy ones would not hold the whole row: otherwise " / total"
+            // showed at 519 px, hid at 520 and came back a pixel or two
+            // later (it blinked while the splitter crossed that width).
+            // So what shows at one width shows at every wider one.
+            readonly property bool compact: width < Math.max(520, 2 * 12 + 4 * 14 + partsNeed + playNeed + totalNeed)
+            readonly property int sideMargin: compact ? 6 : 12
+            readonly property int gap: compact ? 6 : 14
+            readonly property real fixedNeed: 2 * sideMargin + 4 * gap + partsNeed
+            readonly property bool showPlayLabel: width >= fixedNeed + playNeed
+            readonly property bool showTotal: width >= fixedNeed + playNeed + totalNeed
+
+            // Measured at the CLIP's total (layoutSeconds), not at what the
+            // two texts read at the moment.
+            TextMetrics {
+                id: widestPosition
+                font: transportPosition.font
+                text: root.formatTime(root.layoutSeconds)
+            }
+            TextMetrics {
+                id: widestTotal
+                font: transportTotal.font
+                text: " / " + root.formatTime(root.layoutSeconds)
+            }
+            // The Play / Pause button at its widest ("Pause" with its
+            // icon), never shown: the style's exact width for it.
+            Button {
+                id: playButtonWidest
+                visible: false
+                enabled: false
+                Accessible.ignored: true
+                text: qsTr("Pause")
+                icon.name: "pause"
+                icon.width: 12
+                icon.height: 12
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                color: Theme.border
+            }
 
             RowLayout {
-                anchors {
-                    fill: parent
-                    margins: 8
-                }
-                spacing: 8
+                anchors.fill: parent
+                anchors.topMargin: 1
+                anchors.leftMargin: transportBar.sideMargin
+                anchors.rightMargin: transportBar.sideMargin
+                spacing: transportBar.gap
 
                 Button {
                     text: syncPlayer.playbackState === MediaPlayer.PlayingState
                           ? qsTr("Pause") : qsTr("Play")
+                    icon.name: syncPlayer.playbackState === MediaPlayer.PlayingState
+                               ? "pause" : "play"
+                    icon.width: 12
+                    icon.height: 12
+                    display: transportBar.showPlayLabel ? AbstractButton.TextBesideIcon
+                                                        : AbstractButton.IconOnly
+                    ToolTip.visible: hovered && !transportBar.showPlayLabel
+                    ToolTip.delay: 500
+                    ToolTip.text: text
                     enabled: root.videoSource != ""
                     onClicked: {
                         if (syncPlayer.playbackState === MediaPlayer.PlayingState)
@@ -461,17 +593,32 @@ Item {
                     id: seekSlider
                     Layout.fillWidth: true
                     from: 0
-                    to: Math.max(1, syncPlayer.duration)
-                    enabled: root.videoSource != "" && syncPlayer.duration > 0
+                    to: Math.max(1, root.durationMs)
+                    enabled: root.videoSource != "" && root.durationMs > 0
                     // onMoved fires only on user interaction, so no binding-loop guard needed
                     onMoved: syncPlayer.setPosition(Math.round(value))
                 }
 
-                Label {
-                    text: formatTime(syncPlayer.position / 1000) +
-                          " / " + formatTime(syncPlayer.duration / 1000)
-                    color: palette.windowText
-                    font.family: "monospace"
+                // The time code: position, then " / total" dimmed; the
+                // number face (format unchanged).
+                Row {
+                    Text {
+                        id: transportPosition
+                        objectName: "transportPosition"
+                        text: formatTime(syncPlayer.position / 1000)
+                        color: Theme.text
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
+                    }
+                    Text {
+                        id: transportTotal
+                        objectName: "transportTotal"
+                        visible: transportBar.showTotal
+                        text: " / " + formatTime(root.durationMs / 1000)
+                        color: Theme.dim
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
+                    }
                 }
 
                 // Visibility toggles are user gestures → commit (shared by

@@ -166,6 +166,26 @@ private slots:
         qDeleteAll(dives);
     }
 
+    // The naming rule the three parsers share (parse_utils::diveName):
+    // unchanged for UDDF, pinned here.
+    void diveNameFollowsTheNumber()
+    {
+        QString err;
+        auto numbered = parseUddf(kUddfDive, err);
+        QCOMPARE(numbered.size(), 1);
+        QCOMPARE(numbered.first()->diveName(), QStringLiteral("Dive #3"));
+        qDeleteAll(numbered);
+
+        QByteArray xml(kUddfDive);
+        xml.replace("<divenumber>3</divenumber>", "");
+        auto dives = parseUddf(xml, err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(dives.size(), 1);
+        QCOMPARE(dives.first()->diveNumber(), 0);
+        QCOMPARE(dives.first()->diveName(), QStringLiteral("Dive"));
+        qDeleteAll(dives);
+    }
+
     void malformedUddfReportsError()
     {
         QString err;

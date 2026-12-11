@@ -6,6 +6,7 @@
 
 #include <algorithm>
 
+#include "include/core/format_parsers/parse_utils.h"
 #include "include/core/units.h"
 
 namespace {
@@ -312,8 +313,7 @@ DiveData *FitParser::buildDive(const QList<FitMessage> &messages, const Metadata
     dive->setDiveMode(isCcr ? DiveData::ClosedCircuit : DiveData::OpenCircuit);
     dive->setStartTime(startDateTime(meta));
     dive->setDiveNumber(meta.diveNumber);
-    dive->setDiveName(meta.diveNumber > 0 ? QStringLiteral("Dive #%1").arg(meta.diveNumber)
-                                          : QStringLiteral("Garmin Dive"));
+    dive->setDiveName(parse_utils::diveName(meta.diveNumber));
     if (meta.meanDepth >= 0.0) {
         dive->setMeanDepth(meta.meanDepth);
     }

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Release-notes dialog fed by whatsnew.json (via the whatsNew context
@@ -19,12 +20,21 @@ Dialog {
     width: 560
     anchors.centerIn: parent
     padding: 10
+    // 20 px to the window's edges when the window is too small for it
+    // (the 960 x 600 minimum: it touched the top and bottom edges); where
+    // it fits, its size does not change.
+    margins: 20
 
     // List of release maps: { version, highlights: [{title, description,
     // showMe}], changes: [string] } — see WhatsNew::loadFromJson().
     property var releases: []
 
     signal showMeRequested(string target)
+
+    // Its own footer (no accept button): the keyboard focus goes to Close
+    // at every opening, with the focus ring showing — not back to the
+    // button that had it when the dialog last closed.
+    onOpened: closeButton.forceActiveFocus(Qt.TabFocusReason)
 
     implicitHeight: Math.min(680, contentColumn.implicitHeight + 120)
 
@@ -46,7 +56,7 @@ Dialog {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 6
                 radius: 3
-                color: root.palette.mid
+                color: Theme.border
                 visible: scroll.ScrollBar.vertical.size < 1.0
 
                 Rectangle {
@@ -54,7 +64,8 @@ Dialog {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     radius: parent.radius
-                    color: "#3498db"  // the app's accent (same as the Show-me flash)
+                    // The style's ProgressBar look: border track, accent fill.
+                    color: Theme.accent
                     // Fraction of the notes already seen: the bottom edge
                     // of the viewport within the content.
                     width: parent.width * Math.min(1.0,
@@ -64,6 +75,7 @@ Dialog {
             }
 
             Button {
+                id: closeButton
                 text: qsTr("Close")
                 icon.name: "window-close"
                 onClicked: root.close()

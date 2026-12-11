@@ -6,9 +6,11 @@
 
 #include <QtTest/QtTest>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 
 #include "include/ui/timeline.h"
+#include "include/core/units.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 
@@ -16,12 +18,25 @@
 // into the Quick image providers. The real definitions live in main.cpp /
 // profile_image_provider.cpp, which are deliberately not linked here — stub
 // the symbols so the facade can be tested without the Quick scene machinery.
+// The stubs RECORD the time they are told (diveChangeTellsTheImageProviders):
+// that push is the only way a provider learns the cursor time of a
+// "preview/" request, which carries no time in its URL.
 #include "include/generators/overlay_image_provider.h"
 #include "include/generators/profile_image_provider.h"
 OverlayImageProvider* g_imageProvider = nullptr;
 ProfileImageProvider* g_profileImageProvider = nullptr;
-void OverlayImageProvider::setCurrentTime(double) {}
-void ProfileImageProvider::setCurrentTime(double) {}
+static double s_overlayTimeTold = -1.0;
+static double s_profileTimeTold = -1.0;
+OverlayImageProvider::OverlayImageProvider(OverlayGenerator* generator)
+    : QQuickImageProvider(QQuickImageProvider::Image)
+    , m_generator(generator), m_currentDive(nullptr), m_currentTime(0.0) {}
+QImage OverlayImageProvider::requestImage(const QString&, QSize*, const QSize&) { return QImage(); }
+void OverlayImageProvider::setCurrentTime(double time) { s_overlayTimeTold = time; }
+ProfileImageProvider::ProfileImageProvider(ProfileGenerator* generator)
+    : QQuickImageProvider(QQuickImageProvider::Image)
+    , m_generator(generator), m_currentDive(nullptr), m_currentTime(0.0) {}
+QImage ProfileImageProvider::requestImage(const QString&, QSize*, const QSize&) { return QImage(); }
+void ProfileImageProvider::setCurrentTime(double time) { s_profileTimeTold = time; }
 
 namespace {
 
@@ -244,6 +259,92 @@ private slots:
         QCOMPARE(clip->durationSeconds(), -1.0);
         QCOMPARE(t.videoDuration(), 0.0);
         QCOMPARE(t.getVideoEndTime(), t.getVideoStartTime());
+    }
+
+    // A new dive resets the cursor to 0. The image providers draw every
+    // "preview/" request at the time they were last TOLD, so the reset must
+    // tell them too — otherwise the first pictures of the new dive (Render
+    // mode, the Dive Profile preview) are drawn at the previous dive's
+    // cursor time while the clock reads 0:00, until the cursor moves.
+    void diveChangeTellsTheImageProviders()
+    {
+        OverlayImageProvider overlay(nullptr);
+        ProfileImageProvider profile(nullptr);
+        g_imageProvider = &overlay;
+        g_profileImageProvider = &profile;
+        const auto unhook = qScopeGuard([] {
+            g_imageProvider = nullptr;
+            g_profileImageProvider = nullptr;
+        });
+
+        DiveData first, second;
+        for (int s = 0; s <= 600; s += 60) {
+            first.addDataPoint(DiveDataPoint(s, 10.0, 15.0, 99.0, 0.0, 21.0, 0.0));
+            second.addDataPoint(DiveDataPoint(s, 20.0, 15.0, 99.0, 0.0, 21.0, 0.0));
+        }
+
+        Timeline t;
+        QSignalSpy timeSpy(&t, &Timeline::currentTimeChanged);
+
+        // The Dive Profile tab draws a dive imported while it is showing from
+        // this notification alone, although the cursor goes from 0 to 0.
+        t.setDiveData(&first);
+        QCOMPARE(t.currentTime(), 0.0);
+        QCOMPARE(timeSpy.count(), 1);
+
+        // Reference: the cursor path tells both providers.
+        t.setCurrentTime(300.0);
+        QCOMPARE(s_overlayTimeTold, 300.0);
+        QCOMPARE(s_profileTimeTold, 300.0);
+
+        // A second dive: cursor back to 0, and the providers know it.
+        t.setDiveData(&second);
+        QCOMPARE(t.currentTime(), 0.0);
+        QCOMPARE(timeSpy.count(), 3);
+        QCOMPARE(s_overlayTimeTold, 0.0);
+        QCOMPARE(s_profileTimeTold, 0.0);
+
+        // Closing the dive resets them as well.
+        t.setCurrentTime(120.0);
+        QCOMPARE(s_overlayTimeTold, 120.0);
+        t.setDiveData(nullptr);
+        QCOMPARE(t.currentTime(), 0.0);
+        QCOMPARE(s_overlayTimeTold, 0.0);
+        QCOMPARE(s_profileTimeTold, 0.0);
+    }
+
+    // Pass E7: what TimelineView shows is formatted here, in the unit
+    // system QML passes (config.unitSystem; Timeline never reads Config).
+    // Metric texts are exactly the ones the timeline always showed.
+    void unitTextsFollowTheGivenSystem()
+    {
+        Timeline t;
+        const int metric = int(Units::UnitSystem::Metric);
+        const int imperial = int(Units::UnitSystem::Imperial);
+        QCOMPARE(t.formatDepth(29.1, metric), QStringLiteral("29.1 m"));
+        QCOMPARE(t.formatTemperature(12.0, metric), QStringLiteral("12.0 \u00B0C"));
+        QCOMPARE(t.formatPressure(152.4, metric), QStringLiteral("152 bar"));
+        QCOMPARE(t.formatDepth(29.1, imperial), QStringLiteral("95.5 ft"));
+        QCOMPARE(t.formatTemperature(12.0, imperial), QStringLiteral("53.6 \u00B0F"));
+        QCOMPARE(t.formatPressure(152.4, imperial), QStringLiteral("2210 psi"));
+
+        QVERIFY(t.depthAxisTicks(metric).isEmpty()); // no dive
+        DiveData dive;
+        for (int s = 0; s <= 600; s += 60)
+            dive.addDataPoint(DiveDataPoint(s, s == 300 ? 36.0 : 10.0, 15.0, 99.0, 0.0, 21.0, 0.0));
+        t.setDiveData(&dive);
+        const auto ticks = [&](int system) {
+            QStringList out;
+            for (const QVariant& v : t.depthAxisTicks(system)) {
+                const QVariantMap m = v.toMap();
+                out << QStringLiteral("%1@%2").arg(m.value(QStringLiteral("label")).toString())
+                           .arg(m.value(QStringLiteral("depth")).toDouble(), 0, 'f', 4);
+            }
+            return out.join(QLatin1Char(' '));
+        };
+        QCOMPARE(ticks(metric), QStringLiteral("8 m@8.0000 16 m@16.0000 24 m@24.0000 32 m@32.0000"));
+        QCOMPARE(ticks(imperial), QStringLiteral("24 ft@7.3152 48 ft@14.6304 72 ft@21.9456 96 ft@29.2608"));
+        t.setDiveData(nullptr);
     }
 
     void activeClipSwitchReemitsEverything()

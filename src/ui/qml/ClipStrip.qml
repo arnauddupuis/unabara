@@ -1,7 +1,8 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
+import QtQuick.Shapes
 import Unabara.Core 1.0
+import UnabaraTheme
 
 // Horizontal strip of imported video clips (PR A4), shown above the video
 // player on the Video tab. One card per clip in list (import)
@@ -11,15 +12,28 @@ import Unabara.Core 1.0
 //
 // Reads the `clipList` context property directly (same pattern as the rest
 // of the UI); main.qml only wires addRequested to the import FileDialog.
+//
+// Look (unified UI, chunk 6): the panel ground with a rule under it; each
+// card is its thumbnail, a name / duration band on Theme.veil at its foot,
+// state badges top right and a "disabled" tag top left (both on the veil),
+// and its frame drawn last: border, dim under the mouse, videoText (2 px)
+// on the active clip. The texts are plain Text items, which do not inherit
+// the window font: each one sets its whole font from Theme.
 Rectangle {
     id: root
 
     // Compact by design: the strip must not steal vertical space from the
     // player below it.
     implicitHeight: 100
-    color: palette.window
+    color: Theme.panel
 
     signal addRequested()
+
+    // Whether a dive is loaded. Clips belong to a dive, so without one
+    // nothing can be added: the "+" card is dimmed and the strip says what
+    // to do first. The card still emits addRequested (main.qml answers with
+    // its "import a dive log first" toast), so a click is never silent.
+    property bool diveLoaded: true
 
     // FFmpeg availability feeds the thumbnail URLs: when the user configures
     // FFmpeg in Settings mid-session, ffmpegInfo.available flips and every
@@ -49,12 +63,25 @@ Rectangle {
         }
     }
 
+    // The rule under the strip, inside its 100 px (the player below keeps
+    // every pixel it had).
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Theme.border
+    }
+
     ListView {
         id: clipListView
         anchors.fill: parent
-        anchors.margins: 6
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        anchors.topMargin: 10
+        anchors.bottomMargin: 10 + 1    // + the rule
         orientation: ListView.Horizontal
-        spacing: 6
+        spacing: 8
         clip: true
         model: clipList
 
@@ -107,42 +134,78 @@ Rectangle {
         }
 
         // The "+" card scrolls with the cards so it always sits after the
-        // last clip.
+        // last clip: 40 px wide, a dashed frame (a Rectangle's border has no
+        // dash style) and a plus. Without a dive it reads as off.
         footer: Item {
-            width: 64
+            width: 40 + (clipListView.count > 0 ? clipListView.spacing : 0)
             height: clipListView.height - clipListView.scrollLane
 
-            Rectangle {
+            Item {
+                id: addCard
+                objectName: "clipAddCard"
                 anchors.fill: parent
-                anchors.leftMargin: clipListView.count > 0 ? 6 : 0
-                radius: 4
-                color: addCardArea.containsMouse ? palette.midlight : palette.base
-                border.color: palette.mid
-                border.width: 1
+                anchors.leftMargin: clipListView.count > 0 ? clipListView.spacing : 0
 
-                Label {
+                readonly property bool hot: addCardArea.containsMouse && root.diveLoaded
+                readonly property color frameColor: !root.diveLoaded ? Theme.border
+                                                  : addCard.hot ? Theme.dim : Theme.ctlBorder
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Theme.radius
+                    color: addCard.hot ? Theme.ctlHover : "transparent"
+                }
+
+                // The dashed frame, on half pixels so the 1 px strokes stay
+                // crisp; CurveRenderer as UIcon (the corners on the RHI path).
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: addCard.frameColor
+                        strokeWidth: 1
+                        fillColor: "transparent"
+                        strokeStyle: ShapePath.DashLine
+                        dashPattern: [3, 2]
+                        capStyle: ShapePath.FlatCap
+                        startX: 0.5 + Theme.radius; startY: 0.5
+                        PathLine { x: addCard.width - 0.5 - Theme.radius; y: 0.5 }
+                        PathArc { x: addCard.width - 0.5; y: 0.5 + Theme.radius; radiusX: Theme.radius; radiusY: Theme.radius }
+                        PathLine { x: addCard.width - 0.5; y: addCard.height - 0.5 - Theme.radius }
+                        PathArc { x: addCard.width - 0.5 - Theme.radius; y: addCard.height - 0.5; radiusX: Theme.radius; radiusY: Theme.radius }
+                        PathLine { x: 0.5 + Theme.radius; y: addCard.height - 0.5 }
+                        PathArc { x: 0.5; y: addCard.height - 0.5 - Theme.radius; radiusX: Theme.radius; radiusY: Theme.radius }
+                        PathLine { x: 0.5; y: 0.5 + Theme.radius }
+                        PathArc { x: 0.5 + Theme.radius; y: 0.5; radiusX: Theme.radius; radiusY: Theme.radius }
+                    }
+                }
+
+                UIcon {
+                    objectName: "clipAddGlyph"
                     anchors.centerIn: parent
-                    text: "+"
-                    font.pixelSize: 28
-                    color: palette.windowText
+                    name: "plus"
+                    size: 16
+                    color: !root.diveLoaded ? Theme.off : addCard.hot ? Theme.text : Theme.dim
                 }
 
                 MouseArea {
                     id: addCardArea
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: root.diveLoaded ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onClicked: root.addRequested()
                 }
 
                 ToolTip.visible: addCardArea.containsMouse
                 ToolTip.delay: 500
-                ToolTip.text: qsTr("Import videos")
+                ToolTip.text: root.diveLoaded ? qsTr("Import videos")
+                                              : qsTr("Import a dive log before adding videos.")
             }
         }
 
         delegate: Item {
             id: card
+            objectName: "clipCard"
 
             // Role names only, through `model`: the "enabled" and "active"
             // roles would otherwise collide with the Item properties of the
@@ -168,28 +231,38 @@ Rectangle {
                                                   || thumbnail.status === Image.Loading)
                                                  && thumbnail.implicitWidth > 1
 
-            width: 160
+            width: 142
             height: clipListView.height - clipListView.scrollLane
 
-            Rectangle {
-                id: cardFrame
-                anchors.fill: parent
-                radius: 4
-                color: palette.base
-                border.color: card.model.active ? "#ff8c00" : palette.mid
-                border.width: card.model.active ? 2 : 1
-                // Disabled clips are dimmed, matching their grey timeline band.
-                opacity: card.model.enabled ? 1.0 : 0.4
+            // Hover only draws the frame (no ground change: the ground is
+            // the picture); it takes no button, so the card's MouseArea
+            // below and the badges' tooltips work as before.
+            HoverHandler { id: cardHover }
 
-                // Inset by the border width: a Rectangle paints its border
-                // UNDER its children, so a full-bleed image would hide the
-                // orange active-clip border. The extra pixel keeps the
-                // image's square corners off the radius-4 border arc.
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radius
+                color: Theme.sunken
+            }
+
+            // Picture and labels, inset 1 px and clipped: the frame is drawn
+            // ON TOP (last child), so the square corners of the picture and
+            // of the band lie under its rounded corners in both the 1 px and
+            // the 2 px state.
+            Item {
+                anchors.fill: parent
+                anchors.margins: 1
+                clip: true
+
+                // A disabled clip dims its picture only (matching its grey
+                // timeline band); frame, band and tag stay readable. The dim
+                // sits on this wrapper, not on the Image, whose opacity is
+                // the fade-in.
                 Item {
+                    objectName: "clipCardPicture"
                     anchors.fill: parent
-                    anchors.margins: cardFrame.border.width + 1
                     visible: card.hasThumbnail
-                    clip: true
+                    opacity: card.model.enabled ? 1.0 : 0.3
 
                     Image {
                         id: thumbnail
@@ -222,136 +295,194 @@ Rectangle {
                         opacity: card.hasThumbnail ? 1.0 : 0.0
                         Behavior on opacity { NumberAnimation { duration: 200 } }
                     }
-
-                    // Legibility veil: the theme's base colour over the frame
-                    // keeps palette.text readable in light AND dark themes
-                    // (a black veil would bury dark text in the light theme).
-                    Rectangle {
-                        anchors.fill: parent
-                        color: palette.base
-                        opacity: 0.6
-                    }
                 }
 
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.margins: 8
-                    spacing: 2
+                // The name / duration band: legible on any footage, in light
+                // and dark schemes (the veil is the scheme's sunken ground).
+                Rectangle {
+                    objectName: "clipCardMeta"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 20
+                    color: Theme.veil
+                    // The rename field takes the band's place.
+                    visible: !renameField.visible
 
-                    Label {
-                        id: nameLabel
-                        Layout.fillWidth: true
-                        visible: !renameField.visible
-                        text: card.model.name
-                        elide: Text.ElideMiddle
-                        font.bold: card.model.active
-                        color: palette.text
-                    }
-
-                    // Inline rename editor, opened from the context menu.
-                    TextField {
-                        id: renameField
-                        Layout.fillWidth: true
-                        visible: false
-                        onAccepted: commit()
-                        onEditingFinished: commit()
-                        Keys.onEscapePressed: visible = false
-
-                        function startEditing() {
-                            text = card.model.name
-                            visible = true
-                            forceActiveFocus()
-                            selectAll()
-                        }
-                        function commit() {
-                            if (!visible)
-                                return
-                            visible = false
-                            var trimmed = text.trim()
-                            if (trimmed.length > 0 && card.videoClip
-                                    && trimmed !== card.model.name)
-                                card.videoClip.displayName = trimmed
-                        }
-                    }
-
-                    Label {
-                        Layout.fillWidth: true
-                        // Hidden while renaming: the TextField is ~15 px
-                        // taller than the name label, and at the reduced
-                        // overflow card height (scrollbar lane) the column
-                        // would otherwise push the badge row off the card.
-                        visible: !renameField.visible
+                    Text {
+                        id: durationText
+                        objectName: "clipCardDuration"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 5
+                        anchors.baseline: nameText.baseline
                         text: card.model.duration > 0
                               ? root.formatDuration(card.model.duration)
                               : "--:--"
+                        color: Theme.dim
+                        font.family: Theme.uiFamily
                         font.pixelSize: 11
-                        // placeholderText is too faint over a busy frame.
-                        color: card.hasThumbnail ? palette.text : palette.placeholderText
                     }
 
-                    Item { Layout.fillHeight: true }
-
-                    // Status badge row: probing spinner / failed icon /
-                    // synced checkmark.
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 4
-
-                        BusyIndicator {
-                            visible: card.model.probeState === VideoClip.Probing
-                            running: visible
-                            Layout.preferredWidth: 16
-                            Layout.preferredHeight: 16
-                        }
-
-                        Label {
-                            id: failedBadge
-                            visible: card.model.probeState === VideoClip.Failed
-                            text: "⚠"
-                            color: "#e05050"
-                            font.pixelSize: 13
-                            ToolTip.visible: failedBadgeArea.containsMouse
-                            ToolTip.delay: 300
-                            ToolTip.text: card.videoClip && card.videoClip.probeError !== ""
-                                          ? card.videoClip.probeError
-                                          : qsTr("Could not read video metadata")
-                            MouseArea {
-                                id: failedBadgeArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.NoButton
-                            }
-                        }
-
-                        Label {
-                            id: syncedBadge
-                            visible: card.model.synced
-                            text: "✓"
-                            color: "#3cb371"
-                            font.bold: true
-                            font.pixelSize: 13
-                            ToolTip.visible: syncedBadgeArea.containsMouse
-                            ToolTip.delay: 300
-                            ToolTip.text: root.syncSourceLabel(card.model.syncSource)
-                            MouseArea {
-                                id: syncedBadgeArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.NoButton
-                            }
-                        }
-
-                        Label {
-                            visible: !card.model.enabled
-                            text: qsTr("disabled")
-                            font.pixelSize: 10
-                            font.italic: true
-                            color: card.hasThumbnail ? palette.text : palette.placeholderText
-                        }
-
-                        Item { Layout.fillWidth: true }
+                    Text {
+                        id: nameText
+                        objectName: "clipCardName"
+                        anchors.left: parent.left
+                        anchors.leftMargin: 5
+                        anchors.right: durationText.left
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: card.model.name
+                        // ElideMiddle keeps a camera file's clip number.
+                        elide: Text.ElideMiddle
+                        color: Theme.text
+                        font.family: Theme.uiFamily
+                        font.pixelSize: 11
                     }
                 }
+
+                // Inline rename editor, opened from the context menu; it
+                // replaces the band (24 px: the card is 67 px high with the
+                // scroll-bar lane).
+                TextField {
+                    id: renameField
+                    objectName: "clipCardNameField"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 2
+                    height: 24
+                    font.pixelSize: 11
+                    visible: false
+                    onAccepted: commit()
+                    onEditingFinished: commit()
+                    Keys.onEscapePressed: visible = false
+
+                    function startEditing() {
+                        text = card.model.name
+                        visible = true
+                        forceActiveFocus()
+                        selectAll()
+                    }
+                    function commit() {
+                        if (!visible)
+                            return
+                        visible = false
+                        var trimmed = text.trim()
+                        if (trimmed.length > 0 && card.videoClip
+                                && trimmed !== card.model.name)
+                            card.videoClip.displayName = trimmed
+                    }
+                }
+
+                // State badges, top right, from the right: synced | failed |
+                // probing — 18 px discs on the veil, each with its tooltip
+                // (a hover-only area: the card's MouseArea, below, keeps
+                // every click). Probing and failed exclude each other.
+                Row {
+                    anchors.top: parent.top
+                    anchors.topMargin: 3
+                    anchors.right: parent.right
+                    anchors.rightMargin: 3
+                    spacing: 3
+                    layoutDirection: Qt.RightToLeft
+
+                    Rectangle {
+                        objectName: "clipBadgeSynced"
+                        visible: card.model.synced
+                        width: 18
+                        height: 18
+                        radius: 9
+                        color: Theme.veil
+                        UIcon {
+                            anchors.centerIn: parent
+                            name: "check"
+                            size: 12
+                            color: Theme.okText
+                        }
+                        ToolTip.visible: syncedBadgeArea.containsMouse
+                        ToolTip.delay: 300
+                        ToolTip.text: root.syncSourceLabel(card.model.syncSource)
+                        MouseArea {
+                            id: syncedBadgeArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.NoButton
+                        }
+                    }
+
+                    Rectangle {
+                        objectName: "clipBadgeFailed"
+                        visible: card.model.probeState === VideoClip.Failed
+                        width: 18
+                        height: 18
+                        radius: 9
+                        color: Theme.veil
+                        UIcon {
+                            anchors.centerIn: parent
+                            name: "warning"
+                            size: 12
+                            color: Theme.badText
+                        }
+                        ToolTip.visible: failedBadgeArea.containsMouse
+                        ToolTip.delay: 300
+                        ToolTip.text: card.videoClip && card.videoClip.probeError !== ""
+                                      ? card.videoClip.probeError
+                                      : qsTr("Could not read video metadata")
+                        MouseArea {
+                            id: failedBadgeArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.NoButton
+                        }
+                    }
+
+                    Rectangle {
+                        objectName: "clipBadgeProbing"
+                        visible: card.model.probeState === VideoClip.Probing
+                        width: 18
+                        height: 18
+                        radius: 9
+                        color: Theme.veil
+                        BusyIndicator {
+                            anchors.centerIn: parent
+                            width: 12
+                            height: 12
+                            running: parent.visible
+                        }
+                    }
+                }
+
+                // "disabled", top left, on the veil.
+                Rectangle {
+                    objectName: "clipDisabledTag"
+                    visible: !card.model.enabled
+                    x: 5
+                    y: 4
+                    width: tagText.implicitWidth + 10
+                    height: tagText.implicitHeight + 2
+                    radius: 2
+                    color: Theme.veil
+
+                    Text {
+                        id: tagText
+                        anchors.centerIn: parent
+                        text: qsTr("disabled")
+                        color: Theme.dim
+                        font.family: Theme.uiFamily
+                        font.pixelSize: 10
+                    }
+                }
+            }
+
+            // The frame, drawn last (see above).
+            Rectangle {
+                objectName: "clipCardFrame"
+                anchors.fill: parent
+                radius: Theme.radius
+                color: "transparent"
+                border.width: card.model.active ? 2 : 1
+                border.color: card.model.active ? Theme.videoText
+                              : cardHover.hovered ? Theme.dim : Theme.border
             }
 
             MouseArea {
@@ -361,10 +492,20 @@ Rectangle {
                 // their tooltips/editing keep working.
                 z: -1
                 onClicked: function(mouse) {
-                    if (mouse.button === Qt.RightButton)
+                    if (mouse.button === Qt.RightButton) {
                         cardMenu.popup()
-                    else
+                    } else {
+                        // Take the focus FIRST: an inspector field may hold
+                        // half-typed text (the percent fields, "Dive time at
+                        // this frame": they commit on Enter or focus loss).
+                        // This MouseArea-driven click would not move the
+                        // focus by itself, so the pending text would later
+                        // be applied to the clip activated below.
+                        // forceActiveFocus() commits it, synchronously, to
+                        // the clip it was typed for.
+                        root.forceActiveFocus()
                         clipList.activeIndex = card.index
+                    }
                 }
             }
 
@@ -396,13 +537,25 @@ Rectangle {
                 }
             }
         }
+    }
 
-        Label {
-            anchors.centerIn: parent
-            visible: clipListView.count === 0
-            text: qsTr("No videos imported — click + or drop video files anywhere in the window.")
-            color: palette.placeholderText
-            font.pixelSize: 12
-        }
+    // The empty strip says what to do, beside the "+" card (left-anchored
+    // after it, wrapping: at the stage's 400 px minimum a centred line ran
+    // under the "+" and off the strip).
+    Text {
+        objectName: "clipStripHint"
+        anchors.left: parent.left
+        anchors.leftMargin: clipListView.anchors.leftMargin + 40 + 12
+        anchors.right: parent.right
+        anchors.rightMargin: clipListView.anchors.rightMargin
+        anchors.verticalCenter: clipListView.verticalCenter
+        visible: clipListView.count === 0
+        text: root.diveLoaded
+              ? qsTr("No videos imported — click + or drop video files anywhere in the window.")
+              : qsTr("Import a dive log first — videos are attached to a dive.")
+        wrapMode: Text.WordWrap
+        color: Theme.dim
+        font.family: Theme.uiFamily
+        font.pixelSize: 12
     }
 }

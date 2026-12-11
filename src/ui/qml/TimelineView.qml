@@ -756,8 +756,10 @@ Item {
                     }
 
                     // Axis labels, on top of the fills: times along the
-                    // bottom edge, depths just above their grid line.
-                    ctx.fillStyle = Theme.dim;
+                    // bottom edge, depths just above their grid line. In
+                    // text, not dim: at 10 px on the area under the curve
+                    // or under a clip band dim fell under 4.5:1.
+                    ctx.fillStyle = Theme.text;
                     ctx.font = "10px '" + Theme.uiFamily + "'";
                     for (var tl = 0; tl < timeLabels.length; tl++)
                         ctx.fillText(timeLabels[tl].text, timeLabels[tl].x + 4, height - 4);

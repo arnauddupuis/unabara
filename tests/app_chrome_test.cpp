@@ -1103,6 +1103,35 @@ void AppChromeTest::timelineCurveStaysOutOfTheTimeLabelStrip()
                                 .arg(QColor(line[first - 1]).name(), QColor(line[last + 1]).name(), ground.name())));
         QVERIFY2(!isGround(line[first - 2]) && !isGround(line[last + 2]), "the edge is wider than 1 px");
     }
+
+    // The axis labels (chunk 8) are in Theme.text: in dim the depth labels
+    // on the area under the curve were 3.98-4.10:1 at 10 px, lower under a
+    // clip band. In the depth column (left) and the time strip, the
+    // strongest pixel against the chart ground (a label's core: 10 px text
+    // is antialiased, its exact colour depends on the rasteriser) must be
+    // nearer the text colour than dim.
+    {
+        const QColor text = m_theme->property("text").value<QColor>();
+        const QColor dim = m_theme->property("dim").value<QColor>();
+        const auto dist2 = [](const QColor& a, const QColor& b) {
+            const int dr = a.red() - b.red(), dg = a.green() - b.green(), db = a.blue() - b.blue();
+            return dr * dr + dg * dg + db * db;
+        };
+        const QRect depthColumn(2, 0, 30, plotH);
+        const QRect timeStrip(0, image.height() - 13, image.width(), 13);
+        for (const QRect& r : { depthColumn, timeStrip }) {
+            QColor strongest = ground;
+            for (int y = r.top(); y <= r.bottom(); ++y)
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    const QColor c = image.pixelColor(x, y);
+                    if (contrastRatio(c, ground) > contrastRatio(strongest, ground))
+                        strongest = c;
+                }
+            QVERIFY2(dist2(strongest, text) < dist2(strongest, dim),
+                     qPrintable(QStringLiteral("labels at %1,%2: strongest ink %3 is nearer dim %4 than text %5")
+                                    .arg(r.x()).arg(r.y()).arg(strongest.name(), dim.name(), text.name())));
+        }
+    }
 }
 
 // A log whose samples are all at 0 m (a bench test, a surface interval) has

@@ -3591,7 +3591,8 @@ Item {
     QVERIFY(!rows.at(2)->isEnabled());
 
     // Looks, in every look and scheme: a link (accent) over a dim line, a
-    // dive that cannot be opened in the off colour.
+    // dive that cannot be opened in dim, its detail saying the file is
+    // gone.
     for (const LookStep& step : kLookSteps) {
         setLookAndScheme(QLatin1String(step.look), QLatin1String(step.scheme));
         const QString tag = QLatin1String(step.look) + QLatin1Char('-') + QLatin1String(step.scheme) + QStringLiteral(": ");
@@ -3600,8 +3601,16 @@ Item {
                  qPrintable(tag + QStringLiteral("name")));
         QVERIFY2(hex(namedItem(rows.at(0), QStringLiteral("emptyRecentDetail"))->property("color")) == hex(m_theme->property("dim")),
                  qPrintable(tag + QStringLiteral("detail")));
-        QVERIFY2(hex(namedItem(rows.at(2), QStringLiteral("emptyRecentName"))->property("color")) == hex(m_theme->property("off")),
+        // A dive whose file is gone is information, not a disabled control:
+        // both its lines in dim (>= 4.5:1; in off they were 2.01-2.81).
+        QVERIFY2(hex(namedItem(rows.at(2), QStringLiteral("emptyRecentName"))->property("color")) == hex(m_theme->property("dim")),
                  qPrintable(tag + QStringLiteral("unavailable name")));
+        QVERIFY2(hex(namedItem(rows.at(2), QStringLiteral("emptyRecentDetail"))->property("color")) == hex(m_theme->property("dim")),
+                 qPrintable(tag + QStringLiteral("unavailable detail")));
+        QVERIFY2(contrastRatio(m_theme->property("dim").value<QColor>(), m_theme->property("panel").value<QColor>()) >= 4.5,
+                 qPrintable(tag + QStringLiteral("dim on panel")));
+        QVERIFY2(!namedItem(rows.at(2), QStringLiteral("emptyRecentName"))->property("font").value<QFont>().underline(),
+                 qPrintable(tag + QStringLiteral("unavailable name underlined")));
         const QFont nf = namedItem(rows.at(0), QStringLiteral("emptyRecentName"))->property("font").value<QFont>();
         QVERIFY2(QFontInfo(nf).family() == QLatin1String("DejaVu Sans") && nf.pixelSize() == 13, qPrintable(tag + QStringLiteral("name font")));
     }

@@ -177,7 +177,10 @@ Rectangle {
                                 objectName: "emptyRecentName"
                                 width: parent.width
                                 text: row.modelData.name ? row.modelData.name : qsTr("Unnamed dive")
-                                color: row.available ? Theme.accent : Theme.off
+                                // A dive whose file is gone: information, not
+                                // a disabled control — dim, readable (off was
+                                // 2.01-2.81:1); not the link colour any more.
+                                color: row.available ? Theme.accent : Theme.dim
                                 font.family: Theme.uiFamily
                                 font.pixelSize: Theme.uiPx
                                 font.underline: row.hovered && row.available
@@ -188,7 +191,7 @@ Rectangle {
                                 width: parent.width
                                 text: row.available ? row.modelData.detail
                                                     : qsTr("File not found — %1").arg(row.modelData.detail)
-                                color: row.available ? Theme.dim : Theme.off
+                                color: Theme.dim
                                 font.family: Theme.uiFamily
                                 font.pixelSize: 11
                                 elide: Text.ElideRight

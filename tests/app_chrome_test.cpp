@@ -3668,6 +3668,32 @@ Item {
     }
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
 
+    // Under the pointer (chunk 8) the name is Theme.text, underlined: the
+    // accent on the hover ground was 3.31:1 in blue dark. Pressed too
+    // (a press released outside the row chooses nothing).
+    {
+        QQuickItem* name0 = namedItem(rows.at(0), QStringLiteral("emptyRecentName"));
+        const QPoint over = sceneCenter(rows.at(0)).toPoint();
+        const QPoint away(m_window->width() - 4, m_window->height() - 4);
+        QTest::mouseMove(m_window, over);
+        settle();
+        QVERIFY(rows.at(0)->property("hovered").toBool());
+        QCOMPARE(hex(name0->property("color")), hex(m_theme->property("text")));
+        QVERIFY(name0->property("font").value<QFont>().underline());
+        QTest::mousePress(m_window, Qt::LeftButton, Qt::NoModifier, over);
+        settle();
+        QVERIFY(rows.at(0)->property("down").toBool());
+        QCOMPARE(hex(name0->property("color")), hex(m_theme->property("text")));
+        QTest::mouseMove(m_window, away);
+        QTest::mouseRelease(m_window, Qt::LeftButton, Qt::NoModifier, away);
+        settle();
+        QCOMPARE(hex(name0->property("color")), hex(m_theme->property("accent")));
+        QVERIFY(!name0->property("font").value<QFont>().underline());
+        QVERIFY(scene->property("chosen").toList().isEmpty());
+        m_window->contentItem()->forceActiveFocus();
+        settle();
+    }
+
     // A click asks for that dive; the unavailable one answers nothing.
     QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(rows.at(1)).toPoint());
     settle();

@@ -180,7 +180,11 @@ Rectangle {
                                 // A dive whose file is gone: information, not
                                 // a disabled control — dim, readable (off was
                                 // 2.01-2.81:1); not the link colour any more.
-                                color: row.available ? Theme.accent : Theme.dim
+                                // Under the pointer the text colour (it keeps
+                                // its underline): the accent on the hover
+                                // ground was 3.31:1 in blue dark.
+                                color: !row.available ? Theme.dim
+                                       : row.hovered || row.down ? Theme.text : Theme.accent
                                 font.family: Theme.uiFamily
                                 font.pixelSize: Theme.uiPx
                                 font.underline: row.hovered && row.available

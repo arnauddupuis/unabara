@@ -10,8 +10,9 @@ import UnabaraTheme
 
 ApplicationWindow {
     id: window
-    // The size the window opens at: a 1366 x 768 screen shows it whole
-    // (1024 high, it did not fit there).
+    // The size the window opens at. 720 high is under the height of a
+    // 1366 x 768 screen (1024 was above it): what a panel and a title bar
+    // take there, the window manager has to cut, and it is little.
     width: 1280
     height: 720
     // Below ~946 px the tab-0 canvas strip clips (in the Unabara look, the

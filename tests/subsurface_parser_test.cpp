@@ -309,6 +309,16 @@ private slots:
         QCOMPARE(dives.first()->diveNumber(), 0);
         QCOMPARE(dives.first()->diveName(), QStringLiteral("Dive"));
         qDeleteAll(dives);
+
+        // A number attribute of 0 is no number either (it was "Dive #0").
+        QByteArray zero = noNumber;
+        zero.replace("<dive date=", "<dive number='0' date=");
+        dives = parseXml(zero, -1, err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(dives.size(), 1);
+        QCOMPARE(dives.first()->diveNumber(), 0);
+        QCOMPARE(dives.first()->diveName(), QStringLiteral("Dive"));
+        qDeleteAll(dives);
     }
 
     void malformedXmlReportsError()

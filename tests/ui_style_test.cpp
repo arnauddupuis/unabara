@@ -327,6 +327,7 @@ private slots:
     void hoverAndPressStates();
     void focusRingOnEveryControl();
     void onlyADialogsAcceptButtonShowsTheStrongFocusRing();
+    void keyboardFocusShowsInsideAnAccentFill();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
     void spinBoxClampsATypedNumber();
@@ -1398,6 +1399,12 @@ Item {
         if (at(after, -1.5) != at(before, -1.5))
             return QStringLiteral("%1: the gap between ring and button is %2, was %3")
                 .arg(tag, at(after, -1.5).name(), at(before, -1.5).name());
+        // ...and nothing new inside it: the accept button carries no inner
+        // focus frame (keyboardFocusShowsInsideAnAccentFill's, 2 px in).
+        for (const qreal dx : { 1.5, 2.5, 3.5 })
+            if (at(after, dx) != at(before, dx))
+                return QStringLiteral("%1: %2 px inside the button: %3, was %4")
+                    .arg(tag).arg(dx).arg(at(after, dx).name(), at(before, dx).name());
         return QString();
     };
 
@@ -1446,6 +1453,154 @@ Item {
     clearFocus();
     setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
     QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QStringLiteral("\n"))));
+}
+
+// Keyboard focus on an accent-filled control (a highlighted or checked
+// button, a ticked check box, a checked radio button's dot, the slider's
+// knob) is an inner 1 px frame in textOnAccent, as the segmented switch's
+// current segment draws it: the accent focus edge lies on the accent fill
+// there (1.00:1) and the halo alone was 1.17-1.36:1 (chunk 8 contrast pass).
+// The frame shows with keyboard focus only — never on hover, never after a
+// click — and lies INSIDE the fill (pixels that were the fill before the
+// focus). A dialog's accept button keeps its strong ring and no frame
+// (onlyADialogsAcceptButtonShowsTheStrongFocusRing).
+void UiStyleTest::keyboardFocusShowsInsideAnAccentFill()
+{
+    QVERIFY(requireActiveWindow());
+    QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
+    struct Case { const char* name; const char* shape; };
+    // shape: the property holding the accent-filled shape ("" = the radio's
+    // dot, found as the indicator's visible child).
+    const Case cases[] = {
+        { "probe_highlightedButton", "background" }, { "probe_checkedButton", "background" },
+        { "probe_checkedCheckBox", "indicator" },    { "ratchet_RadioButton", "" },
+        { "ratchet_Slider", "handle" },
+    };
+    const auto shapeOf = [&](QQuickItem* it, const char* shape) -> QQuickItem* {
+        if (*shape)
+            return qobject_cast<QQuickItem*>(it->property(shape).value<QObject*>());
+        auto* ind = qobject_cast<QQuickItem*>(it->property("indicator").value<QObject*>());
+        if (!ind)
+            return nullptr;
+        for (QQuickItem* d : ind->childItems())
+            if (d->isVisible() && d->width() == 8 && !d->property("shown").isValid())
+                return d;
+        return nullptr;
+    };
+    const auto dist2 = [](const QColor& a, const QColor& b) {
+        const int dr = a.red() - b.red(), dg = a.green() - b.green(), db = a.blue() - b.blue();
+        return dr * dr + dg * dg + db * db;
+    };
+    const auto near = [&](const QColor& a, const QColor& b) { return dist2(a, b) <= 24 * 24; };
+    // Pixels of `shape` that were the fill in `rest` and are now the frame
+    // in `shot`: textOnAccent, or — on the round shapes, whose 1 px ring is
+    // antialiased — a pixel gone towards textOnAccent that stands >= 3:1
+    // against the fill it covers. `best`: the highest such contrast.
+    const auto framePixels = [&](const QImage& rest, const QImage& shot, QQuickItem* shape, const QColor& fill,
+                                 const QColor& ink, double* best) {
+        const qreal dpr = shot.devicePixelRatio();
+        const QRectF sr = shape->mapRectToScene(QRectF(0, 0, shape->width(), shape->height()));
+        const QRect r = QRectF(sr.topLeft() * dpr, sr.size() * dpr).toAlignedRect().intersected(shot.rect());
+        int n = 0;
+        for (int y = r.top(); y <= r.bottom(); ++y)
+            for (int x = r.left(); x <= r.right(); ++x) {
+                const QColor before = rest.pixelColor(x, y);
+                const QColor now = shot.pixelColor(x, y);
+                if (near(before, fill)
+                    && (near(now, ink)
+                        || (dist2(now, ink) < dist2(now, fill) && contrast(now, before) >= 3.0))) {
+                    ++n;
+                    if (best)
+                        *best = std::max(*best, contrast(now, before));
+                }
+            }
+        return n;
+    };
+    // Focus and hover changes repaint synchronously on the next grab: no
+    // settle() per step (the slot stays well under a second per palette).
+    const auto quick = [] { QCoreApplication::processEvents(); };
+    QStringList faults;
+    bool first = true;
+    for (const char* look : { "neutral", "unabara" }) {
+        for (const char* scheme : { "light", "dark" }) {
+            setLookAndScheme(QLatin1String(look), QLatin1String(scheme));
+            const QString combo = QLatin1String(look) + QLatin1Char('-') + QLatin1String(scheme);
+            const QColor fill = theme("accent").value<QColor>();
+            const QColor ink = theme("textOnAccent").value<QColor>();
+            moveMouseAway();
+            clearFocus();
+            const QImage rest = m_window->grabWindow();
+            for (const Case& c : cases) {
+                const QString tag = combo + QLatin1Char(' ') + QLatin1String(c.name);
+                QQuickItem* it = item(QLatin1String(c.name));
+                QQuickItem* shape = it ? shapeOf(it, c.shape) : nullptr;
+                if (!shape) {
+                    faults << tag + QStringLiteral(": no control / accent shape");
+                    continue;
+                }
+                const QRectF sr = shape->mapRectToScene(QRectF(0, 0, shape->width(), shape->height()));
+                if (!QRectF(0, 0, m_window->width(), m_window->height()).contains(sr)) {
+                    faults << tag + QStringLiteral(": not inside the window, cannot be grabbed");
+                    continue;
+                }
+                if (first) {
+                    // Mouse focus: no frame (checked in one palette: the
+                    // condition does not depend on the colours).
+                    it->forceActiveFocus(Qt::MouseFocusReason);
+                    quick();
+                    if (it->property("visualFocus").toBool())
+                        faults << tag + QStringLiteral(": visual focus from a mouse focus");
+                    if (const int n = framePixels(rest, m_window->grabWindow(), shape, fill, ink, nullptr))
+                        faults << QStringLiteral("%1: %2 frame pixels with mouse focus").arg(tag).arg(n);
+                    clearFocus();
+                    // Hover: no frame.
+                    QTest::mouseMove(m_window, sceneCenter(shape).toPoint());
+                    quick();
+                    if (const int n = framePixels(rest, m_window->grabWindow(), shape, fill, ink, nullptr))
+                        faults << QStringLiteral("%1: %2 frame pixels under the mouse").arg(tag).arg(n);
+                    QTest::mouseMove(m_window, QPoint(m_window->width() - 4, 8));
+                    quick();
+                }
+                // Keyboard focus: the frame, inside the fill, >= 3:1 on it.
+                it->forceActiveFocus(Qt::TabFocusReason);
+                quick();
+                double best = 0;
+                const int n = framePixels(rest, m_window->grabWindow(), shape, fill, ink, &best);
+                qInfo("%s: %d frame pixels, best %.2f:1 on the fill", qPrintable(tag), n, best);
+                QQuickItem* frame = nullptr;
+                for (QQuickItem* d : descendants(it))
+                    if (d->objectName() == QLatin1String("accentFocusFrame") && d->isVisible())
+                        frame = d;
+                if (!frame || propertyAt(frame, { "border" }, "color").value<QColor>() != ink)
+                    faults << tag + QStringLiteral(": no visible accentFocusFrame in textOnAccent");
+                if (n < 8)
+                    faults << QStringLiteral("%1: %2 frame pixels with keyboard focus (want >= 8)").arg(tag).arg(n);
+                else if (best < 3.0)
+                    faults << QStringLiteral("%1: the frame is %2:1 on the fill").arg(tag).arg(best, 0, 'f', 2);
+            }
+            clearFocus();
+            // A real click on a highlighted button focuses it: no frame.
+            QQuickItem* hb = item(QStringLiteral("probe_highlightedButton"));
+            if (first && hb) {
+                QTest::mouseMove(m_window, sceneCenter(hb).toPoint());
+                quick();
+                const QImage hovered = m_window->grabWindow();
+                QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, sceneCenter(hb).toPoint());
+                quick();
+                if (!hb->hasActiveFocus())
+                    faults << combo + QStringLiteral(": the click did not focus the button");
+                auto* bg = qobject_cast<QQuickItem*>(hb->property("background").value<QObject*>());
+                if (const int n = framePixels(hovered, m_window->grabWindow(), bg,
+                                              theme("accentHover").value<QColor>(), ink, nullptr))
+                    faults << QStringLiteral("%1: %2 frame pixels after a click").arg(combo).arg(n);
+                moveMouseAway();
+                clearFocus();
+            }
+            first = false;
+        }
+    }
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY2(faults.isEmpty(), qPrintable(faults.join(QLatin1Char('\n'))));
 }
 
 // A read-only field is for reading: when its text does not fit it shows the

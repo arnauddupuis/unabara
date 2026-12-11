@@ -204,7 +204,7 @@ ApplicationWindow {
                             anchors.fill: parent
                             spacing: 6
                             CheckBox { objectName: "ratchet_CheckBox"; text: "Unchecked" }
-                            CheckBox { text: "Checked"; checked: true }
+                            CheckBox { objectName: "probe_checkedCheckBox"; text: "Checked"; checked: true }
                             CheckBox { text: "Partial"; tristate: true; checkState: Qt.PartiallyChecked }
                             CheckBox { objectName: "probe_disabledCheckBox"; text: "Disabled"; enabled: false }
                             CheckBox {

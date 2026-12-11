@@ -86,5 +86,19 @@ T.Button {
         // checked buttons (tab 0's alignment segments) the strong ring ran
         // into the neighbours.
         FocusRing { shown: control.visualFocus; strong: control.dialogAccept }
+        // Keyboard focus on an accent fill: the accent edge cannot be seen
+        // there (1.00:1), so a 1 px on-accent frame 2 px inside the fill
+        // shows it, as on the segmented switch's current segment. Not on a
+        // dialog's accept button: its strong ring carries the focus.
+        Rectangle {
+            objectName: "accentFocusFrame"
+            anchors.fill: parent
+            anchors.margins: 2
+            radius: Math.max(0, parent.radius - anchors.margins)
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.textOnAccent
+            visible: control.visualFocus && control.accentFill && control.enabled && !control.dialogAccept
+        }
     }
 }

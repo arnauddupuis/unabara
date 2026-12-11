@@ -47,6 +47,18 @@ T.Slider {
         border.color: Theme.panel
 
         FocusRing { shown: control.visualFocus; baseRadius: 7 }
+        // Keyboard focus: a 1 px on-accent ring 1 px inside the knob's
+        // accent (inside its 2 px panel ring), as on the other accent fills.
+        Rectangle {
+            objectName: "accentFocusFrame"
+            anchors.fill: parent
+            anchors.margins: 3
+            radius: width / 2
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.textOnAccent
+            visible: control.visualFocus && control.enabled
+        }
     }
 
     background: Item {

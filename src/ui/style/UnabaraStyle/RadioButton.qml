@@ -48,6 +48,19 @@ T.RadioButton {
             color: !control.enabled ? Theme.off
                    : control.down ? Theme.accentPressed
                    : control.hovered ? Theme.accentHover : Theme.accent
+
+            // Keyboard focus on a checked button: a 1 px on-accent ring 1 px
+            // inside the dot (the circle's edge is already the accent).
+            Rectangle {
+                objectName: "accentFocusFrame"
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: width / 2
+                color: "transparent"
+                border.width: 1
+                border.color: Theme.textOnAccent
+                visible: control.visualFocus && control.enabled
+            }
         }
 
         FocusRing { shown: control.visualFocus; baseRadius: 8 }

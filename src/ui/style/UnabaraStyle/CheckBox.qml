@@ -64,6 +64,18 @@ T.CheckBox {
         }
 
         FocusRing { shown: control.visualFocus; baseRadius: 3 }
+        // Keyboard focus on a ticked box: a 1 px on-accent frame 2 px
+        // inside the accent fill (the accent edge cannot be seen on it).
+        Rectangle {
+            objectName: "accentFocusFrame"
+            anchors.fill: parent
+            anchors.margins: 2
+            radius: 1
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.textOnAccent
+            visible: control.visualFocus && control.ticked && control.enabled
+        }
     }
 
     contentItem: Text {

@@ -173,6 +173,15 @@ QtObject {
     // the #ff3030 chrome itself (3.43); the same in every look and scheme,
     // like the chrome it goes with (chunk 8, pass8/chrome_sweep.py).
     readonly property color chromeShade: "#99000000"
+    // The Cells list's override badges (custom font / colour / shadow):
+    // the canvas dots' cyan / magenta / orange in dark; in light, darker
+    // shades of the same hues, >= 3:1 on the panel, a hovered row and a
+    // selected row (they were 1.19 / 2.98 / 1.88 on the light panel).
+    // The canvas dots themselves sit on template art and keep the pure
+    // colours (with a chromeShade ring).
+    readonly property color badgeFont: dark ? "#00ffff" : "#008b8b"
+    readonly property color badgeColor: dark ? "#ff00ff" : "#d000d0"
+    readonly property color badgeShadow: dark ? "#ffa500" : "#b07000"
 
     // ── type ─────────────────────────────────────────────────────────────
     readonly property string uiFamily: "DejaVu Sans"

@@ -668,6 +668,12 @@ void UiStyleTest::liveSwitch()
         return;
     QCOMPARE(hex(theme("textOnAccent")), QLatin1String(e.textOnAccent));
     const bool dark = scheme == QLatin1String("dark");
+    // The Cells list's override badges (custom font / colour / shadow):
+    // the canvas dots' cyan / magenta / orange in dark, darker shades of
+    // them in light (chunk 8: >= 3:1 on the panel and its rows).
+    QCOMPARE(hex(theme("badgeFont")), dark ? QStringLiteral("#00ffff") : QStringLiteral("#008b8b"));
+    QCOMPARE(hex(theme("badgeColor")), dark ? QStringLiteral("#ff00ff") : QStringLiteral("#d000d0"));
+    QCOMPARE(hex(theme("badgeShadow")), dark ? QStringLiteral("#ffa500") : QStringLiteral("#b07000"));
     const QHash<QString, QString> meaning = {
         { QStringLiteral("video"), QStringLiteral("#ff8c00") },
         { QStringLiteral("warn"), QStringLiteral("#e0a030") },
@@ -903,6 +909,8 @@ static double contrast(const QColor& a, const QColor& b)
 //    body and dim text on the panel, the window and a field: 4.5:1.
 void UiStyleTest::tokensMeetTheContrastTargets()
 {
+    // `ground` may be "a|b": b composited over a (a translucent token over
+    // an opaque one, as a selected row's tint over the panel).
     struct Pair { const char* fg; const char* ground; double target; };
     static const Pair pairs[] = {
         { "ctlBorder", "panel", 3.0 },         { "ctlBorder", "bg", 3.0 },
@@ -913,13 +921,33 @@ void UiStyleTest::tokensMeetTheContrastTargets()
         { "text", "panel", 4.5 },              { "text", "bg", 4.5 },          { "text", "sunken", 4.5 },
         { "text", "ctl", 4.5 },                { "text", "ctlHover", 4.5 },    { "text", "ctlPressed", 4.5 },
         { "dim", "panel", 4.5 },               { "dim", "bg", 4.5 },           { "dim", "sunken", 4.5 },
+        // The Cells list's override badges: on the panel, a hovered row
+        // and a selected row (tint over the panel).
+        { "badgeFont", "panel", 3.0 },  { "badgeFont", "ctlHover", 3.0 },  { "badgeFont", "panel|tint", 3.0 },
+        { "badgeColor", "panel", 3.0 }, { "badgeColor", "ctlHover", 3.0 }, { "badgeColor", "panel|tint", 3.0 },
+        { "badgeShadow", "panel", 3.0 }, { "badgeShadow", "ctlHover", 3.0 }, { "badgeShadow", "panel|tint", 3.0 },
+    };
+    const auto colourOf = [&](const char* expr) {
+        const QStringList parts = QString::fromLatin1(expr).split(QLatin1Char('|'));
+        QColor out = theme(parts.first().toLatin1().constData()).value<QColor>();
+        for (int i = 1; i < parts.size(); ++i) {
+            const QColor top = theme(parts.at(i).toLatin1().constData()).value<QColor>();
+            const double a = top.alphaF();
+            out = QColor::fromRgbF(top.redF() * a + out.redF() * (1 - a), top.greenF() * a + out.greenF() * (1 - a),
+                                   top.blueF() * a + out.blueF() * (1 - a));
+        }
+        return out;
     };
     QStringList failures;
     for (const char* look : { "neutral", "unabara" }) {
         for (const char* scheme : { "light", "dark" }) {
             setLookAndScheme(QLatin1String(look), QLatin1String(scheme));
             for (const Pair& p : pairs) {
-                const double ratio = contrast(theme(p.fg).value<QColor>(), theme(p.ground).value<QColor>());
+                if (!theme(p.fg).isValid()) {
+                    failures << QStringLiteral("no token %1").arg(QLatin1String(p.fg));
+                    continue;
+                }
+                const double ratio = contrast(theme(p.fg).value<QColor>(), colourOf(p.ground));
                 if (ratio < p.target)
                     failures << QStringLiteral("%1 %2: %3 on %4 is %5:1, under %6")
                                     .arg(QLatin1String(look), QLatin1String(scheme), QLatin1String(p.fg), QLatin1String(p.ground))

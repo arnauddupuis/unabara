@@ -212,12 +212,6 @@ const Allowed kAllowed[] = {
     { "InteractiveOverlayPreview.qml", "Qt.rgba(1, 1, 1, 0.3)", 1, "edit chrome over template art: snap grid lines" },
     { "InteractiveOverlayPreview.qml", "Qt.rgba(1, 215 / 255, 0, 0.9)", 1, "edit chrome over template art: centre alignment guide (gold)" },
     { "InteractiveOverlayPreview.qml", "Qt.rgba(0, 1, 1, 0.9)", 1, "edit chrome over template art: edge alignment guide (cyan)" },
-    // The Cells list's override badges repeat the canvas cell dots (same
-    // colours, same meaning); a Theme.dim ring keeps them visible on a
-    // light panel.
-    { "CellsPanel.qml", "\"cyan\"", 1, "the canvas dots' colours: custom-font badge" },
-    { "CellsPanel.qml", "\"magenta\"", 1, "the canvas dots' colours: custom-colour badge" },
-    { "CellsPanel.qml", "\"orange\"", 1, "the canvas dots' colours: custom-shadow badge" },
     // The profile colours shown (and handed to the colour dialog) while
     // there is no generator: user data, not chrome.
     { "ProfileEditor.qml", "\"black\"", 2, "user colour fallback: background colour without a generator" },
@@ -4519,6 +4513,11 @@ void AppChromeTest::cellsListSelectionKeepsTheEyeBox()
             QObject* border = badge->property("border").value<QObject*>();
             QVERIFY2(border->property("width").toReal() == 1.0 && hex(border->property("color")) == hex(m_theme->property("dim")),
                      qPrintable(tag + QStringLiteral("badge ring")));
+            // Chunk 8: the badge reads >= 3:1 on the selected row.
+            const QColor badgeInk = badge->property("color").value<QColor>();
+            QVERIFY2(contrastRatio(badgeInk, selectedGround) >= 3.0,
+                     qPrintable(tag + QStringLiteral("badge %1 on the selected row %2: %3:1").arg(badgeInk.name(), selectedGround.name())
+                                          .arg(contrastRatio(badgeInk, selectedGround), 0, 'f', 2)));
         }
         // Hovered (not selected): ctlHover, no bar, unlike the selected row.
         QTest::mouseMove(m_window, sceneCenter(time).toPoint() + QPoint(60, 1));
@@ -4629,6 +4628,23 @@ void AppChromeTest::cellsListBadgesFollowACellOverride()
     QMetaObject::invokeMethod(generator, "cellLayoutChanged");
     settle();
     QCOMPARE(shown(), 3);
+    // Their colours are the badge tokens (darker shades in light: the
+    // canvas dots' cyan / magenta / orange were 1.19-2.98:1 on a light
+    // panel), >= 3:1 on the panel in both schemes.
+    for (const char* scheme : { "light", "dark" }) {
+        setLookAndScheme(QStringLiteral("unabara"), QLatin1String(scheme));
+        QStringList want;
+        for (const char* token : { "badgeFont", "badgeColor", "badgeShadow" })
+            want << hex(m_theme->property(token));
+        QStringList got;
+        for (QQuickItem* badge : namedItems(depth, QStringLiteral("cellRowBadge")))
+            got << hex(badge->property("color"));
+        QCOMPARE(got, want);
+        for (const QString& c : got)
+            QVERIFY2(contrastRatio(QColor(c), m_theme->property("panel").value<QColor>()) >= 3.0,
+                     qPrintable(QLatin1String(scheme) + QLatin1Char(' ') + c));
+    }
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
     // ... and back (the reset invokables emit cellsChanged).
     quiet.setProperty(QStringLiteral("customId"), QString());
     QMetaObject::invokeMethod(generator, "cellsChanged");

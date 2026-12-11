@@ -177,15 +177,18 @@ ColumnLayout {
                 color: row.fieldVisible ? Theme.text : Theme.dim
             }
 
-            // Override badges — same colors as the canvas corner dots
+            // Override badges — the canvas corner dots' colours (darker
+            // shades in light: Theme.badge*). The colour is read in the
+            // delegate, not put in the model: a theme switch must not
+            // rebuild the model (and with it the delegates).
             Repeater {
                 model: [
-                    { color: "cyan",    tip: qsTr("Custom font"),
+                    { kind: "font",   tip: qsTr("Custom font"),
                       has: function(g, id) { return g.getCellHasCustomFont(id) } },
-                    { color: "magenta", tip: qsTr("Custom color"),
+                    { kind: "color",  tip: qsTr("Custom color"),
                       has: function(g, id) { return g.getCellHasCustomLabelColor(id)
                                                  || g.getCellHasCustomValueColor(id) } },
-                    { color: "orange",  tip: qsTr("Custom shadow"),
+                    { kind: "shadow", tip: qsTr("Custom shadow"),
                       has: function(g, id) { return g.getCellHasCustomShadow(id) } }
                 ]
                 delegate: Rectangle {
@@ -193,7 +196,8 @@ ColumnLayout {
                     width: 8
                     height: 8
                     radius: 4
-                    color: modelData.color
+                    color: modelData.kind === "font" ? Theme.badgeFont
+                           : modelData.kind === "color" ? Theme.badgeColor : Theme.badgeShadow
                     border.width: 1
                     border.color: Theme.dim
                     visible: {

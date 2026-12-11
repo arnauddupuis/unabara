@@ -560,6 +560,20 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
         sink->forceActiveFocus();
         settle();
         expect(QLatin1String(b.key) + QStringLiteral(" 12 focus loss"), { key + QStringLiteral("12") });
+        // A number longer than the limit keeps every typed digit and
+        // clamps (the style's validator; "100" stopped at "10" and was
+        // stored as 10).
+        typeInto(box, QStringLiteral("100"));
+        QCOMPARE(box->property("contentItem").value<QQuickItem*>()->property("text").toString(), QStringLiteral("100"));
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" 100 Return"), { key + QStringLiteral("60") });
+        QCOMPARE(box->property("value").toInt(), 60);
+        QCOMPARE(box->property("contentItem").value<QQuickItem*>()->property("text").toString(), QStringLiteral("60"));
+        typeInto(box, QStringLiteral("12"));
+        QTest::keyClick(m_window, Qt::Key_Return);
+        settle();
+        expect(QLatin1String(b.key) + QStringLiteral(" 12 Return"), { key + QStringLiteral("12") });
     }
 
     // The codec combo writes the codec's NAME; the quality combo its tier id.

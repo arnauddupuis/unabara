@@ -22,6 +22,9 @@ import UnabaraTheme
 //    file that does must be listed in ui_style_test's
 //    appSitesLeaveTheWheelOff).
 //  - `live` stays false: no commit while typing.
+//  - The validator does not bound the typed number by from / to (see it
+//    below): the commit clamps. A site with its own validator (a
+//    non-identity box) keeps it.
 T.SpinBox {
     id: control
 
@@ -50,10 +53,17 @@ T.SpinBox {
     leftPadding: control.mirrored ? control.arrowsWidth + 6 : 8
     rightPadding: control.mirrored ? 8 : control.arrowsWidth + 6
 
+    // Any whole number of up to nine digits may be typed (a longer one
+    // stops at nine, far beyond any range); the template's commit clamps it
+    // to from..to and the field then shows what is stored. Bounded by
+    // from / to, Qt's IntValidator REFUSED the keystroke that made a number
+    // longer than the limit: "100" in a 1-60 box stopped at "10" and was
+    // committed as such. The sign follows the range: a box without negative
+    // values takes no minus sign (a lone "-" would commit as 0).
     validator: IntValidator {
         locale: control.locale.name
-        bottom: Math.min(control.from, control.to)
-        top: Math.max(control.from, control.to)
+        bottom: Math.min(control.from, control.to) < 0 ? -999999999 : 0
+        top: Math.max(control.from, control.to) > 0 ? 999999999 : 0
     }
 
     textFromValue: function(value, locale) {

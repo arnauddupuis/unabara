@@ -328,6 +328,7 @@ private slots:
     void onlyADialogsAcceptButtonShowsTheStrongFocusRing();
     void spinBoxKeyboardCommits();
     void spinBoxDefaultsAndSiteOverrides();
+    void spinBoxClampsATypedNumber();
     void wheelScrollsNeverSteps();
     void appSitesLeaveTheWheelOff();
     void mainTabsAreContentWidth();
@@ -1712,6 +1713,102 @@ void UiStyleTest::spinBoxKeyboardCommits()
     QVERIFY(scrollToTop(QStringLiteral("probe_pageScroll")));
 
     m_window->setProperty("mappedBacking", 200);
+    moveMouseAway();
+    clearFocus();
+}
+
+// Any whole number may be typed into a SpinBox; the commit clamps it to the
+// nearest limit, and the field then shows what is stored. Bounded by
+// from / to, Qt's IntValidator refused the keystroke that made a number
+// longer than the limit: "10000" in a 0-5000 box stopped at "1000" and was
+// committed as such ("100" in a 1-60 box gave 10, not 60).
+void UiStyleTest::spinBoxClampsATypedNumber()
+{
+    setLookAndScheme(QStringLiteral("unabara"), QStringLiteral("dark"));
+    QVERIFY(requireActiveWindow());
+    QQuickItem* spin = item(QStringLiteral("probe_spinThousands")); // 0..5000, shows 1920
+    QQuickItem* plain = item(QStringLiteral("ratchet_SpinBox"));    // 0..100, shows 42
+    QVERIFY(spin && plain);
+    const auto fieldText = [&](QQuickItem* box) { return propertyAt(box, { "contentItem" }, "text").toString(); };
+    const auto value = [&](QQuickItem* box) { return box->property("value").toInt(); };
+    const auto commit = [&](QQuickItem* box, const QString& text, Qt::Key key = Qt::Key_Return) {
+        typeInto(box, text);
+        QTest::keyClick(m_window, key);
+        settle();
+    };
+    QCOMPARE(value(spin), 1920);
+    QCOMPARE(value(plain), 42);
+    QSignalSpy modified(spin, SIGNAL(valueModified()));
+
+    // Every digit typed is kept, and nothing is committed while typing...
+    typeInto(spin, QStringLiteral("10000"));
+    QCOMPARE(fieldText(spin), QStringLiteral("10000"));
+    QCOMPARE(value(spin), 1920);
+    QCOMPARE(modified.count(), 0);
+    // ...Return clamps to the upper limit, once, and the field shows it.
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QCOMPARE(value(spin), 5000);
+    QCOMPARE(modified.count(), 1);
+    QCOMPARE(spin->property("displayText").toString(), QStringLiteral("5000"));
+    QCOMPARE(fieldText(spin), QStringLiteral("5000"));
+    // Already at the limit: the value does not move, the field still goes
+    // back to what is stored (Return, then focus loss).
+    commit(spin, QStringLiteral("99999"));
+    QCOMPARE(value(spin), 5000);
+    QCOMPARE(fieldText(spin), QStringLiteral("5000"));
+    commit(spin, QStringLiteral("123456789"), Qt::Key_Tab);
+    QCOMPARE(value(spin), 5000);
+    QCOMPARE(fieldText(spin), QStringLiteral("5000"));
+    // Nine digits at most (the value is an int): a longer number stops
+    // there, far beyond any range, and still clamps.
+    commit(spin, QStringLiteral("1920"));
+    QCOMPARE(value(spin), 1920);
+    typeInto(spin, QStringLiteral("12345678901"));
+    QCOMPARE(fieldText(spin), QStringLiteral("123456789"));
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QCOMPARE(value(spin), 5000);
+    // An arrow key steps from the stored value; text typed and not yet
+    // committed is dropped (as before).
+    commit(spin, QStringLiteral("1920"));
+    typeInto(spin, QStringLiteral("10000"));
+    QTest::keyClick(m_window, Qt::Key_Up);
+    settle();
+    QCOMPARE(value(spin), 1921);
+    QCOMPARE(fieldText(spin), QStringLiteral("1921"));
+    // A value set from outside still shows after a clamped entry: the
+    // field's text binding is alive.
+    commit(spin, QStringLiteral("10000"));
+    QCOMPARE(value(spin), 5000);
+    spin->setProperty("value", 7);
+    settle();
+    QCOMPARE(fieldText(spin), QStringLiteral("7"));
+    spin->setProperty("value", 1920);
+    settle();
+    QCOMPARE(fieldText(spin), QStringLiteral("1920"));
+
+    // A range without negative values takes no minus sign (as before): a
+    // lone "-" is not typed at all, "-5" is 5.
+    typeInto(plain, QStringLiteral("-"));
+    QCOMPARE(fieldText(plain), QStringLiteral("42"));
+    commit(plain, QStringLiteral("-5"));
+    QCOMPARE(value(plain), 5);
+    QCOMPARE(fieldText(plain), QStringLiteral("5"));
+    // An emptied field commits the lower limit (as before).
+    typeInto(plain, QStringLiteral("7"));
+    QTest::keyClick(m_window, Qt::Key_Backspace);
+    settle();
+    QCOMPARE(fieldText(plain), QString());
+    QTest::keyClick(m_window, Qt::Key_Return);
+    settle();
+    QCOMPARE(value(plain), 0);
+    QCOMPARE(fieldText(plain), QStringLiteral("0"));
+    commit(plain, QStringLiteral("250"));
+    QCOMPARE(value(plain), 100);
+    commit(plain, QStringLiteral("42"));
+    QCOMPARE(value(plain), 42);
+
     moveMouseAway();
     clearFocus();
 }

@@ -222,20 +222,10 @@ Item {
                         editable: true
                         Layout.maximumHeight: 28
                         // Any whole number of up to nine digits may be
-                        // typed (a longer one stops at nine, still beyond
-                        // the range); commitText() clamps it to from..to.
-                        // Bounded by from / to (the style's), Qt's
-                        // IntValidator REFUSED the keystroke that made a
-                        // negative number longer than the bottom ("-18001"
-                        // stopped at "-1800", committed as such) and left a
-                        // too large positive one not acceptable (Return did
-                        // not commit it; the field showed the clamped
-                        // value anyway).
-                        validator: IntValidator {
-                            locale: videoOffsetSpinBox.locale.name
-                            bottom: -999999999
-                            top: 999999999
-                        }
+                        // typed: the style's validator does not bound it
+                        // by from / to (a bounded one refused the keystroke
+                        // that made "-18001" of "-1800", committed as
+                        // such); commitText() clamps it to from..to.
 
                         // Every style's contentItem is a TextInput (the KDE
                         // style's T.TextField derives from it).

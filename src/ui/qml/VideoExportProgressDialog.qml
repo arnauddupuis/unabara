@@ -65,17 +65,19 @@ Dialog {
                 anchors.fill: parent
                 value: videoExportProgressDialog.value / 100
                 
-                // Add a pulse animation to indicate activity
+                // A pulse travelling over the bar: the sign of activity
+                // while the bar has not moved yet (FFmpeg starting, the
+                // first frames of a long export). Once the bar moves and
+                // the frame counts run, they show it and the pulse goes.
                 Rectangle {
                     id: pulseAnimation
                     width: Math.min(30, exportProgressBar.width / 10) // Make width proportional but not too wide
                     height: Math.min(4, parent.height * 0.5)
                     radius: height / 2 // Rounded corners to match progress bar
-                    // Theme.text: it shows on the bar's track and on its
-                    // fill, in light and dark (white at 25 % vanished on
-                    // the light tracks).
+                    // Theme.text: it shows on the bar's track, in light
+                    // and dark (white at 25 % vanished on the light tracks).
                     color: Theme.text
-                    visible: parent.value > 0 && parent.value < 1.0
+                    visible: videoExportProgressDialog.value <= 0
                     y: (parent.height - height) / 2
 
                     // ...and a 1 px Theme.textOnAccent edge just outside it:

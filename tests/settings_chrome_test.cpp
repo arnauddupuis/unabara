@@ -1367,8 +1367,9 @@ void SettingsChromeTest::exportProgressDialogKeepsItsContract()
 
 // The video-export progress: 500 wide, as tall as its content; status, bar,
 // percentage and the batch line follow their properties (the batch line
-// only while a batch runs); the pulse only while 0 < value < 100; Cancel
-// rejects; Escape and a click outside do nothing.
+// only while a batch runs); the pulse only while the bar has not moved yet
+// (value 0: once the bar moves and the frame counts run, they show the
+// activity); Cancel rejects; Escape and a click outside do nothing.
 void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
 {
     setLookAndScheme(QStringLiteral("deepblue"), QStringLiteral("light"));
@@ -1394,14 +1395,29 @@ void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
         if (it->inherits("QQuickRectangle"))
             pulse = it;
     QVERIFY2(pulse, "no pulse on the bar");
-    QVERIFY(!pulse->isVisible());
+    QVERIFY2(pulse->isVisible(), "no pulse while the bar has not moved yet");
+    {
+        bool running = false;
+        for (QObject* o : pulse->findChildren<QObject*>())
+            if (o->inherits("QQuickSequentialAnimation"))
+                running = o->property("running").toBool();
+        QVERIFY2(running, "the pulse does not travel at 0 %");
+    }
+    dialog->setProperty("value", 1);
+    settle();
+    QVERIFY2(!pulse->isVisible(), "the pulse is still shown once the bar moves");
+    dialog->setProperty("value", 0);   // the next clip of a batch starts again at 0
+    settle();
+    QVERIFY2(pulse->isVisible(), "no pulse when the next run starts at 0 %");
     dialog->setProperty("value", 42);
     dialog->setProperty("statusText", QStringLiteral("Encoding frame 126 of 300"));
     settle();
     QCOMPARE(bar->property("value").toReal(), 0.42);
     QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Progress: 42%")));
     QVERIFY(withText(content, "QQuickLabel", QStringLiteral("Encoding frame 126 of 300")));
-    QVERIFY2(pulse->isVisible(), "no pulse while the export runs");
+    QVERIFY2(!pulse->isVisible(), "the pulse is still shown while the bar moves");
+    dialog->setProperty("value", 0);
+    settle();
     // Two tones (chunk 8): the Theme.text core alone was 1.78-2.82:1 on the
     // accent fill; a 1 px Theme.textOnAccent edge just outside it reads
     // there. On the track AND on the fill one tone reads >= 3:1, in the
@@ -2922,8 +2938,7 @@ void SettingsChromeTest::pulseTrackFlashAndVeilFollowTheTheme()
     QScopedPointer<QQuickItem> progressScene;
     QObject* progress = createDialog("VideoExportProgressDialog", progressScene);
     QVERIFY(progress);
-    progress->setProperty("value", 42);
-    QVERIFY(openDialog(progress));
+    QVERIFY(openDialog(progress));   // at 0 %: the pulse shows
     QQuickItem* bar = firstOfClass(progress->property("contentItem").value<QQuickItem*>(), "QQuickProgressBar");
     QVERIFY(bar);
     QQuickItem* pulse = nullptr;

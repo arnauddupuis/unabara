@@ -84,16 +84,21 @@ QString FfmpegInfo::summaryText() const
     return tr("FFmpeg %1 — %2").arg(m_info.version, m_info.path);
 }
 
-QString FfmpegInfo::capabilitiesText() const
+QVariantList FfmpegInfo::capabilities() const
 {
     if (!m_ready || m_info.path.isEmpty())
-        return QString();
-    const auto mark = [](bool present) {
-        return present ? QStringLiteral("✓") : QStringLiteral("✗");
+        return QVariantList();
+    return capabilityList(m_info.h264, m_info.hevc, m_info.prores, m_info.vp9);
+}
+
+QVariantList FfmpegInfo::capabilityList(bool h264, bool hevc, bool prores, bool vp9)
+{
+    const auto entry = [](const QString& name, bool present) {
+        return QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("present"), present}};
     };
-    return QStringLiteral("h264 %1   hevc %2   prores %3   vp9 %4")
-        .arg(mark(m_info.h264), mark(m_info.hevc),
-             mark(m_info.prores), mark(m_info.vp9));
+    return {entry(QStringLiteral("h264"), h264), entry(QStringLiteral("hevc"), hevc),
+            entry(QStringLiteral("prores"), prores), entry(QStringLiteral("vp9"), vp9)};
 }
 
 QStringList FfmpegInfo::allCodecIds()

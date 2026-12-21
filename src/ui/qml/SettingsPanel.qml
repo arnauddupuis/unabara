@@ -480,13 +480,42 @@ Item {
                         text: ffmpegInfo.summaryText
                     }
 
-                    Label {
+                    // The encoders this FFmpeg has: each name, then a
+                    // green tick or a red cross. The mark is an icon, not
+                    // text: Theme.badText is under 4.5:1 on the dark
+                    // grounds and passes the 3:1 an icon needs; and the
+                    // drawing says it without the colour.
+                    Row {
+                        objectName: "ffmpegCapabilities"
                         visible: ffmpegInfo.available
-                        text: ffmpegInfo.capabilitiesText
-                        objectName: "settingsReadout"
-                        font.family: Theme.numFamily
-                        font.pixelSize: Theme.numPx
-                        color: Theme.dim
+                        spacing: 18
+
+                        Repeater {
+                            model: ffmpegInfo.capabilities
+
+                            Row {
+                                id: capability
+                                required property var modelData
+                                spacing: 5
+
+                                Label {
+                                    id: capabilityName
+                                    objectName: "settingsReadout"
+                                    text: capability.modelData.name
+                                    font.family: Theme.numFamily
+                                    font.pixelSize: Theme.numPx
+                                    color: Theme.dim
+                                }
+
+                                UIcon {
+                                    objectName: "codecMark"
+                                    anchors.verticalCenter: capabilityName.verticalCenter
+                                    name: capability.modelData.present ? "check" : "close"
+                                    size: 12
+                                    color: capability.modelData.present ? Theme.okText : Theme.badText
+                                }
+                            }
+                        }
                     }
 
                     Rectangle { objectName: "settingsRule"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }

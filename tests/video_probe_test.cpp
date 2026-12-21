@@ -9,6 +9,7 @@
 
 #include <QtTest>
 
+#include "include/core/ffmpeg_info.h"
 #include "include/core/ffmpeg_probe.h"
 #include "include/core/video_clip.h"
 #include "include/core/video_probe.h"
@@ -172,6 +173,7 @@ private slots:
     void ffmpegFilterListing_data();
     void ffmpegFilterListing();
     void ffmpegEncoderListing();
+    void ffmpegCapabilityList();
     void degenerateNominalRate_data();
     void degenerateNominalRate();
     void nominalFromAverage_data();
@@ -452,6 +454,31 @@ void VideoProbeTest::ffmpegFilterListing()
         QStringLiteral("overlay"), QStringLiteral("colorchannelmixer"),
         QStringLiteral("nullsink"), QStringLiteral("color")};
     QCOMPARE(filters, expected);
+}
+
+// The Settings tab's encoder marks: one {name, present} entry per export
+// codec, always the four of them in the order the row shows — an absent
+// encoder is an entry with present = false (the row draws its cross), not
+// a missing one.
+void VideoProbeTest::ffmpegCapabilityList()
+{
+    const QVariantList list = FfmpegInfo::capabilityList(true, false, true, false);
+    QCOMPARE(list.size(), 4);
+    const QStringList names = { QStringLiteral("h264"), QStringLiteral("hevc"),
+                                QStringLiteral("prores"), QStringLiteral("vp9") };
+    const QList<bool> present = { true, false, true, false };
+    for (int i = 0; i < 4; ++i) {
+        const QVariantMap entry = list.at(i).toMap();
+        QCOMPARE(entry.size(), 2);
+        QCOMPARE(entry.value(QStringLiteral("name")).toString(), names.at(i));
+        QCOMPARE(entry.value(QStringLiteral("present")).typeId(), int(QMetaType::Bool));
+        QCOMPARE(entry.value(QStringLiteral("present")).toBool(), present.at(i));
+    }
+    // The same ids as the codec list, whatever its order.
+    QStringList sorted = names, ids = FfmpegInfo::allCodecIds();
+    sorted.sort();
+    ids.sort();
+    QCOMPARE(sorted, ids);
 }
 
 void VideoProbeTest::ffmpegEncoderListing()

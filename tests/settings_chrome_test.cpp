@@ -194,13 +194,14 @@ QtObject {
 }
 )QML";
 
-// `ffmpegInfo`: the FFmpeg row's texts and the codec list (FfmpegInfo's
-// order: vp9, prores, h264, hevc).
+// `ffmpegInfo`: the FFmpeg row's text, its encoder marks (one absent: hevc)
+// and the codec list (FfmpegInfo's order: vp9, prores, h264, hevc).
 const char kFfmpegInfoStub[] = R"QML(import QtQuick
 QtObject {
     property bool available: true
     property string summaryText: "FFmpeg 8.1.2"
-    property string capabilitiesText: "vp9 prores h264 hevc"
+    property var capabilities: [ { name: "h264", present: true }, { name: "hevc", present: false },
+                                 { name: "prores", present: true }, { name: "vp9", present: true } ]
     property var availableCodecs: ["vp9", "prores", "h264", "hevc"]
 }
 )QML";
@@ -2574,13 +2575,48 @@ void SettingsChromeTest::settingsLookFollowsTheTheme()
                                     .arg(fontOf(h).family(), h->property("color").value<QColor>().name())));
         }
         const QList<QQuickItem*> readouts = namedItems(panel, QStringLiteral("settingsReadout"));
-        QCOMPARE(readouts.size(), 3);   // two camera offsets, the FFmpeg encoders
+        QCOMPARE(readouts.size(), 6);   // two camera offsets, the four FFmpeg encoder names
         for (QQuickItem* r : readouts) {
             QVERIFY2(fontOf(r).family() == m_theme->property("numFamily").toString()
                          && fontOf(r).pixelSize() == m_theme->property("numPx").toInt()
                          && r->property("color").value<QColor>() == dim,
                      qPrintable(combo + QStringLiteral(": readout \"%1\": %2 %3 px").arg(r->property("text").toString(), fontOf(r).family())
                                     .arg(fontOf(r).pixelSize())));
+        }
+        // The FFmpeg encoders: each name (a dim readout) is followed by its
+        // mark — a tick in the "ok" colour for an encoder this FFmpeg has,
+        // a cross in the "bad" colour for one it lacks. The mark is an icon
+        // (3:1 on the Settings ground; the red is under 4.5:1 in the dark
+        // palettes) and its drawing says it without the colour.
+        {
+            QQuickItem* row = namedItem(panel, QStringLiteral("ffmpegCapabilities"));
+            QVERIFY2(row && row->isVisible(), "no encoder row in the FFmpeg group");
+            const QList<QQuickItem*> marks = namedItems(row, QStringLiteral("codecMark"));
+            const QList<QQuickItem*> names = namedItems(row, QStringLiteral("settingsReadout"));
+            QCOMPARE(marks.size(), 4);
+            QCOMPARE(names.size(), 4);
+            const QColor ground = m_theme->property("bg").value<QColor>();
+            const char* const expected[] = { "h264", "hevc", "prores", "vp9" };
+            for (int i = 0; i < 4; ++i) {
+                const bool present = i != 1;   // the stub's FFmpeg lacks hevc
+                QCOMPARE(names.at(i)->property("text").toString(), QLatin1String(expected[i]));
+                QQuickItem* mark = marks.at(i);
+                QCOMPARE(mark->parentItem(), names.at(i)->parentItem());
+                QVERIFY2(mark->x() > names.at(i)->x(), "a mark is not after its encoder's name");
+                QCOMPARE(mark->property("name").toString(), present ? QStringLiteral("check") : QStringLiteral("close"));
+                const QColor ink = mark->property("color").value<QColor>();
+                QVERIFY2(ink == m_theme->property(present ? "okText" : "badText").value<QColor>(),
+                         qPrintable(combo + QStringLiteral(": the %1 mark is %2").arg(QLatin1String(expected[i]), ink.name())));
+                QVERIFY2(contrastRatio(ink, ground) >= 3.0,
+                         qPrintable(combo + QStringLiteral(": the %1 mark is %2:1 on the Settings ground")
+                                        .arg(QLatin1String(expected[i])).arg(contrastRatio(ink, ground))));
+                // The mark sits on the name's line.
+                const qreal nameMid = names.at(i)->y() + names.at(i)->height() / 2;
+                const qreal markMid = mark->y() + mark->height() / 2;
+                QVERIFY2(qAbs(nameMid - markMid) <= 1.5,
+                         qPrintable(combo + QStringLiteral(": the %1 mark is %2 px off its name's middle")
+                                        .arg(QLatin1String(expected[i])).arg(markMid - nameMid)));
+            }
         }
         const QList<QQuickItem*> rules = namedItems(panel, QStringLiteral("settingsRule"));
         QCOMPARE(rules.size(), 2);

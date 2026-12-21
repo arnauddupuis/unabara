@@ -98,6 +98,22 @@ jobs:
         name: unabara-linux-flatpak-${{ needs.determine-version.outputs.version }}
         path: ${{ env.APP_ID }}_${{ needs.determine-version.outputs.version }}.flatpak
 
+    # Nothing above STARTS the app: a QML module, a plugin, a font or a style
+    # file missing from the package showed only on a tester's machine. Each
+    # job starts what it has just built, once, as a first run, and fails on
+    # an exit during start-up, a QML error line or a missing "UI style" line
+    # (tests/boot_smoke.py, package mode). After the artifact upload: a red
+    # check still leaves the package to look at; before the release upload:
+    # a package that does not start is not published.
+    # Here: inside the sandbox, without a display (the runtime has Qt's
+    # "offscreen" platform). The variables are set INSIDE the sandbox.
+    - name: Start the packaged app
+      timeout-minutes: 5
+      run: |
+        python3 tests/boot_smoke.py --packaged \
+          flatpak-builder --run build-dir packaging/flatpak/org.unabara.unabara.yml \
+          env QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 unabara
+
     - name: Upload to Release
       if: github.event_name == 'release'
       uses: svenstaro/upload-release-action@v2
@@ -213,6 +229,23 @@ jobs:
       with:
         name: unabara-windows-${{ needs.determine-version.outputs.version }}
         path: ${{github.workspace}}/build/unabara-windows-${{ needs.determine-version.outputs.version }}
+
+    # See the Flatpak job. Here the package has one platform plugin
+    # (qwindows): the app opens a real window on the runner's desktop. The
+    # software renderer, because the check is about missing files, not about
+    # the runner's graphics. --style-line-optional: whether a Windows GUI
+    # program's messages reach the captured file is not proven yet; without
+    # them this step only shows that the process stays up. Drop the option
+    # once a run shows the "UI style" line.
+    - name: Start the packaged app
+      shell: bash
+      timeout-minutes: 5
+      working-directory: ${{github.workspace}}/build
+      env:
+        QT_QUICK_BACKEND: software
+      run: |
+        python ../tests/boot_smoke.py --packaged --style-line-optional \
+          "unabara-windows-${{ needs.determine-version.outputs.version }}/unabara.exe"
 
     - name: Upload to Release
       if: github.event_name == 'release'
@@ -371,6 +404,17 @@ jobs:
       with:
         name: unabara-macos-universal-${{ needs.determine-version.outputs.version }}
         path: ${{github.workspace}}/build-universal/unabara-macos-universal-${{ needs.determine-version.outputs.version }}.dmg
+
+    # See the Flatpak job. The app bundle macdeployqt has just completed (the
+    # DMG is made from it), with its one platform plugin (cocoa) and the
+    # software renderer. Only the runner's own architecture runs: arm64.
+    - name: Start the packaged app
+      timeout-minutes: 5
+      env:
+        QT_QUICK_BACKEND: software
+      run: |
+        python3 tests/boot_smoke.py --packaged \
+          ${{github.workspace}}/build-universal/bin/unabara.app/Contents/MacOS/unabara
 
     - name: Upload to Release
       if: github.event_name == 'release'

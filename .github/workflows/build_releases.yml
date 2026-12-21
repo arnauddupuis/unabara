@@ -44,8 +44,13 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y flatpak flatpak-builder elfutils
         sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-        sudo flatpak install -y flathub org.kde.Sdk//6.8
-        sudo flatpak install -y org.kde.Platform//6.8
+        sudo flatpak install -y flathub org.kde.Sdk//6.10
+        sudo flatpak install -y org.kde.Platform//6.10
+        # The runtime's full libavcodec (HEVC, H.264, ProRes decoders for the
+        # Video tab's playback). It comes with the runtime as a related ref;
+        # named here so "Verify playback decoders" never fails on a runner
+        # that skipped it.
+        sudo flatpak install -y flathub org.freedesktop.Platform.codecs-extra//25.08-extra
 
     # The manifest lives in packaging/flatpak/ (also the Flathub submission
     # source). Besides the app it builds the FFmpeg CLI (+ x264/x265/libvpx),
@@ -77,6 +82,15 @@ jobs:
           fi
         done
         echo "Bundled ffmpeg OK (libx264, libx265, libvpx-vp9, prores_ks)"
+
+    # Playback is QtMultimedia over the RUNTIME's libavcodec, not the ffmpeg
+    # executable verified above: with the 6.8 runtime it had no HEVC decoder
+    # and every H.265 clip (GoPro GX*.MP4) stayed black. The script is fed on
+    # stdin: the sandbox does not see the checkout.
+    - name: Verify playback decoders
+      shell: bash
+      run: |
+        flatpak-builder --run build-dir packaging/flatpak/org.unabara.unabara.yml python3 - < packaging/flatpak/check_playback_decoders.py
 
     - name: Upload Linux Flatpak Artifact
       uses: actions/upload-artifact@v4

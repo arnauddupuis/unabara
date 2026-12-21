@@ -102,7 +102,10 @@ jobs:
     # file missing from the package showed only on a tester's machine. Each
     # job starts what it has just built, once, as a first run, and fails on
     # an exit during start-up, a QML error line or a missing "UI style" line
-    # (tests/boot_smoke.py, package mode). After the artifact upload: a red
+    # (tests/boot_smoke.py, package mode). That mode hides this runner's Qt
+    # installation from the app (QT_PLUGIN_PATH and QML2_IMPORT_PATH, which
+    # install-qt-action sets for every step, and Qt's bin folder on PATH):
+    # the package has to find its plugins and QML modules in itself. After the artifact upload: a red
     # check still leaves the package to look at; before the release upload:
     # a package that does not start is not published.
     # Here: inside the sandbox, without a display (the runtime has Qt's
@@ -233,10 +236,8 @@ jobs:
     # See the Flatpak job. Here the package has one platform plugin
     # (qwindows): the app opens a real window on the runner's desktop. The
     # software renderer, because the check is about missing files, not about
-    # the runner's graphics. --style-line-optional: whether a Windows GUI
-    # program's messages reach the captured file is not proven yet; without
-    # them this step only shows that the process stays up. Drop the option
-    # once a run shows the "UI style" line.
+    # the runner's graphics. The app's messages do reach the captured file
+    # (run 50832931355), so the "UI style" line is required here too.
     - name: Start the packaged app
       shell: bash
       timeout-minutes: 5
@@ -244,7 +245,7 @@ jobs:
       env:
         QT_QUICK_BACKEND: software
       run: |
-        python ../tests/boot_smoke.py --packaged --style-line-optional \
+        python ../tests/boot_smoke.py --packaged \
           "unabara-windows-${{ needs.determine-version.outputs.version }}/unabara.exe"
 
     - name: Upload to Release

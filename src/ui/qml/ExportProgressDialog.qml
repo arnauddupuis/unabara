@@ -21,7 +21,7 @@ Dialog {
     
     property int value: 0
     // The remaining-time line, as the exporter words it (ImageExporter's
-    // remainingText): "estimating" at first, an estimate from 5 % on.
+    // remainingText): "estimating" at first, then an estimate.
     property string remainingText: ""
     
     ColumnLayout {

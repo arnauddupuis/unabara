@@ -956,7 +956,7 @@ void VideoExporter::processFFmpegOutput()
             emit progressChanged();
             // The estimate is refreshed at each new percent, from the
             // encoded count the percentage is made of (ExportMath gives
-            // none under 5 %).
+            // none while too little is done).
             setRemainingText(ExportMath::remainingTimeText(
                 ExportMath::remainingSeconds(m_runClock.elapsed(), encoded, m_totalFrames)));
         }

@@ -705,8 +705,9 @@ void ExportMathTest::imageExporter_preDiveFramesAreTransparent()
 }
 
 // The remaining time of a run: elapsed x (total - done) / done, in whole
-// seconds; no estimate (-1) before 5 % of the work is done or for input it
-// cannot extrapolate from; 0 once nothing is left.
+// seconds; no estimate (-1) before 5 % of the work is done — or, for a long
+// export, before 1 % is done AND 30 s have passed — or for input it cannot
+// extrapolate from; 0 once nothing is left.
 void ExportMathTest::remainingSeconds_data()
 {
     QTest::addColumn<qint64>("elapsedMs");
@@ -717,6 +718,13 @@ void ExportMathTest::remainingSeconds_data()
     QTest::newRow("nothing done") << qint64(4000) << qint64(0) << qint64(100) << qint64(-1);
     QTest::newRow("4 %: too early") << qint64(4000) << qint64(4) << qint64(100) << qint64(-1);
     QTest::newRow("4.99 %: too early") << qint64(4000) << qint64(499) << qint64(10000) << qint64(-1);
+    // The early rule, for long exports: from 1 % once 30 s have passed.
+    QTest::newRow("1 % after 30 s") << qint64(30000) << qint64(1) << qint64(100) << qint64(2970);
+    QTest::newRow("1 % after 29.999 s: too early") << qint64(29999) << qint64(1) << qint64(100) << qint64(-1);
+    QTest::newRow("0.99 % after 60 s: too early") << qint64(60000) << qint64(99) << qint64(10000) << qint64(-1);
+    QTest::newRow("1 % of 204000 frames after 70 s") << qint64(70000) << qint64(2040) << qint64(204000) << qint64(6930);
+    QTest::newRow("3 % after 36 s") << qint64(36000) << qint64(3) << qint64(100) << qint64(1164);
+    QTest::newRow("4 % after 29 s: too early") << qint64(29000) << qint64(4) << qint64(100) << qint64(-1);
     QTest::newRow("5 %: 30 s for 5 % leaves 570 s") << qint64(30000) << qint64(5) << qint64(100) << qint64(570);
     QTest::newRow("5 % of 697 frames") << qint64(10000) << qint64(35) << qint64(697) << qint64(189);
     QTest::newRow("half") << qint64(60000) << qint64(50) << qint64(100) << qint64(60);
@@ -775,7 +783,8 @@ void ExportMathTest::remainingTimeText()
 }
 
 // ImageExporter's remainingText over one run: the "estimating" line from
-// the start, an estimate from 5 % on (never before), refreshed as the
+// the start, an estimate from 5 % on (never before: a run this short is
+// over long before the 30 s of the early rule), refreshed as the
 // percentage moves, and nothing once the run is over. The progress starts
 // again at 0 (it kept the last run's 100 until the first frame).
 void ExportMathTest::imageExporter_reportsRemainingTime()

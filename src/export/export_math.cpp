@@ -184,11 +184,16 @@ qint64 remainingSeconds(qint64 elapsedMs, qint64 done, qint64 total)
         return -1;
     if (done >= total)
         return 0;
+    // Enough done to extrapolate from? Whole-number comparisons: exactly
+    // 1 % and exactly 5 % count.
+    const bool enough = done * 100 >= total * kRemainingMinPercent;
+    const bool enoughForALongRun = done * 100 >= total * kRemainingEarlyPercent
+                                   && elapsedMs >= kRemainingEarlyMs;
+    if (!enough && !enoughForALongRun)
+        return -1;
     // Floating point: frames x milliseconds cannot overflow it, and the
     // result is rounded to a second anyway.
     const double fraction = static_cast<double>(done) / static_cast<double>(total);
-    if (fraction * 100.0 < kRemainingMinPercent)
-        return -1;
     const double remainingMs = static_cast<double>(elapsedMs) * (1.0 - fraction) / fraction;
     return qRound64(remainingMs / 1000.0);
 }

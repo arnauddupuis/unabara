@@ -203,7 +203,7 @@ bool ImageExporter::exportImageRange(DiveData* dive, QObject* generator,
         m_progress = percent;
         emit progressChanged();
         // The estimate is refreshed at each new percent (ExportMath gives
-        // none under 5 %).
+        // none while too little is done).
         if (newPercent) {
             setRemainingText(ExportMath::remainingTimeText(
                 ExportMath::remainingSeconds(m_runClock.elapsed(), processedFrames, totalFrames)));

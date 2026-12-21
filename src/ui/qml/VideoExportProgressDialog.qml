@@ -25,7 +25,7 @@ Dialog {
     property int value: 0
     property string statusText: qsTr("Preparing...")
     // The remaining-time line, as the exporter words it (VideoExporter's
-    // remainingText): "estimating" at first, an estimate from 5 % on.
+    // remainingText): "estimating" at first, then an estimate.
     property string remainingText: ""
     
     // The batch line (PR A6): main.qml binds these to its clip export

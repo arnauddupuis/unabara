@@ -115,10 +115,16 @@ QString outputTailExcerpt(const QString &tail, int maxLines = 3);
 // Remaining time of a running export, in whole seconds: a linear
 // extrapolation of what the work done so far took — elapsed x (total - done)
 // / done. `done` and `total` are in any one unit (both exporters pass
-// frames). -1 = no estimate: less than kRemainingMinPercent of the work is
-// done (too little to extrapolate from), or the input is degenerate. 0 once
-// nothing is left. ONE rule for both exporters and both progress dialogs.
+// frames). -1 = no estimate: too little is done to extrapolate from, or the
+// input is degenerate. 0 once nothing is left. ONE rule for both exporters
+// and both progress dialogs.
+// "Enough" is kRemainingMinPercent of the work — or, so that a long export
+// does not wait minutes for its first estimate (a two-hour one reaches 5 %
+// after six), kRemainingEarlyPercent once kRemainingEarlyMs have passed:
+// half a minute of work is as good a sample as 5 % of a short run.
 constexpr int kRemainingMinPercent = 5;
+constexpr int kRemainingEarlyPercent = 1;
+constexpr qint64 kRemainingEarlyMs = 30000;
 qint64 remainingSeconds(qint64 elapsedMs, qint64 done, qint64 total);
 
 // The line the progress dialogs show for remainingSeconds()'s result:

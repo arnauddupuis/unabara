@@ -23,8 +23,8 @@ class ImageExporter : public QObject
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     // The remaining-time line of the progress dialog, ready to show
     // (ExportMath::remainingTimeText): "Estimating the remaining time…" from
-    // the start of a run, an estimate from 5 % on, refreshed at each new
-    // percent, empty when no export runs.
+    // the start of a run, an estimate from 5 % on (from 1 % once the run is
+    // 30 s old), refreshed at each new percent, empty when no export runs.
     Q_PROPERTY(QString remainingText READ remainingText NOTIFY remainingTextChanged)
     
 public:

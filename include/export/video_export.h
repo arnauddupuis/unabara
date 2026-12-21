@@ -33,8 +33,9 @@ class VideoExporter : public QObject
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
     // The remaining-time line of the progress dialog, ready to show
     // (ExportMath::remainingTimeText): "Estimating the remaining time…" from
-    // the start of a run, an estimate from 5 % of the frames encoded on,
-    // refreshed at each new percent, empty when no export runs. Per run: in
+    // the start of a run, an estimate from 5 % of the frames encoded on
+    // (from 1 % once the run is 30 s old), refreshed at each new percent,
+    // empty when no export runs. Per run: in
     // a batch each clip is its own run and starts again at "estimating".
     Q_PROPERTY(QString remainingText READ remainingText NOTIFY remainingTextChanged)
     Q_PROPERTY(QSize customResolution READ customResolution WRITE setCustomResolution NOTIFY customResolutionChanged)

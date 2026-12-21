@@ -864,7 +864,8 @@ void CompositeExportTest::compositeEndToEnd()
     QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
     QSignalSpy cancelledSpy(&exporter, &VideoExporter::exportCancelled);
     // The remaining-time line on the composited path (its own start
-    // sequence): "estimating" first, no estimate under 5 %, empty at the end.
+    // sequence): "estimating" first, no estimate under 5 % (a run this
+    // short ends before the early rule's 30 s), empty at the end.
     QList<QPair<int, QString>> remainingSeen;   // (progress when emitted, text)
     connect(&exporter, &VideoExporter::remainingTextChanged, this,
             [&] { remainingSeen.append({ exporter.progress(), exporter.remainingText() }); });

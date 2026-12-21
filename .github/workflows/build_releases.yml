@@ -187,6 +187,22 @@ jobs:
         version_out=$("$dest/ffmpeg.exe" -hide_banner -version)
         echo "${version_out%%$'\n'*}"
 
+    # unabara.exe and Qt's DLLs load the compiler's runtime (msvcp140.dll,
+    # vcruntime140.dll, ...). windeployqt leaves it out here ("VCINSTALLDIR
+    # is not set"), so the ZIP started only where a runtime at least as new
+    # as this runner's compiler was already installed. Its DLLs go next to
+    # unabara.exe, where Windows looks first; then every import table of the
+    # package is read: a runtime, Qt or FFmpeg DLL that is named but absent
+    # fails the job. (This runner HAS the runtime installed: starting the
+    # app here would prove nothing about it.)
+    - name: Bundle the Visual C++ runtime
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: |
+        dest="unabara-windows-${{ needs.determine-version.outputs.version }}"
+        python ../packaging/windows/vc_runtime.py bundle "$dest"
+        python ../packaging/windows/vc_runtime.py check "$dest"
+
     - name: Create ZIP Archive
       working-directory: ${{github.workspace}}/build
       run: |

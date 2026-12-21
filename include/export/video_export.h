@@ -5,6 +5,7 @@
 #include <QString>
 #include <QDir>
 #include <QProcess>
+#include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QSize>
 #include <functional>
@@ -30,6 +31,12 @@ class VideoExporter : public QObject
     Q_PROPERTY(QString videoCodec READ videoCodec WRITE setVideoCodec NOTIFY videoCodecChanged)
     Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
+    // The remaining-time line of the progress dialog, ready to show
+    // (ExportMath::remainingTimeText): "Estimating the remaining time…" from
+    // the start of a run, an estimate from 5 % of the frames encoded on,
+    // refreshed at each new percent, empty when no export runs. Per run: in
+    // a batch each clip is its own run and starts again at "estimating".
+    Q_PROPERTY(QString remainingText READ remainingText NOTIFY remainingTextChanged)
     Q_PROPERTY(QSize customResolution READ customResolution WRITE setCustomResolution NOTIFY customResolutionChanged)
 
 public:
@@ -52,6 +59,7 @@ public:
     QString videoCodec() const { return m_videoCodec; }
     int progress() const { return m_progress; }
     bool isBusy() const { return m_busy; }
+    QString remainingText() const { return m_remainingText; }
     QSize customResolution() const { return m_customResolution; }
 
     // Setters
@@ -184,6 +192,7 @@ signals:
     void videoCodecChanged();
     void progressChanged();
     void busyChanged();
+    void remainingTextChanged();
     void exportStarted();
     void exportFinished(bool success, const QString &path);
     void exportError(const QString &errorMessage);
@@ -230,6 +239,11 @@ private:
     // reaches 100% when the file is done).
     int m_renderedFrames = 0;
     int m_encodedFrames = 0;
+    // The run's clock and the remaining-time line made from it; both follow
+    // `busy` (see the constructor).
+    QElapsedTimer m_runClock;
+    QString m_remainingText;
+    void setRemainingText(const QString &text);
     // Set when the render loop has to kill a still-running FFmpeg itself
     // (a pipe write failed); onFFmpegFinished() reports it instead of the
     // generic "crashed" message. Cleared at the start of each run.

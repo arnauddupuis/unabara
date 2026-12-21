@@ -1357,6 +1357,29 @@ void SettingsChromeTest::exportProgressDialogKeepsItsContract()
     dialog->setProperty("value", 75);
     settle();
     QCOMPARE(bar->property("value").toReal(), 0.75);
+    // The remaining-time line: the exporter's text as it is, in the dim
+    // colour; the line holds its place while empty, so the dialog does not
+    // change height when the estimate arrives or goes.
+    {
+        QQuickItem* remaining = namedItem(content, QStringLiteral("remainingLabel"));
+        QVERIFY2(remaining, "no remaining-time line");
+        QVERIFY(remaining->isVisible());
+        QCOMPARE(dialog->property("remainingText").toString(), QString());
+        QCOMPARE(remaining->property("text").toString(), QString());
+        const qreal emptyHeight = dialog->property("height").toReal();
+        const qreal lineHeight = remaining->height();
+        QVERIFY2(lineHeight >= 12.0, qPrintable(QStringLiteral("the empty line is %1 px high").arg(lineHeight)));
+        for (const QString& text : { QStringLiteral("Estimating the remaining time…"), QStringLiteral("About 1 h 05 min remaining"),
+                                     QString() }) {
+            dialog->setProperty("remainingText", text);
+            settle();
+            QCOMPARE(remaining->property("text").toString(), text);
+            QCOMPARE(remaining->property("lineCount").toInt(), 1);
+            QCOMPARE(remaining->height(), lineHeight);
+            QCOMPARE(dialog->property("height").toReal(), emptyHeight);
+            QCOMPARE(remaining->property("color").value<QColor>(), m_theme->property("dim").value<QColor>());
+        }
+    }
     QVERIFY(!dialogButton(dialog, QStringLiteral("OK")));
     QSignalSpy rejected(dialog, SIGNAL(rejected()));
     clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
@@ -1492,6 +1515,29 @@ void SettingsChromeTest::videoExportProgressDialogKeepsItsContract()
     QCOMPARE(dialog->property("height").toReal(), dialog->property("implicitHeight").toReal());
     dialog->setProperty("batchActive", false);
     settle();
+    // The remaining-time line: the exporter's text as it is, in the dim
+    // colour; the line holds its place while empty, so the dialog does not
+    // change height when the estimate arrives or goes.
+    {
+        QQuickItem* remaining = namedItem(content, QStringLiteral("remainingLabel"));
+        QVERIFY2(remaining, "no remaining-time line");
+        QVERIFY(remaining->isVisible());
+        QCOMPARE(dialog->property("remainingText").toString(), QString());
+        QCOMPARE(remaining->property("text").toString(), QString());
+        const qreal emptyHeight = dialog->property("height").toReal();
+        const qreal lineHeight = remaining->height();
+        QVERIFY2(lineHeight >= 12.0, qPrintable(QStringLiteral("the empty line is %1 px high").arg(lineHeight)));
+        for (const QString& text : { QStringLiteral("Estimating the remaining time…"), QStringLiteral("About 1 h 05 min remaining"),
+                                     QString() }) {
+            dialog->setProperty("remainingText", text);
+            settle();
+            QCOMPARE(remaining->property("text").toString(), text);
+            QCOMPARE(remaining->property("lineCount").toInt(), 1);
+            QCOMPARE(remaining->height(), lineHeight);
+            QCOMPARE(dialog->property("height").toReal(), emptyHeight);
+            QCOMPARE(remaining->property("color").value<QColor>(), m_theme->property("dim").value<QColor>());
+        }
+    }
     QVERIFY(!dialogButton(dialog, QStringLiteral("OK")));
     QSignalSpy rejected(dialog, SIGNAL(rejected()));
     clickAt(dialogButton(dialog, QStringLiteral("Cancel")));
@@ -2017,6 +2063,11 @@ void SettingsChromeTest::mainQmlKeepsTheDialogsOpenersAndCancelPaths()
     QVERIFY(main.contains(QLatin1String("exportProgressDialog.value = progress")));
     QVERIFY(main.contains(QLatin1String("videoExportProgressDialog.value = progress")));
     QVERIFY(main.contains(QLatin1String("videoExportProgressDialog.statusText = message")));
+    // Their remaining-time line: each bound to its own exporter's.
+    QVERIFY2(objectBlock(main, QStringLiteral("exportProgressDialog")).contains(QLatin1String("remainingText: imageExporter.remainingText")),
+             "the image progress does not show the image exporter's remaining time");
+    QVERIFY2(objectBlock(main, QStringLiteral("videoExportProgressDialog")).contains(QLatin1String("remainingText: videoExporter.remainingText")),
+             "the video progress does not show the video exporter's remaining time");
 
     // The Cancel paths, in main.qml.
     const QString image = objectBlock(main, QStringLiteral("exportProgressDialog"));

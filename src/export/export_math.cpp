@@ -1,6 +1,7 @@
 #include "include/export/export_math.h"
 #include "include/core/dive_data.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -175,6 +176,39 @@ QString outputTailExcerpt(const QString &tail, int maxLines)
         kept.prepend(line);
     }
     return kept.join(QLatin1Char('\n'));
+}
+
+qint64 remainingSeconds(qint64 elapsedMs, qint64 done, qint64 total)
+{
+    if (elapsedMs < 0 || total <= 0 || done <= 0)
+        return -1;
+    if (done >= total)
+        return 0;
+    // Floating point: frames x milliseconds cannot overflow it, and the
+    // result is rounded to a second anyway.
+    const double fraction = static_cast<double>(done) / static_cast<double>(total);
+    if (fraction * 100.0 < kRemainingMinPercent)
+        return -1;
+    const double remainingMs = static_cast<double>(elapsedMs) * (1.0 - fraction) / fraction;
+    return qRound64(remainingMs / 1000.0);
+}
+
+QString remainingTimeText(qint64 seconds)
+{
+    const char *context = "ExportMath";
+    if (seconds < 0)
+        return QCoreApplication::translate(context, "Estimating the remaining time…");
+    if (seconds < 5)
+        return QCoreApplication::translate(context, "A few seconds remaining");
+    const qint64 bySteps = ((seconds + 4) / 5) * 5;
+    if (bySteps < 60)
+        return QCoreApplication::translate(context, "About %1 s remaining").arg(bySteps);
+    const qint64 minutes = (seconds + 30) / 60;
+    if (minutes < 60)
+        return QCoreApplication::translate(context, "About %1 min remaining").arg(minutes);
+    return QCoreApplication::translate(context, "About %1 h %2 min remaining")
+        .arg(minutes / 60)
+        .arg(minutes % 60, 2, 10, QLatin1Char('0'));
 }
 
 } // namespace ExportMath

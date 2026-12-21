@@ -2503,6 +2503,7 @@ ApplicationWindow {
     
     ExportProgressDialog {
         id: exportProgressDialog
+        remainingText: imageExporter.remainingText
 
         onRejected: {
             imageExporter.cancelExport()
@@ -2511,6 +2512,7 @@ ApplicationWindow {
     
     VideoExportProgressDialog {
         id: videoExportProgressDialog
+        remainingText: videoExporter.remainingText
         batchActive: clipExportQueue.active
         batchPosition: clipExportQueue.position
         batchTotal: clipExportQueue.paths.length

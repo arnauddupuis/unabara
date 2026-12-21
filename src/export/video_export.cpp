@@ -59,6 +59,25 @@ VideoExporter::VideoExporter(QObject *parent)
     // FFmpeg's stdin (PR B2); m_tempDir is the colour-grade work
     // directory (baked .cube + sendcmd files, PR C5 — see the member
     // comment in the header).
+
+    // The remaining-time line follows the run, through the one signal every
+    // start and every end (finished, failed, cancelled) emits: the clock
+    // starts and the line reads "estimating" when a run begins, and the
+    // line empties when it is over, however it ended. Same rule as
+    // ImageExporter's.
+    connect(this, &VideoExporter::busyChanged, this, [this] {
+        if (m_busy)
+            m_runClock.start();
+        setRemainingText(m_busy ? ExportMath::remainingTimeText(-1) : QString());
+    });
+}
+
+void VideoExporter::setRemainingText(const QString &text)
+{
+    if (m_remainingText != text) {
+        m_remainingText = text;
+        emit remainingTextChanged();
+    }
 }
 
 VideoExporter::~VideoExporter()
@@ -935,6 +954,11 @@ void VideoExporter::processFFmpegOutput()
         if (newProgress != m_progress) {
             m_progress = newProgress;
             emit progressChanged();
+            // The estimate is refreshed at each new percent, from the
+            // encoded count the percentage is made of (ExportMath gives
+            // none under 5 %).
+            setRemainingText(ExportMath::remainingTimeText(
+                ExportMath::remainingSeconds(m_runClock.elapsed(), encoded, m_totalFrames)));
         }
     }
 

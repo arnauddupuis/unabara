@@ -5,9 +5,9 @@ import UnabaraTheme
 
 /**
  * Progress of a video export: main.qml opens it, feeds `value` (0-100) and
- * `statusText`, binds the batch line to its clip export queue, and owns
- * the cancel logic (onRejected, in main.qml). Escape and a click outside
- * do nothing (NoAutoClose).
+ * `statusText`, binds `remainingText` to the exporter's and the batch line
+ * to its clip export queue, and owns the cancel logic (onRejected, in
+ * main.qml). Escape and a click outside do nothing (NoAutoClose).
  */
 Dialog {
     id: videoExportProgressDialog
@@ -24,6 +24,9 @@ Dialog {
 
     property int value: 0
     property string statusText: qsTr("Preparing...")
+    // The remaining-time line, as the exporter words it (VideoExporter's
+    // remainingText): "estimating" at first, an estimate from 5 % on.
+    property string remainingText: ""
     
     // The batch line (PR A6): main.qml binds these to its clip export
     // queue.
@@ -122,9 +125,25 @@ Dialog {
             }
         }
         
-        Label {
-            text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
+        // The percentage and, under it, the remaining time. The second
+        // line holds its place while its text is empty (a Label is one
+        // line high without text): the dialog does not change height
+        // when the estimate arrives.
+        ColumnLayout {
             Layout.alignment: Qt.AlignHCenter
+            spacing: 4
+
+            Label {
+                text: qsTr("Progress: %1%").arg(videoExportProgressDialog.value)
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Label {
+                objectName: "remainingLabel"
+                text: videoExportProgressDialog.remainingText
+                color: Theme.dim
+                Layout.alignment: Qt.AlignHCenter
+            }
         }
 
         Label {

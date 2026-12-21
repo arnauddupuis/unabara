@@ -863,6 +863,11 @@ void CompositeExportTest::compositeEndToEnd()
     QSignalSpy finishedSpy(&exporter, &VideoExporter::exportFinished);
     QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
     QSignalSpy cancelledSpy(&exporter, &VideoExporter::exportCancelled);
+    // The remaining-time line on the composited path (its own start
+    // sequence): "estimating" first, no estimate under 5 %, empty at the end.
+    QList<QPair<int, QString>> remainingSeen;   // (progress when emitted, text)
+    connect(&exporter, &VideoExporter::remainingTextChanged, this,
+            [&] { remainingSeen.append({ exporter.progress(), exporter.remainingText() }); });
 
     // No-grade byte-stability (PR C5): a clip without a grade must produce
     // the identical pre-C5 graph — no colour filter may appear in the
@@ -882,6 +887,16 @@ void CompositeExportTest::compositeEndToEnd()
                                            : errorSpy.first().first().toString()));
     QCOMPARE(finishedSpy.count(), 1);
     QVERIFY(!exporter.isBusy());
+    QVERIFY2(remainingSeen.size() >= 2, qPrintable(QString::number(remainingSeen.size())));
+    QCOMPARE(remainingSeen.first().second, ExportMath::remainingTimeText(-1));
+    QCOMPARE(remainingSeen.last().second, QString());
+    QCOMPARE(exporter.remainingText(), QString());
+    for (int k = 1; k < remainingSeen.size() - 1; ++k) {
+        QVERIFY2(remainingSeen.at(k).second.endsWith(QLatin1String(" remaining")),
+                 qPrintable(remainingSeen.at(k).second));
+        QVERIFY2(remainingSeen.at(k).first >= 5,
+                 qPrintable(QStringLiteral("an estimate at %1 %").arg(remainingSeen.at(k).first)));
+    }
     QCOMPARE(stub.beginCalls, 1);
     QCOMPARE(stub.endCalls, 1);
     QCOMPARE(stub.generatedFrames, expectedFrames);

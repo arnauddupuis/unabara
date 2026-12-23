@@ -3811,9 +3811,11 @@ void AppChromeTest::recentDivesAreWiredIn()
 
     static const QRegularExpression open(QStringLiteral(
         "function openRecentDive\\(entry\\) \\{[^}]*"
+        "var tried = !logParser\\.busy\\s*"
         "if \\(logParser\\.reopenDive\\(entry\\.path, entry\\.diveKey, entry\\.diveNumber\\)\\)\\s*return true\\s*"
-        "toast\\.show\\(logParser\\.lastError\\)\\s*mainWindow\\.forgetMissingRecentDives\\(\\)\\s*return false\\s*\\}"));
-    QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive; a failure is a toast, and entries whose file is gone leave the list");
+        "toast\\.show\\(logParser\\.lastError\\)\\s*if \\(tried\\)\\s*mainWindow\\.forgetRecentDive\\(entry\\)\\s*"
+        "mainWindow\\.forgetMissingRecentDives\\(\\)\\s*return false\\s*\\}"));
+    QVERIFY2(main.contains(open), "openRecentDive() changed: it must reopen the entry's dive; a failure is a toast, the entry that failed leaves the list (main_window_test; not when the parser was busy and never tried it) and so do the entries whose file is gone");
 
     // Entries whose file is gone leave the list at start-up too — AFTER the
     // reopen: a last dive that is gone is said once (the toast) and nothing

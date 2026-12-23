@@ -229,6 +229,34 @@ private slots:
     // One short date form for a dive's start, wherever a list names a dive
     // (Quick import, the Import menu, the Select Dive dialog): the locale's
     // short format, in the dive's OWN zone — as the dive computer showed it.
+    // A dive that could not be reopened leaves the list, by the same rule
+    // that keeps the list free of doubles (sameDive).
+    void recentDivesWithoutOneDive()
+    {
+        const auto entry = [](const QString& path, const QString& key, int number) {
+            return QVariantMap { { QStringLiteral("path"), path }, { QStringLiteral("diveKey"), key },
+                                 { QStringLiteral("diveNumber"), number } };
+        };
+        const QVariantMap a = entry(QStringLiteral("/log"), QStringLiteral("ka"), 7);
+        const QVariantMap b = entry(QStringLiteral("/log"), QStringLiteral("kb"), 8);
+        const QVariantMap c = entry(QStringLiteral("/other"), QStringLiteral("ka"), 7);
+        const QVariantList list { a, b, c };
+        QCOMPARE(RecentDives::withoutDive(list, a), (QVariantList { b, c }));
+        // The display list's item names the same dive with more fields, and a
+        // numbered dive is its number (the key may have shifted with the zone).
+        QVariantMap shown = entry(QStringLiteral("/log"), QStringLiteral("shifted"), 8);
+        shown.insert(QStringLiteral("detail"), QStringLiteral("Site"));
+        QCOMPARE(RecentDives::withoutDive(list, shown), (QVariantList { a, c }));
+        // Not in the list, or nothing to name: the list as it was.
+        QCOMPARE(RecentDives::withoutDive(list, entry(QStringLiteral("/log"), QStringLiteral("ka"), 9)), list);
+        QCOMPARE(RecentDives::withoutDive(list, QVariantMap()), list);
+        QVERIFY(RecentDives::withoutDive({}, a).isEmpty());
+        // Unnumbered dives are told apart by their key.
+        const QVariantMap u1 = entry(QStringLiteral("/u"), QStringLiteral("k1"), 0);
+        const QVariantMap u2 = entry(QStringLiteral("/u"), QStringLiteral("k2"), 0);
+        QCOMPARE(RecentDives::withoutDive({ u1, u2 }, u2), (QVariantList { u1 }));
+    }
+
     void recentDivesDateLabel()
     {
         const QDateTime start(QDate(2026, 2, 28), QTime(9, 14, 5), QTimeZone::fromSecondsAheadOfUtc(-8 * 3600));

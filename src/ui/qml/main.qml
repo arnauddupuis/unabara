@@ -47,15 +47,21 @@ ApplicationWindow {
     // Load a dive of that list again — the dive itself, without the
     // selection dialog of a multi-dive log. A failure (the file is gone, or
     // no longer holds the dive) is a toast, never a modal: this also runs at
-    // start-up. After a failure the entries whose file is gone leave the
-    // list — so call this deferred (Qt.callLater) from a row or a menu item
-    // of that list: the change destroys it.
+    // start-up. After a failure the entry that failed leaves the list (it
+    // would fail again at every start, and nothing else removes an entry
+    // whose file is still there) — unless the parser was busy and never
+    // tried it —, and so do the entries whose file is gone. So call this
+    // deferred (Qt.callLater) from a row or a menu item of that list: the
+    // change destroys it.
     function openRecentDive(entry) {
         if (!entry)
             return false
+        var tried = !logParser.busy
         if (logParser.reopenDive(entry.path, entry.diveKey, entry.diveNumber))
             return true
         toast.show(logParser.lastError)
+        if (tried)
+            mainWindow.forgetRecentDive(entry)
         mainWindow.forgetMissingRecentDives()
         return false
     }

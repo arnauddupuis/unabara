@@ -68,6 +68,16 @@ QVariantList withoutMissing(const QVariantList& list)
     return result;
 }
 
+QVariantList withoutDive(const QVariantList& list, const QVariantMap& entry)
+{
+    QVariantList result;
+    for (const QVariant& item : list) {
+        if (!sameDive(item.toMap(), entry))
+            result.append(item);
+    }
+    return result;
+}
+
 QString dateLabel(const QDateTime& start)
 {
     return start.isValid() ? QLocale().toString(start, QLocale::ShortFormat) : QString();

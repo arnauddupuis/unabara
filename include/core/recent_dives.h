@@ -41,6 +41,13 @@ bool sameDive(const QVariantMap& a, const QVariantMap& b);
 // missing: the result equals `list`.
 QVariantList withoutMissing(const QVariantList& list);
 
+// `list` without `entry`'s dive (see sameDive()): a dive that could not be
+// reopened — its file is there but no longer holds it, or cannot be read —
+// leaves the list, or every start would fail on it again. `entry` may carry
+// more fields than the stored ones (the display list's). Not in the list:
+// the result equals `list`.
+QVariantList withoutDive(const QVariantList& list, const QVariantMap& entry);
+
 // A dive's start as every list that names a dive shows it (Quick import,
 // the Import menu, the Select Dive dialog): the locale's short date and
 // time, in the dive's own zone — as the dive computer showed it. "" for an

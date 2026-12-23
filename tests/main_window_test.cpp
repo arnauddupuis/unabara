@@ -10,9 +10,12 @@
 #include <QtTest/QtTest>
 #include <QPointer>
 #include <QTemporaryDir>
+#include <QTemporaryFile>
+#include <QDir>
 
 #include "include/ui/main_window.h"
 #include "include/core/dive_data.h"
+#include "include/core/config.h"
 #include "settings_isolation.h"
 
 // main_window.cpp tells the Quick image providers the current dive through
@@ -108,6 +111,42 @@ private slots:
         }
         QCOMPARE(alive(chosen), 0);
         QCOMPARE(alive(later), 0);
+    }
+
+    // A recent dive that cannot be reopened (its file is there but no
+    // longer holds the dive, or cannot be read) leaves the list: it stayed
+    // at the head of it, and every start showed the same error toast and
+    // opened nothing. What main.qml's openRecentDive() does after a failed
+    // LogParser::reopenDive().
+    void aRecentDiveThatFailedToReopenLeavesTheList()
+    {
+#ifndef Q_OS_LINUX
+        QSKIP("Config's NativeFormat QSettings (registry/plist) cannot be redirected off Linux");
+#else
+        QTemporaryFile log(QDir::tempPath() + QStringLiteral("/recent_XXXXXX.ssrf"));
+        QVERIFY(log.open());
+        const auto entry = [&log](const QString &key, int number) {
+            return QVariantMap { { QStringLiteral("path"), log.fileName() },
+                                 { QStringLiteral("diveKey"), key },
+                                 { QStringLiteral("diveNumber"), number } };
+        };
+        const QVariantMap failed = entry(QStringLiteral("a"), 7);
+        const QVariantMap other = entry(QStringLiteral("b"), 8);
+        Config *config = Config::instance();
+        config->setRecentDives({ failed, other });
+
+        MainWindow window;
+        // As the Quick import list hands it over: with the display fields.
+        QVariantMap shown = failed;
+        shown.insert(QStringLiteral("detail"), QStringLiteral("Site, date"));
+        window.forgetRecentDive(shown);
+        QCOMPARE(config->recentDives(), QVariantList { other });
+
+        // The file is still there: cleaning the missing ones changes nothing.
+        window.forgetMissingRecentDives();
+        QCOMPARE(config->recentDives(), QVariantList { other });
+        config->setRecentDives({});
+#endif
     }
 
 private:

@@ -208,6 +208,12 @@ void MainWindow::forgetMissingRecentDives()
     config->setRecentDives(RecentDives::withoutMissing(config->recentDives()));
 }
 
+void MainWindow::forgetRecentDive(const QVariantMap &entry)
+{
+    Config *config = Config::instance();
+    config->setRecentDives(RecentDives::withoutDive(config->recentDives(), entry));
+}
+
 void MainWindow::selectDiveByIndex(int index)
 {
     if (index < 0 || index >= m_pendingDiveSelection.size()) {

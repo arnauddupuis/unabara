@@ -63,6 +63,10 @@ public slots:
     // Drop from config.recentDives the entries whose log file is gone (see
     // RecentDives::withoutMissing()). Writes nothing when none is.
     Q_INVOKABLE void forgetMissingRecentDives();
+
+    // Drop from config.recentDives the dive `entry` names (see
+    // RecentDives::withoutDive()): it has just failed to reopen.
+    Q_INVOKABLE void forgetRecentDive(const QVariantMap &entry);
     
 signals:
     void currentDiveChanged();

@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 #include <QList>
+#include <QUrl>
+#include <QVariantList>
 #include "include/core/dive_data.h"
 
 class MainWindow : public QObject
@@ -39,6 +41,12 @@ public:
     // drive letter as a host.
     Q_INVOKABLE QUrl localFileToUrl(const QString &path);
     Q_INVOKABLE void revealInFileManager(const QString &path);
+    // The platform's text for a standard shortcut (QKeySequence::StandardKey,
+    // StandardKey.* in QML), e.g. "Ctrl+Z" — for tooltips. A QML Shortcut's
+    // nativeText is empty when it binds `sequences` (all of a key's
+    // bindings), and `sequence:` warns for keys with several bindings.
+    // The first (preferred) binding; "" when the platform has none.
+    Q_INVOKABLE QString standardShortcutText(int standardKey) const;
 
     
 public slots:
@@ -47,6 +55,18 @@ public slots:
     void onDiveSelected(DiveData* dive);
     
     Q_INVOKABLE void selectDiveByIndex(int index);
+
+    // The recent-dives list (config.recentDives) as the "Quick import" list
+    // shows it: see RecentDives::forDisplay().
+    Q_INVOKABLE QVariantList describeRecentDives(const QVariantList &dives) const;
+
+    // Drop from config.recentDives the entries whose log file is gone (see
+    // RecentDives::withoutMissing()). Writes nothing when none is.
+    Q_INVOKABLE void forgetMissingRecentDives();
+
+    // Drop from config.recentDives the dive `entry` names (see
+    // RecentDives::withoutDive()): it has just failed to reopen.
+    Q_INVOKABLE void forgetRecentDive(const QVariantMap &entry);
     
 signals:
     void currentDiveChanged();

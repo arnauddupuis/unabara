@@ -112,6 +112,28 @@ void removeWrittenFiles(const QString &dirPath, const QStringList &fileNames);
 // line ends are accepted. Empty result when the tail holds no text.
 QString outputTailExcerpt(const QString &tail, int maxLines = 3);
 
+// Remaining time of a running export, in whole seconds: a linear
+// extrapolation of what the work done so far took — elapsed x (total - done)
+// / done. `done` and `total` are in any one unit (both exporters pass
+// frames). -1 = no estimate: too little is done to extrapolate from, or the
+// input is degenerate. 0 once nothing is left. ONE rule for both exporters
+// and both progress dialogs.
+// "Enough" is kRemainingMinPercent of the work — or, so that a long export
+// does not wait minutes for its first estimate (a two-hour one reaches 5 %
+// after six), kRemainingEarlyPercent once kRemainingEarlyMs have passed:
+// half a minute of work is as good a sample as 5 % of a short run.
+constexpr int kRemainingMinPercent = 5;
+constexpr int kRemainingEarlyPercent = 1;
+constexpr qint64 kRemainingEarlyMs = 30000;
+qint64 remainingSeconds(qint64 elapsedMs, qint64 done, qint64 total);
+
+// The line the progress dialogs show for remainingSeconds()'s result:
+// "Estimating the remaining time…" for -1, "A few seconds remaining" under
+// 5 s, then "About 45 s / 12 min / 1 h 05 min remaining" — seconds in steps
+// of 5 (rounded up), minutes to the nearest: it is an estimate, and a line
+// that changed at every refresh would claim more than it knows.
+QString remainingTimeText(qint64 seconds);
+
 } // namespace ExportMath
 
 #endif // EXPORT_MATH_H

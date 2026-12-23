@@ -1,4 +1,5 @@
 #include "include/ui/timeline.h"
+#include "include/core/units.h"
 #include "include/core/clip_list_model.h"
 #include "include/core/video_clip.h"
 #include "include/generators/overlay_image_provider.h"
@@ -92,6 +93,21 @@ double Timeline::videoDuration() const
     return (clip && clip->durationSeconds() > 0.0) ? clip->durationSeconds() : 0.0;
 }
 
+namespace {
+
+// The Quick image providers draw every "preview/" request at the time they
+// were last told here (the URL carries none). EVERY write of m_currentTime
+// must go through this, or the previews lag behind the cursor.
+void tellImageProviders(double time)
+{
+    if (g_imageProvider)
+        g_imageProvider->setCurrentTime(time);
+    if (g_profileImageProvider)
+        g_profileImageProvider->setCurrentTime(time);
+}
+
+} // namespace
+
 void Timeline::setDiveData(DiveData* data)
 {
     if (m_diveData != data) {
@@ -109,7 +125,11 @@ void Timeline::setDiveData(DiveData* data)
             m_endTime = 0.0;
             m_zoomFactor = 1.0;
         }
-        
+        // The cursor went back to 0 without passing through setCurrentTime():
+        // the providers would otherwise draw the new dive at the previous
+        // dive's cursor time until the cursor moves.
+        tellImageProviders(m_currentTime);
+
         emit diveDataChanged();
         emit currentTimeChanged();
         emit viewRangeChanged();
@@ -132,15 +152,7 @@ void Timeline::setCurrentTime(double time)
             m_currentTime = time;
             ensureTimeIsVisible(time);
 
-            // Update the image providers with the new time
-            extern OverlayImageProvider* g_imageProvider;
-            if (g_imageProvider) {
-                g_imageProvider->setCurrentTime(time);
-            }
-            extern ProfileImageProvider* g_profileImageProvider;
-            if (g_profileImageProvider) {
-                g_profileImageProvider->setCurrentTime(time);
-            }
+            tellImageProviders(time);
 
             emit currentTimeChanged();
         }
@@ -231,6 +243,35 @@ void Timeline::setVideoDuration(double duration)
     if (duration <= 0.0)
         return;
     clip->setDurationSeconds(duration);
+}
+
+QString Timeline::formatDepth(double meters, int unitSystem) const
+{
+    return Units::formatDepthValue(meters, static_cast<Units::UnitSystem>(unitSystem));
+}
+
+QString Timeline::formatTemperature(double celsius, int unitSystem) const
+{
+    const auto system = static_cast<Units::UnitSystem>(unitSystem);
+    return Units::formatTemperature(celsius, system) + QLatin1Char(' ') + Units::temperatureUnit(system);
+}
+
+QString Timeline::formatPressure(double bar, int unitSystem) const
+{
+    return Units::formatPressureValue(bar, static_cast<Units::UnitSystem>(unitSystem));
+}
+
+QVariantList Timeline::depthAxisTicks(int unitSystem) const
+{
+    const auto system = static_cast<Units::UnitSystem>(unitSystem);
+    QVariantList ticks;
+    for (int value : Units::depthAxisTicks(maxDepth(), system)) {
+        QVariantMap tick;
+        tick.insert(QStringLiteral("depth"), Units::depthToMeters(value, system));
+        tick.insert(QStringLiteral("label"), QString::number(value) + QLatin1Char(' ') + Units::depthUnit(system));
+        ticks << tick;
+    }
+    return ticks;
 }
 
 double Timeline::maxDepth() const

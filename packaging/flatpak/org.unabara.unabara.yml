@@ -1,10 +1,22 @@
 app-id: org.unabara.unabara
+# The runtime decides what the Video tab can PLAY: QtMultimedia decodes with
+# the runtime's own libavcodec, never with the ffmpeg executable built below
+# (that one exports, probes and makes the clip thumbnails). From 6.10
+# (freedesktop 25.08) the runtime carries the org.freedesktop.Platform.
+# codecs-extra extension itself — a full libavcodec: H.264, HEVC, ProRes —
+# and installs it with the runtime. 6.8 and 6.9 (freedesktop 24.08, both
+# end-of-life) had a libavcodec without an HEVC decoder: H.265 clips (GoPro
+# GX*.MP4) stayed black with "No SW decoder found", while their thumbnails,
+# made by the executable, showed. packaging/flatpak/check_playback_decoders.py
+# is the release workflow's guard for this.
 runtime: org.kde.Platform
-runtime-version: '6.8'
+runtime-version: '6.10'
 sdk: org.kde.Sdk
 command: unabara
 finish-args:
   - --share=ipc
+  # The update check at startup (UpdateChecker reads VERSION.md on GitHub).
+  - --share=network
   - --socket=x11
   - --socket=wayland
   - --filesystem=host
@@ -24,7 +36,7 @@ cleanup:
 # rebuilds every module after the first changed one, and the unabara dir
 # source changes on every commit, so it must stay LAST.
 #
-# FFmpeg CLI: org.freedesktop.Platform.ffmpeg-full ships libraries only (no
+# FFmpeg CLI: the runtime's codec extension ships libraries only (no
 # ffmpeg/ffprobe executables), so the CLI is built here, statically linked
 # against x264/x265/libvpx, and installed as /app/bin/ffmpeg + /app/bin/ffprobe
 # next to /app/bin/unabara. License: GPLv3 (--enable-gpl --enable-version3,

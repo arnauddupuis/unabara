@@ -16,6 +16,24 @@ ImageExporter::ImageExporter(QObject *parent)
     // before each export. m_baseDirectory (what that subfolder is created
     // under) is bound from QML — the exporter never touches the settings
     // store itself. No directory is created here.
+
+    // The remaining-time line follows the run, through the one signal every
+    // start and every end (finished, failed, cancelled) emits: the clock
+    // starts and the line reads "estimating" when a run begins, and the
+    // line empties when it is over, however it ended.
+    connect(this, &ImageExporter::busyChanged, this, [this] {
+        if (m_busy)
+            m_runClock.start();
+        setRemainingText(m_busy ? ExportMath::remainingTimeText(-1) : QString());
+    });
+}
+
+void ImageExporter::setRemainingText(const QString &text)
+{
+    if (m_remainingText != text) {
+        m_remainingText = text;
+        emit remainingTextChanged();
+    }
 }
 
 void ImageExporter::setExportPath(const QString &path)
@@ -93,6 +111,11 @@ bool ImageExporter::exportImageRange(DiveData* dive, QObject* generator,
         emit busyChanged();
         return false;
     }
+
+    // A new run starts at 0: the progress dialog opens on exportStarted and
+    // would show the last run's 100 % until the first frame is written.
+    m_progress = 0;
+    emit progressChanged();
 
     // Notify that export has started
     emit exportStarted();
@@ -175,8 +198,16 @@ bool ImageExporter::exportImageRange(DiveData* dive, QObject* generator,
 
         // Update progress
         processedFrames++;
-        m_progress = (processedFrames * 100) / totalFrames;
+        const int percent = (processedFrames * 100) / totalFrames;
+        const bool newPercent = percent != m_progress;
+        m_progress = percent;
         emit progressChanged();
+        // The estimate is refreshed at each new percent (ExportMath gives
+        // none while too little is done).
+        if (newPercent) {
+            setRemainingText(ExportMath::remainingTimeText(
+                ExportMath::remainingSeconds(m_runClock.elapsed(), processedFrames, totalFrames)));
+        }
 
         // Process events to keep UI responsive
         QCoreApplication::processEvents();

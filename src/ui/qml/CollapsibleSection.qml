@@ -1,11 +1,23 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * A titled inspector section with a clickable header that collapses/expands
  * its content. Children declared inside the section land in the content
  * column via the default property.
+ *
+ * Look (approved mock, mock.css .sec / .sec-h / .sec-b): a 32 px header
+ * band on the window ground (Theme.panel under the mouse) with a 12 px
+ * chevron and the title in the heading role at Theme.sectionPx, both in
+ * Theme.sectionHead; the body on whatever the section sits on (the
+ * sidebar's panel colour) with 10 / 14 / 12 px padding and 8 px between
+ * rows; NO rule between header and body and ONE 1 px Theme.border rule
+ * under the section, so stacked sections (host spacing 0) never double it.
+ *
+ * The header is a bare MouseArea on purpose: it is not a tab stop and a
+ * click on it takes no focus (a value half-typed in a SpinBox elsewhere is
+ * neither committed nor lost by a toggle).
  *
  * Usage:
  *   CollapsibleSection {
@@ -64,28 +76,37 @@ Column {
 
     Rectangle {
         id: header
+        objectName: "sectionHeader"
         width: section.width
         height: 32
-        radius: 4
-        color: headerMouse.containsMouse ? palette.midlight : palette.mid
+        color: headerMouse.containsMouse ? Theme.panel : Theme.bg
 
-        RowLayout {
-            anchors.fill: parent
+        UIcon {
+            id: chevron
+            objectName: "sectionChevron"
+            x: 12
+            anchors.verticalCenter: parent.verticalCenter
+            name: section.expanded ? "chevron-down" : "chevron-right"
+            size: 12
+            color: Theme.sectionHead
+        }
+
+        Text {
+            id: titleText
+            objectName: "sectionTitle"
+            anchors.left: chevron.right
             anchors.leftMargin: 8
-            anchors.rightMargin: 8
-            spacing: 6
-
-            Label {
-                text: section.expanded ? "▾" : "▸"  // ▾ / ▸
-                font.bold: true
-            }
-
-            Label {
-                text: section.title
-                font.bold: true
-                elide: Text.ElideRight
-                Layout.fillWidth: true
-            }
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            text: section.title
+            color: Theme.sectionHead
+            font.family: Theme.headFamily
+            font.pixelSize: Theme.sectionPx
+            font.weight: Theme.headWeightOn
+            font.capitalization: Theme.headCaps ? Font.AllUppercase : Font.MixedCase
+            font.letterSpacing: Theme.headSpacing
+            elide: Text.ElideRight
         }
 
         MouseArea {
@@ -101,7 +122,8 @@ Column {
         id: contentWrapper
         width: section.width
         clip: true
-        height: section.expanded ? contentColumn.implicitHeight + 8 : 0
+        // .sec-b padding: 10 px above, 12 px below the content.
+        height: section.expanded ? contentColumn.implicitHeight + 22 : 0
         // Zero-height clipped items keep their children in the tab-focus
         // chain — without this, keyboard navigation walks blindly through
         // the controls of every collapsed section. Height > 0 keeps the
@@ -119,8 +141,19 @@ Column {
 
         ColumnLayout {
             id: contentColumn
-            y: 8
-            width: contentWrapper.width
+            x: 14
+            y: 10
+            width: contentWrapper.width - 28
+            spacing: 8
         }
+    }
+
+    // The section's one rule (.sec border-bottom): under the body, or right
+    // under the header when collapsed.
+    Rectangle {
+        objectName: "sectionRule"
+        width: section.width
+        height: 1
+        color: Theme.border
     }
 }

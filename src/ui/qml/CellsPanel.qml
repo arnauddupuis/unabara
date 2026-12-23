@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import UnabaraTheme
 
 /**
  * Cells list ("layers panel") for the overlay inspector.
@@ -10,7 +11,13 @@ import QtQuick.Layouts
  * canvas owns that wiring), the field name (click to select the cell on the
  * canvas), and override badges showing per-cell font/color/shadow
  * customizations. Badge colors match the corner dots drawn on the canvas
- * cells (cyan/magenta/orange).
+ * cells (cyan/magenta/orange), with a 1 px Theme.dim ring so they stay
+ * visible on a light panel.
+ *
+ * Selected row: Theme.tint ground and a 3 px Theme.accent bar at its left
+ * edge, the name in Theme.text (the ticked eye box keeps its accent fill,
+ * readable against the tint); hovered row: Theme.ctlHover; a hidden cell's
+ * name in Theme.dim.
  *
  * Tank pressure is special: one master checkbox drives all tank cells
  * (their number depends on the dive), with one selectable row per existing
@@ -33,6 +40,9 @@ ColumnLayout {
         target: panel.generator
         enabled: panel.generator !== null
         function onCellsChanged() { panel.rev++ }
+        // The per-cell setters (font, colours, visibility, geometry) emit
+        // this one alone.
+        function onCellLayoutChanged() { panel.rev++ }
         function onSelectedCellIdChanged() { panel.rev++ }
     }
 
@@ -71,6 +81,11 @@ ColumnLayout {
     function toggleSelection(cellId) {
         if (!panel.generator)
             return
+        // Focus first: the rows are MouseAreas and would not take focus, so
+        // a half-typed SpinBox in the editor (Size, Shadow size) would later
+        // commit onto the row selected here. This commits it, synchronously,
+        // to the cell it was typed for.
+        panel.forceActiveFocus()
         panel.generator.selectedCellId =
                 (panel.generator.selectedCellId === cellId) ? "" : cellId
     }
@@ -78,6 +93,7 @@ ColumnLayout {
     // One list row: [eye] Name  ●●● (override badges)
     component FieldRow: Rectangle {
         id: row
+        objectName: "cellRow"
 
         property string cellId: ""
         property string flagName: ""      // "" = row has no visibility flag of its own
@@ -94,11 +110,23 @@ ColumnLayout {
         }
 
         Layout.fillWidth: true
-        implicitHeight: 28
-        radius: 4
-        color: isSelected ? palette.highlight
+        implicitHeight: Theme.ctlHeight
+        radius: Theme.radius
+        color: isSelected ? Theme.tint
                           : (rowMouse.containsMouse && selectable && fieldVisible
-                             ? palette.midlight : "transparent")
+                             ? Theme.ctlHover : "transparent")
+
+        // The selection bar.
+        Rectangle {
+            objectName: "cellRowBar"
+            visible: row.isSelected
+            x: 0
+            y: 4
+            width: 3
+            height: parent.height - 8
+            radius: 1.5
+            color: Theme.accent
+        }
 
         MouseArea {
             id: rowMouse
@@ -112,14 +140,14 @@ ColumnLayout {
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 4
-            // Generous right margin: the sidebar ScrollView's scrollbar
-            // overlays the content, and the badges must stay clear of it.
-            anchors.rightMargin: 20
+            // Clear of the selection bar; the badges end at the row's edge
+            // (the scroll bar lies over the section body's padding).
+            anchors.leftMargin: 8
             spacing: 6
 
             CheckBox {
                 id: eye
+                objectName: "cellRowEye"
                 visible: row.flagName !== ""
                 Layout.preferredWidth: visible ? implicitWidth : 0
                 ToolTip.visible: hovered
@@ -142,29 +170,36 @@ ColumnLayout {
             }
 
             Label {
+                objectName: "cellRowName"
                 text: row.displayName
                 elide: Text.ElideRight
                 Layout.fillWidth: true
-                opacity: row.fieldVisible ? 1.0 : 0.45
-                color: row.isSelected ? palette.highlightedText : palette.windowText
+                color: row.fieldVisible ? Theme.text : Theme.dim
             }
 
-            // Override badges — same colors as the canvas corner dots
+            // Override badges — the canvas corner dots' colours (darker
+            // shades in light: Theme.badge*). The colour is read in the
+            // delegate, not put in the model: a theme switch must not
+            // rebuild the model (and with it the delegates).
             Repeater {
                 model: [
-                    { color: "cyan",    tip: qsTr("Custom font"),
+                    { kind: "font",   tip: qsTr("Custom font"),
                       has: function(g, id) { return g.getCellHasCustomFont(id) } },
-                    { color: "magenta", tip: qsTr("Custom color"),
+                    { kind: "color",  tip: qsTr("Custom color"),
                       has: function(g, id) { return g.getCellHasCustomLabelColor(id)
                                                  || g.getCellHasCustomValueColor(id) } },
-                    { color: "orange",  tip: qsTr("Custom shadow"),
+                    { kind: "shadow", tip: qsTr("Custom shadow"),
                       has: function(g, id) { return g.getCellHasCustomShadow(id) } }
                 ]
                 delegate: Rectangle {
+                    objectName: "cellRowBadge"
                     width: 8
                     height: 8
                     radius: 4
-                    color: modelData.color
+                    color: modelData.kind === "font" ? Theme.badgeFont
+                           : modelData.kind === "color" ? Theme.badgeColor : Theme.badgeShadow
+                    border.width: 1
+                    border.color: Theme.dim
                     visible: {
                         panel.rev
                         return panel.generator && row.cellId !== ""
@@ -183,11 +218,12 @@ ColumnLayout {
     }
 
     component GroupHeader: Label {
+        objectName: "cellGroupCaption"
         Layout.fillWidth: true
         Layout.topMargin: 6
         font.pixelSize: 11
         font.bold: true
-        opacity: 0.6
+        color: Theme.dim
     }
 
     GroupHeader { text: qsTr("STANDARD") }

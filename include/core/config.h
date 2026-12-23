@@ -58,12 +58,35 @@ class Config : public QObject
     // "ask" (default), "always" (apply silently), "never"
     Q_PROPERTY(QString profileColorSchemePolicy READ profileColorSchemePolicy WRITE setProfileColorSchemePolicy NOTIFY profileColorSchemePolicyChanged)
 
+    // The recently opened dives, newest first (recent/dives): the "Quick
+    // import" list and the dive reopened at start-up. Opaque entries —
+    // Config only round-trips them; recent_dives.h owns the fields and the
+    // list rules.
+    Q_PROPERTY(QVariantList recentDives READ recentDives WRITE setRecentDives NOTIFY recentDivesChanged)
+
+    // Whether the dive opened last is reopened at application startup. The
+    // recent-dives list is kept either way (Quick import, the Import menu).
+    Q_PROPERTY(bool reopenLastDiveOnStartup READ reopenLastDiveOnStartup WRITE setReopenLastDiveOnStartup NOTIFY reopenLastDiveOnStartupChanged)
+
+    // The colour dialog's "Recent" row: the colours picked last, newest
+    // first, as "#rrggbb" names (see addRecentColor()).
+    Q_PROPERTY(QStringList recentColors READ recentColors NOTIFY recentColorsChanged)
+
     // Whether to query GitHub for a newer version at application startup
     Q_PROPERTY(bool checkUpdatesOnStartup READ checkUpdatesOnStartup WRITE setCheckUpdatesOnStartup NOTIFY checkUpdatesOnStartupChanged)
 
     // Last app version whose "What's New" notes the user has seen (empty =
     // never). Compared against the running version at startup.
     Q_PROPERTY(QString whatsNewSeenVersion READ whatsNewSeenVersion WRITE setWhatsNewSeenVersion NOTIFY whatsNewSeenVersionChanged)
+
+    // Appearance (Settings tab, persisted eagerly via persistNow). Stable
+    // ids, never display names. uiLook: "unabara" (default) | "deepblue" |
+    // "neutral"; uiColorScheme: "system" (default) | "light" | "dark".
+    // Stored verbatim: an unknown id (e.g. a look from a newer build) is
+    // kept as-is and its consumers fall back — the Theme singleton to
+    // "unabara"/"system", main.cpp's OS colour-scheme hint to "system".
+    Q_PROPERTY(QString uiLook READ uiLook WRITE setUiLook NOTIFY uiLookChanged)
+    Q_PROPERTY(QString uiColorScheme READ uiColorScheme WRITE setUiColorScheme NOTIFY uiColorSchemeChanged)
 
     // True when no settings file existed at startup: a brand-new install,
     // which gets the first-run experience rather than an update diff.
@@ -198,6 +221,27 @@ public:
     bool checkUpdatesOnStartup() const;
     void setCheckUpdatesOnStartup(bool check);
 
+    // Reopen the last dive at startup
+    bool reopenLastDiveOnStartup() const;
+    void setReopenLastDiveOnStartup(bool reopen);
+
+    // Recently picked colours (the colour dialog's "Recent" row): at most
+    // kMaxRecentColors opaque "#rrggbb" names, newest first, each once.
+    // addRecentColor() puts a colour in front (its alpha dropped; an
+    // invalid colour is ignored) and writes the key at once, alone.
+    static constexpr int kMaxRecentColors = 8;
+    QStringList recentColors() const { return m_recentColors; }
+    Q_INVOKABLE void addRecentColor(const QColor &color);
+    // A stored list made valid: colours only, as "#rrggbb", each once,
+    // kMaxRecentColors at most.
+    static QStringList cleanRecentColors(const QStringList &stored);
+
+    // Appearance
+    QString uiLook() const;
+    void setUiLook(const QString &look);
+    QString uiColorScheme() const;
+    void setUiColorScheme(const QString &scheme);
+
     // "What's New" tracking
     QString whatsNewSeenVersion() const;
     void setWhatsNewSeenVersion(const QString &version);
@@ -328,6 +372,11 @@ public:
     QVariantMap diveSession(const QString &diveKey) const;
     void setDiveSession(const QString &diveKey, const QVariantMap &session);
 
+    // Recently opened dives (see the recentDives property). Written at
+    // once: the list must survive a session that does not end cleanly.
+    QVariantList recentDives() const { return m_recentDives; }
+    void setRecentDives(const QVariantList &dives);
+
     // Inspector section expand/collapse persistence, keyed by a stable
     // section id (e.g. "overlay_template"). `defaultExpanded` is returned
     // for a section that was never toggled, so each QML section declares
@@ -366,7 +415,12 @@ signals:
     void activeTemplatePathChanged();
     void profileColorSchemePolicyChanged();
     void checkUpdatesOnStartupChanged();
+    void reopenLastDiveOnStartupChanged();
+    void recentColorsChanged();
+    void recentDivesChanged();
     void whatsNewSeenVersionChanged();
+    void uiLookChanged();
+    void uiColorSchemeChanged();
 
     // CCR signals
     void showPO2Cell1Changed();
@@ -436,10 +490,14 @@ private:
     QString m_videoCodec;
     QString m_videoQuality;
     double m_videoFrameRate;
+    QString m_uiLook;
+    QString m_uiColorScheme;
     QString m_templateDirectory;
     QString m_activeTemplatePath;
     QString m_profileColorSchemePolicy;
     bool m_checkUpdatesOnStartup;
+    bool m_reopenLastDiveOnStartup = true;
+    QStringList m_recentColors;
     QString m_whatsNewSeenVersion;
     bool m_firstRun = false;
     
@@ -481,6 +539,7 @@ private:
     // lists live with ClipListModel/VideoClip.
     QHash<QString, QVariantMap> m_clipStates;
     QHash<QString, QVariantMap> m_diveSessions;
+    QVariantList m_recentDives;
     QHash<QString, bool> m_sectionExpanded;
     // Layout to seed a new video that has no saved entry yet.
     VideoOverlayLayout m_lastUsedVideoOverlayLayout;
@@ -500,6 +559,7 @@ private:
     void writeCameraPairings();
     void writeClipStates();
     void writeDiveSessions();
+    void writeRecentDives();
 };
 
 #endif // CONFIG_H

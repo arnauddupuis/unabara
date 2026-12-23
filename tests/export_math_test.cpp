@@ -79,6 +79,11 @@ private slots:
     void removeWrittenFiles_removesOnlyListedFiles();
     void outputTailExcerpt_data();
     void outputTailExcerpt();
+    void remainingSeconds_data();
+    void remainingSeconds();
+    void remainingTimeText_data();
+    void remainingTimeText();
+    void imageExporter_reportsRemainingTime();
     void imageExporter_saveFailureRemovesWrittenFrames();
     void isPreDiveTime();
     void sourceGridFrameLimit_data();
@@ -696,6 +701,129 @@ void ExportMathTest::imageExporter_preDiveFramesAreTransparent()
                     QCOMPARE(px, qRgb(255, 0, 0));
             }
         }
+    }
+}
+
+// The remaining time of a run: elapsed x (total - done) / done, in whole
+// seconds; no estimate (-1) before 5 % of the work is done — or, for a long
+// export, before 1 % is done AND 30 s have passed — or for input it cannot
+// extrapolate from; 0 once nothing is left.
+void ExportMathTest::remainingSeconds_data()
+{
+    QTest::addColumn<qint64>("elapsedMs");
+    QTest::addColumn<qint64>("done");
+    QTest::addColumn<qint64>("total");
+    QTest::addColumn<qint64>("expected");
+
+    QTest::newRow("nothing done") << qint64(4000) << qint64(0) << qint64(100) << qint64(-1);
+    QTest::newRow("4 %: too early") << qint64(4000) << qint64(4) << qint64(100) << qint64(-1);
+    QTest::newRow("4.99 %: too early") << qint64(4000) << qint64(499) << qint64(10000) << qint64(-1);
+    // The early rule, for long exports: from 1 % once 30 s have passed.
+    QTest::newRow("1 % after 30 s") << qint64(30000) << qint64(1) << qint64(100) << qint64(2970);
+    QTest::newRow("1 % after 29.999 s: too early") << qint64(29999) << qint64(1) << qint64(100) << qint64(-1);
+    QTest::newRow("0.99 % after 60 s: too early") << qint64(60000) << qint64(99) << qint64(10000) << qint64(-1);
+    QTest::newRow("1 % of 204000 frames after 70 s") << qint64(70000) << qint64(2040) << qint64(204000) << qint64(6930);
+    QTest::newRow("3 % after 36 s") << qint64(36000) << qint64(3) << qint64(100) << qint64(1164);
+    QTest::newRow("4 % after 29 s: too early") << qint64(29000) << qint64(4) << qint64(100) << qint64(-1);
+    QTest::newRow("5 %: 30 s for 5 % leaves 570 s") << qint64(30000) << qint64(5) << qint64(100) << qint64(570);
+    QTest::newRow("5 % of 697 frames") << qint64(10000) << qint64(35) << qint64(697) << qint64(189);
+    QTest::newRow("half") << qint64(60000) << qint64(50) << qint64(100) << qint64(60);
+    QTest::newRow("99 %") << qint64(99000) << qint64(99) << qint64(100) << qint64(1);
+    QTest::newRow("rounds to the nearest second") << qint64(1500) << qint64(1) << qint64(2) << qint64(2);
+    QTest::newRow("all done") << qint64(60000) << qint64(100) << qint64(100) << qint64(0);
+    QTest::newRow("more than all") << qint64(60000) << qint64(120) << qint64(100) << qint64(0);
+    QTest::newRow("no total") << qint64(60000) << qint64(0) << qint64(0) << qint64(-1);
+    QTest::newRow("negative total") << qint64(60000) << qint64(5) << qint64(-10) << qint64(-1);
+    QTest::newRow("negative done") << qint64(60000) << qint64(-5) << qint64(100) << qint64(-1);
+    QTest::newRow("clock went back") << qint64(-1) << qint64(50) << qint64(100) << qint64(-1);
+    QTest::newRow("instant") << qint64(0) << qint64(50) << qint64(100) << qint64(0);
+    // A 4-hour export at 2^31 frames: no overflow in the product.
+    QTest::newRow("large") << qint64(7200000) << qint64(1073741824) << qint64(2147483648LL) << qint64(7200);
+}
+
+void ExportMathTest::remainingSeconds()
+{
+    QFETCH(qint64, elapsedMs);
+    QFETCH(qint64, done);
+    QFETCH(qint64, total);
+    QFETCH(qint64, expected);
+    QCOMPARE(ExportMath::remainingSeconds(elapsedMs, done, total), expected);
+}
+
+// The line the two progress dialogs show.
+void ExportMathTest::remainingTimeText_data()
+{
+    QTest::addColumn<qint64>("seconds");
+    QTest::addColumn<QString>("expected");
+
+    QTest::newRow("no estimate yet") << qint64(-1) << QStringLiteral("Estimating the remaining time…");
+    QTest::newRow("0") << qint64(0) << QStringLiteral("A few seconds remaining");
+    QTest::newRow("4") << qint64(4) << QStringLiteral("A few seconds remaining");
+    QTest::newRow("5") << qint64(5) << QStringLiteral("About 5 s remaining");
+    QTest::newRow("6 -> 10") << qint64(6) << QStringLiteral("About 10 s remaining");
+    QTest::newRow("42 -> 45") << qint64(42) << QStringLiteral("About 45 s remaining");
+    QTest::newRow("55") << qint64(55) << QStringLiteral("About 55 s remaining");
+    QTest::newRow("56 -> 1 min") << qint64(56) << QStringLiteral("About 1 min remaining");
+    QTest::newRow("60") << qint64(60) << QStringLiteral("About 1 min remaining");
+    QTest::newRow("89 -> 1 min") << qint64(89) << QStringLiteral("About 1 min remaining");
+    QTest::newRow("90 -> 2 min") << qint64(90) << QStringLiteral("About 2 min remaining");
+    QTest::newRow("570") << qint64(570) << QStringLiteral("About 10 min remaining");
+    QTest::newRow("59 min 29 s") << qint64(3569) << QStringLiteral("About 59 min remaining");
+    QTest::newRow("59 min 30 s -> 1 h") << qint64(3570) << QStringLiteral("About 1 h 00 min remaining");
+    QTest::newRow("1 h 5 min") << qint64(3900) << QStringLiteral("About 1 h 05 min remaining");
+    QTest::newRow("2 h 30 min") << qint64(9000) << QStringLiteral("About 2 h 30 min remaining");
+    QTest::newRow("1 h 59 min 40 s -> 2 h") << qint64(7180) << QStringLiteral("About 2 h 00 min remaining");
+}
+
+void ExportMathTest::remainingTimeText()
+{
+    QFETCH(qint64, seconds);
+    QFETCH(QString, expected);
+    QCOMPARE(ExportMath::remainingTimeText(seconds), expected);
+}
+
+// ImageExporter's remainingText over one run: the "estimating" line from
+// the start, an estimate from 5 % on (never before: a run this short is
+// over long before the 30 s of the early rule), refreshed as the
+// percentage moves, and nothing once the run is over. The progress starts
+// again at 0 (it kept the last run's 100 until the first frame).
+void ExportMathTest::imageExporter_reportsRemainingTime()
+{
+    QTemporaryDir tmp;
+    QVERIFY(tmp.isValid());
+    DiveData dive;
+    FlatFrameGenerator gen;
+    ImageExporter exporter;
+    exporter.setFrameRate(10.0);
+    QCOMPARE(exporter.remainingText(), QString());
+
+    const QString estimating = ExportMath::remainingTimeText(-1);
+    for (int run = 0; run < 2; ++run) {
+        exporter.setExportPath(tmp.filePath(QStringLiteral("export%1").arg(run)));
+        QList<QPair<int, QString>> seen;   // (progress when emitted, text)
+        const auto c = connect(&exporter, &ImageExporter::remainingTextChanged, this,
+                               [&] { seen.append({ exporter.progress(), exporter.remainingText() }); });
+        int progressAtStart = -1;
+        const auto c2 = connect(&exporter, &ImageExporter::exportStarted, this,
+                                [&] { progressAtStart = exporter.progress(); });
+        QVERIFY(exporter.exportImageRange(&dive, &gen, 0.0, 20.0));   // 200 frames
+        disconnect(c);
+        disconnect(c2);
+
+        QCOMPARE(progressAtStart, 0);
+        QVERIFY2(seen.size() >= 3, qPrintable(QString::number(seen.size())));
+        QCOMPARE(seen.first().second, estimating);
+        QCOMPARE(seen.last().second, QString());
+        QCOMPARE(exporter.remainingText(), QString());
+        int estimates = 0;
+        for (int i = 1; i < seen.size() - 1; ++i) {
+            const QString text = seen.at(i).second;
+            QVERIFY2(!text.isEmpty() && text != estimating, qPrintable(QStringLiteral("entry %1: \"%2\"").arg(i).arg(text)));
+            QVERIFY2(text.endsWith(QLatin1String(" remaining")), qPrintable(text));
+            QVERIFY2(seen.at(i).first >= 5, qPrintable(QStringLiteral("an estimate at %1 %").arg(seen.at(i).first)));
+            ++estimates;
+        }
+        QVERIFY(estimates >= 1);
     }
 }
 

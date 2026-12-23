@@ -77,7 +77,7 @@ class ColorGradeController : public QObject
     Q_PROPERTY(QString anchor1DepthText READ anchor1DepthText NOTIFY gradeChanged)
     Q_PROPERTY(QString anchor0RoleText READ anchor0RoleText NOTIFY gradeChanged)
     Q_PROPERTY(QString anchor1RoleText READ anchor1RoleText NOTIFY gradeChanged)
-    // "Now: 14.2 m — 62% toward Deep". Empty when the grade is not
+    // "Now: 14.2 m — 62% toward deep". Empty when the grade is not
     // depth-linked, no clip/dive is present, or no playback sample has
     // arrived yet. Own NOTIFY: it changes at video tick rate.
     Q_PROPERTY(QString currentDepthText READ currentDepthText NOTIFY currentDepthTextChanged)

@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Dialogs
 import Unabara.Core 1.0
 import Unabara.UI 1.0
+import UnabaraTheme
 
 Item {
     id: root
@@ -13,8 +14,36 @@ Item {
     property var dive: null
     // Shared cell model owned by main.qml (also drives the canvas editor)
     property var cellModel: null
+    // KEEP THIS ORDER (app_chrome_test pins it): onSelectedCellIdChanged runs getters that
+    // test hasSelection, a sibling binding of the same source. Declared before
+    // selectedCellId it always holds the new value there. In a bare component the swapped
+    // order reads the OLD value; in this file the swap was measured harmless (other readers
+    // of hasSelection happen to refresh it first) — an accident nobody should lean on.
     property bool hasSelection: root.generator ? root.generator.selectedCellId !== "" : false
+    // (declared after hasSelection on purpose: see the comment above)
     property string selectedCellId: root.generator ? root.generator.selectedCellId : ""
+
+    // Drop text typed into `box` but not committed, and show its value.
+    // The explicit assignment is needed because displayText mirrors typed
+    // text while the user is typing: re-binding alone would keep it when
+    // `value` did not change (see TimelineView's showOffset()).
+    function showCommittedValue(box) {
+        var field = box.contentItem as TextInput
+        if (!field)
+            return
+        field.text = box.textFromValue(box.value, box.locale)
+        field.text = Qt.binding(function() { return box.displayText })
+    }
+
+    // Every colour swatch opens its dialog through this: the dialog shows
+    // the colour it is about to change. A colour dialog keeps whatever it was
+    // left on — the colour of a pick the user cancelled, or nothing at all
+    // (the template's scheme is loaded before this file exists, so no
+    // signal ever tells a dialog about it) — so it is set at every open.
+    function openColorDialog(dialog, color) {
+        dialog.selectedColor = color
+        dialog.open()
+    }
 
     // A template picked in the Template combo failed to load (corrupt or
     // unreadable .utp). main.qml owns the error dialog.
@@ -93,7 +122,7 @@ Item {
 
     // Get the effective font (selected cell or global) - reads unscaled font from generator
     function getCurrentFont() {
-        if (!generator) return Qt.font({family: "Arial", pointSize: 12})
+        if (!generator) return Qt.font({family: Theme.uiFamily, pointSize: 12})
 
         if (hasSelection && selectedCellId) {
             return generator.getCellFont(selectedCellId)
@@ -228,6 +257,17 @@ Item {
     // Update reactive properties when selection or cells change
     onSelectedCellIdChanged: {
         updateCurrentProperties()
+        // Catch-all for the editing scope. Typed SpinBox text commits on
+        // Enter or focus loss; the click handlers that change the
+        // selection take focus first, so the pending value lands on the
+        // cell it was typed for. Any route that does NOT (a template load,
+        // a hidden cell dropping the selection, a platform where the click
+        // moves no focus) ends up here: the typed-but-uncommitted text is
+        // discarded and the boxes show the new scope's values, so it can
+        // never be applied to the wrong cell. Runs after
+        // updateCurrentProperties() so the boxes already hold the new values.
+        showCommittedValue(fontSizeSpinBox)
+        showCommittedValue(shadowSizeSpinBox)
     }
 
     Connections {
@@ -296,7 +336,7 @@ Item {
     ColumnLayout {
         id: mainColumn
         width: parent.width
-        spacing: 20
+        spacing: 0
 
         // Cells list — replaces the old Display Options / CCR checkbox walls
         // All sections but the last start collapsed so new users see at a
@@ -327,13 +367,13 @@ Item {
             // Editing scope: the controls below target either every cell or a
             // single selected cell. The switcher makes the target explicit at
             // the point of editing and stays in sync with canvas selection.
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 10
+                rowSpacing: 8
 
-                Label {
-                    text: qsTr("Editing:")
-                    font.bold: true
-                }
+                RowLabel { text: qsTr("Editing") }
 
                 ComboBox {
                     id: scopeCombo
@@ -376,6 +416,11 @@ Item {
                     Component.onCompleted: rebuild()
 
                     onActivated: {
+                        // Focus first, explicitly (for any style or platform
+                        // where the click itself moves no focus): a half-typed
+                        // Size / Shadow size must commit to the old scope
+                        // before it changes.
+                        scopeCombo.forceActiveFocus()
                         if (root.generator)
                             root.generator.selectedCellId =
                                     currentIndex <= 0 ? "" : ids[currentIndex - 1]
@@ -398,8 +443,10 @@ Item {
             GridLayout {
                 Layout.fillWidth: true
                 columns: 3
+                columnSpacing: 10
+                rowSpacing: 8
 
-                Label { text: qsTr("Font:") }
+                RowLabel { text: qsTr("Font") }
                 ComboBox {
                     id: fontSelector
                     Layout.fillWidth: true
@@ -433,10 +480,10 @@ Item {
                 }
 
                 Button {
+                    objectName: "resetFontButton"
                     text: "↺"
                     Layout.preferredWidth: 40
                     enabled: root.hasSelection && root.currentHasCustomFont
-                    opacity: enabled ? 1.0 : 0.3
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ? qsTr("Reset to global font") : qsTr("No custom font")
                     onClicked: {
@@ -446,7 +493,7 @@ Item {
                     }
                 }
                 
-                Label { text: qsTr("Size:") }
+                RowLabel { text: qsTr("Size") }
                 SpinBox {
                     id: fontSizeSpinBox
                     from: 8
@@ -471,7 +518,7 @@ Item {
                 // No reset button for size - it's part of the font property
                 Item { Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Style:") }
+                RowLabel { text: qsTr("Style") }
                 Row {
                     Layout.fillWidth: true
                     spacing: 10
@@ -510,25 +557,27 @@ Item {
                 }
                 Item { Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Label color:") }
+                RowLabel { text: qsTr("Label color") }
                 Button {
                     id: labelColorButton
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: Theme.ctlHeight
 
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        color: root.currentLabelColor
+                    Swatch {
+                        fill: root.currentLabelColor
+                        keyboardFocus: labelColorButton.visualFocus
+                        hovered: labelColorButton.hovered
+                        down: labelColorButton.down
                     }
 
-                    onClicked: labelColorDialog.open()
+                    onClicked: root.openColorDialog(labelColorDialog, root.currentLabelColor)
                 }
 
                 Button {
+                    objectName: "resetLabelColorButton"
                     text: "↺"
                     Layout.preferredWidth: 40
                     enabled: root.hasSelection && root.currentHasCustomLabelColor
-                    opacity: enabled ? 1.0 : 0.3
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ? qsTr("Reset to global label color") : qsTr("No custom label color")
                     onClicked: {
@@ -538,25 +587,27 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Data color:") }
+                RowLabel { text: qsTr("Data color") }
                 Button {
                     id: valueColorButton
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: Theme.ctlHeight
 
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        color: root.currentValueColor
+                    Swatch {
+                        fill: root.currentValueColor
+                        keyboardFocus: valueColorButton.visualFocus
+                        hovered: valueColorButton.hovered
+                        down: valueColorButton.down
                     }
 
-                    onClicked: valueColorDialog.open()
+                    onClicked: root.openColorDialog(valueColorDialog, root.currentValueColor)
                 }
 
                 Button {
+                    objectName: "resetDataColorButton"
                     text: "↺"
                     Layout.preferredWidth: 40
                     enabled: root.hasSelection && root.currentHasCustomValueColor
-                    opacity: enabled ? 1.0 : 0.3
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ? qsTr("Reset to global data color") : qsTr("No custom data color")
                     onClicked: {
@@ -566,7 +617,7 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Label:") }
+                RowLabel { text: qsTr("Label") }
                 CheckBox {
                     id: showLabelCheckBox
                     Layout.fillWidth: true
@@ -589,10 +640,10 @@ Item {
                 }
 
                 Button {
+                    objectName: "resetShowLabelButton"
                     text: "↺"
                     Layout.preferredWidth: 40
                     enabled: root.hasSelection && root.currentHasCustomShowLabel
-                    opacity: enabled ? 1.0 : 0.3
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ? qsTr("Reset to global label setting") : qsTr("No custom label setting")
                     onClicked: {
@@ -602,7 +653,7 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Shadow:") }
+                RowLabel { text: qsTr("Shadow") }
                 CheckBox {
                     id: shadowEnabledCheckBox
                     Layout.fillWidth: true
@@ -622,10 +673,10 @@ Item {
                 }
 
                 Button {
+                    objectName: "resetShadowButton"
                     text: "↺"
                     Layout.preferredWidth: 40
                     enabled: root.hasSelection && root.currentHasCustomShadow
-                    opacity: enabled ? 1.0 : 0.3
                     ToolTip.visible: hovered
                     ToolTip.text: enabled ? qsTr("Reset to global shadow settings") : qsTr("No custom shadow settings")
                     onClicked: {
@@ -635,7 +686,7 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Shadow type:") }
+                RowLabel { text: qsTr("Shadow type") }
                 ComboBox {
                     id: shadowTypeCombo
                     Layout.fillWidth: true
@@ -656,24 +707,27 @@ Item {
                 }
                 Item { Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Shadow color:") }
+                RowLabel { text: qsTr("Shadow color") }
                 Button {
                     id: shadowColorButton
-                    Layout.fillWidth: true
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: Theme.ctlHeight
                     enabled: root.currentShadowEnabled
 
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        color: root.currentShadowColor
-                        opacity: shadowColorButton.enabled ? 1.0 : 0.3
+                    Swatch {
+                        fill: root.currentShadowColor
+                        keyboardFocus: shadowColorButton.visualFocus
+                        hovered: shadowColorButton.hovered
+                        down: shadowColorButton.down
+                        // Disabled with the shadow: the colour itself dims too.
+                        fillOpacity: shadowColorButton.enabled ? 1.0 : 0.3
                     }
 
-                    onClicked: shadowColorDialog.open()
+                    onClicked: root.openColorDialog(shadowColorDialog, root.currentShadowColor)
                 }
                 Item { Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Shadow size:") }
+                RowLabel { text: qsTr("Shadow size") }
                 SpinBox {
                     id: shadowSizeSpinBox
                     from: 1
@@ -694,7 +748,7 @@ Item {
                 }
                 Item { Layout.preferredWidth: 40 }
 
-                Label { text: qsTr("Shadow opacity:") }
+                RowLabel { text: qsTr("Shadow opacity") }
                 Slider {
                     id: shadowOpacitySlider
                     Layout.fillWidth: true
@@ -728,17 +782,23 @@ Item {
             settingsKey: "overlay_layout"
 
             Label {
+                objectName: "layoutHint"
                 Layout.fillWidth: true
                 text: root.hasSelection
                       ? qsTr("Cell: %1").arg(root.selectedCellId)
                       : qsTr("Select a cell to edit its layout.")
-                opacity: root.hasSelection ? 1.0 : 0.6
-                elide: Text.ElideRight
+                // The selected cell is information, the prompt a hint (one
+                // size for both, so the rows below never move).
+                color: root.hasSelection ? Theme.text : Theme.dim
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
 
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
+                columnSpacing: 10
+                rowSpacing: 8
                 // Needs a dive: the setters measure the cell's current box
                 // (text at the current time) to re-anchor it in place, and
                 // without one the alignment change would move the cell and
@@ -749,7 +809,7 @@ Item {
                 // its position — e.g. a right-aligned cell keeps its right
                 // edge fixed as the value's digits change. The setters pass
                 // dive + time so the cell doesn't move when alignment changes.
-                Label { text: qsTr("Horizontal:") }
+                RowLabel { text: qsTr("Horizontal") }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
@@ -777,7 +837,7 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Vertical:") }
+                RowLabel { text: qsTr("Vertical") }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 4
@@ -805,7 +865,7 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Size:") }
+                RowLabel { text: qsTr("Size") }
                 CheckBox {
                     id: autoSizeCheckBox
                     Layout.fillWidth: true
@@ -845,9 +905,11 @@ Item {
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
+                columnSpacing: 10
+                rowSpacing: 8
 
                 // Background Image
-                Label { text: qsTr("Background Image:") }
+                RowLabel { text: qsTr("Background Image") }
                 RowLayout {
                     Layout.fillWidth: true
 
@@ -871,7 +933,7 @@ Item {
                 }
 
                 // Template selector
-                Label { text: qsTr("Template:") }
+                RowLabel { text: qsTr("Template") }
                 RowLayout {
                     Layout.fillWidth: true
 
@@ -890,6 +952,11 @@ Item {
                         }
 
                         onActivated: function(index) {
+                            // Focus first (see scopeCombo): text half-typed
+                            // into Size / Shadow size commits to the template
+                            // it was typed for, which the load then replaces —
+                            // never onto the template being loaded.
+                            templateSelector.forceActiveFocus()
                             if (!root.generator)
                                 return
                             var path = root.generator.getTemplatePath(index)
@@ -930,7 +997,7 @@ Item {
                 }
 
                 // Background Opacity
-                Label { text: qsTr("Background Opacity:") }
+                RowLabel { text: qsTr("Background Opacity") }
                 RowLayout {
                     Layout.fillWidth: true
 
@@ -949,56 +1016,74 @@ Item {
                         }
                     }
 
+                    // The value in the number face, right-aligned in a fixed
+                    // column so the row does not jitter (mock .val).
                     Label {
+                        objectName: "opacityReadout"
                         text: Math.round(opacitySlider.value * 100) + "%"
-                        Layout.preferredWidth: 40
+                        Layout.preferredWidth: 44
+                        Layout.minimumWidth: 44
+                        Layout.maximumWidth: 44
+                        horizontalAlignment: Text.AlignRight
+                        font.family: Theme.numFamily
+                        font.pixelSize: Theme.numPx
                     }
                 }
 
                 // Profile color scheme carried by the template (optional).
                 // Saved as defaultPrimaryColor/defaultSecondaryColor (v1.1).
                 Label {
+                    objectName: "schemeHint"
                     Layout.columnSpan: 2
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    opacity: 0.7
+                    color: Theme.dim
+                    font.pixelSize: 12
                     text: qsTr("Optional color scheme saved with the template: it can recolor the dive profile to match (curve and deco zone from the primary color, indicator and grid from the secondary).")
                 }
-                Label { text: qsTr("Primary Color:") }
+                RowLabel { text: qsTr("Primary Color") }
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
 
                     Button {
                         id: primaryColorButton
-                        Layout.fillWidth: true
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: Theme.ctlHeight
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Used for the profile curve and the deco zone")
 
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 4
-                            color: generator && generator.hasPrimaryColor
-                                   ? generator.primaryColor : "transparent"
-                            border.color: "#808080"
-                            border.width: generator && generator.hasPrimaryColor ? 0 : 1
-
-                            Label {
-                                anchors.centerIn: parent
-                                text: qsTr("not set")
-                                opacity: 0.6
-                                visible: !(generator && generator.hasPrimaryColor)
-                            }
+                        Swatch {
+                            unset: !(generator && generator.hasPrimaryColor)
+                            keyboardFocus: primaryColorButton.visualFocus
+                            hovered: primaryColorButton.hovered
+                            down: primaryColorButton.down
+                            fill: generator && generator.hasPrimaryColor
+                                  ? generator.primaryColor : Theme.sunken
                         }
 
-                        onClicked: primaryColorDialog.open()
+                        // Not set yet: start from the template's label colour.
+                        onClicked: root.openColorDialog(primaryColorDialog,
+                                                        generator.hasPrimaryColor ? generator.primaryColor
+                                                                                  : generator.labelColor)
                     }
 
+                    Label {
+                        objectName: "swatchHint"
+                        text: qsTr("not set")
+                        color: Theme.dim
+                        font.pixelSize: 12
+                        visible: !(generator && generator.hasPrimaryColor)
+                    }
+
+                    // Keeps the clear button at the right end.
+                    Item { Layout.fillWidth: true }
+
                     Button {
+                        objectName: "clearSchemeButton"
                         text: "×"
                         Layout.preferredWidth: 40
                         enabled: generator && (generator.hasPrimaryColor || generator.hasSecondaryColor)
-                        opacity: enabled ? 1.0 : 0.3
                         ToolTip.visible: hovered
                         ToolTip.text: qsTr("Remove the color scheme from this template")
                         onClicked: {
@@ -1007,56 +1092,88 @@ Item {
                     }
                 }
 
-                Label { text: qsTr("Secondary Color:") }
-                Button {
-                    id: secondaryColorButton
-                    Layout.fillWidth: true
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Used for the profile position indicator and the grid")
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        color: generator && generator.hasSecondaryColor
-                               ? generator.secondaryColor : "transparent"
-                        border.color: "#808080"
-                        border.width: generator && generator.hasSecondaryColor ? 0 : 1
-
-                        Label {
-                            anchors.centerIn: parent
-                            text: qsTr("not set")
-                            opacity: 0.6
-                            visible: !(generator && generator.hasSecondaryColor)
-                        }
-                    }
-
-                    onClicked: secondaryColorDialog.open()
-                }
-
-                // Action buttons
+                RowLabel { text: qsTr("Secondary Color") }
                 RowLayout {
-                    Layout.columnSpan: 2
                     Layout.fillWidth: true
                     spacing: 10
 
                     Button {
+                        id: secondaryColorButton
+                        Layout.preferredWidth: 44
+                        Layout.preferredHeight: Theme.ctlHeight
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("Used for the profile position indicator and the grid")
+
+                        Swatch {
+                            unset: !(generator && generator.hasSecondaryColor)
+                            keyboardFocus: secondaryColorButton.visualFocus
+                            hovered: secondaryColorButton.hovered
+                            down: secondaryColorButton.down
+                            fill: generator && generator.hasSecondaryColor
+                                  ? generator.secondaryColor : Theme.sunken
+                        }
+
+                        // Not set yet: start from the template's data colour.
+                        onClicked: root.openColorDialog(secondaryColorDialog,
+                                                        generator.hasSecondaryColor ? generator.secondaryColor
+                                                                                    : generator.valueColor)
+                    }
+
+                    Label {
+                        objectName: "swatchHint"
+                        text: qsTr("not set")
+                        color: Theme.dim
+                        font.pixelSize: 12
+                        visible: !(generator && generator.hasSecondaryColor)
+                    }
+                }
+
+                // Action buttons (mock: no icons, Save primary, the .grow
+                // padding). One row while the three fit at their implicit
+                // widths, else two with Save alone on the first: no label
+                // ever elides. `columns` follows the width the grid is GIVEN
+                // (no binding loop: nothing here feeds back into it).
+                GridLayout {
+                    id: templateActions
+                    objectName: "templateActions"
+                    Layout.columnSpan: 2
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    readonly property real oneRowWidth: saveTemplateButton.implicitWidth
+                                                        + loadTemplateButton.implicitWidth
+                                                        + resetLayoutButton.implicitWidth
+                                                        + 2 * columnSpacing
+                    readonly property bool oneRow: width >= oneRowWidth
+                    columns: oneRow ? 3 : 2
+                    columnSpacing: 8
+                    rowSpacing: 8
+
+                    Button {
+                        id: saveTemplateButton
+                        objectName: "saveTemplateButton"
                         text: qsTr("Save Template...")
+                        highlighted: true
+                        horizontalPadding: 6
                         Layout.fillWidth: true
-                        icon.name: "document-save"
+                        Layout.columnSpan: templateActions.oneRow ? 1 : 2
                         onClicked: saveTemplateDialog.open()
                     }
 
                     Button {
+                        id: loadTemplateButton
+                        objectName: "loadTemplateButton"
                         text: qsTr("Load Template...")
+                        horizontalPadding: 6
                         Layout.fillWidth: true
-                        icon.name: "document-open"
                         onClicked: loadTemplateDialog.open()
                     }
 
                     Button {
+                        id: resetLayoutButton
+                        objectName: "resetLayoutButton"
                         text: qsTr("Reset Layout")
+                        horizontalPadding: 6
                         Layout.fillWidth: true
-                        icon.name: "edit-undo"
                         onClicked: {
                             if (root.generator && root.dive) {
                                 root.generator.initializeDefaultCellLayout(root.dive)
@@ -1083,51 +1200,33 @@ Item {
         }
     }
     
-    ColorDialog {
+    ColorPickerDialog {
         id: primaryColorDialog
+        objectName: "primaryColorDialog"
+        overlay: root.generator
         title: qsTr("Select Template Primary Color")
-
-        Connections {
-            target: root.generator
-            function onColorSchemeChanged() {
-                if (root.generator && root.generator.hasPrimaryColor)
-                    primaryColorDialog.selectedColor = root.generator.primaryColor
-            }
-        }
 
         onAccepted: {
             if (generator) generator.primaryColor = selectedColor
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: secondaryColorDialog
+        objectName: "secondaryColorDialog"
+        overlay: root.generator
         title: qsTr("Select Template Secondary Color")
-
-        Connections {
-            target: root.generator
-            function onColorSchemeChanged() {
-                if (root.generator && root.generator.hasSecondaryColor)
-                    secondaryColorDialog.selectedColor = root.generator.secondaryColor
-            }
-        }
 
         onAccepted: {
             if (generator) generator.secondaryColor = selectedColor
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: labelColorDialog
+        objectName: "labelColorDialog"
+        overlay: root.generator
         title: qsTr("Select Label Color")
-        selectedColor: root.currentLabelColor
-
-        Connections {
-            target: root
-            function onCurrentLabelColorChanged() {
-                labelColorDialog.selectedColor = root.currentLabelColor
-            }
-        }
 
         onAccepted: {
             if (!generator)
@@ -1139,17 +1238,11 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: valueColorDialog
+        objectName: "valueColorDialog"
+        overlay: root.generator
         title: qsTr("Select Data Color")
-        selectedColor: root.currentValueColor
-
-        Connections {
-            target: root
-            function onCurrentValueColorChanged() {
-                valueColorDialog.selectedColor = root.currentValueColor
-            }
-        }
 
         onAccepted: {
             if (!generator)
@@ -1161,17 +1254,11 @@ Item {
         }
     }
 
-    ColorDialog {
+    ColorPickerDialog {
         id: shadowColorDialog
+        objectName: "shadowColorDialog"
+        overlay: root.generator
         title: qsTr("Select Shadow Color")
-        selectedColor: root.currentShadowColor
-
-        Connections {
-            target: root
-            function onCurrentShadowColorChanged() {
-                shadowColorDialog.selectedColor = root.currentShadowColor
-            }
-        }
 
         onAccepted: {
             root.applyShadow(root.currentShadowEnabled, root.currentShadowType,
@@ -1227,7 +1314,9 @@ Item {
                         templateSelector.currentIndex = idx
                     }
                 } else {
-                    console.error("Failed to load template")
+                    // The same report as a template picked in the list
+                    // that fails to load (main.qml's message box).
+                    root.templateLoadFailed(localPath)
                 }
             }
         }

@@ -44,8 +44,13 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y flatpak flatpak-builder elfutils
         sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-        sudo flatpak install -y flathub org.kde.Sdk//6.8
-        sudo flatpak install -y org.kde.Platform//6.8
+        sudo flatpak install -y flathub org.kde.Sdk//6.10
+        sudo flatpak install -y org.kde.Platform//6.10
+        # The runtime's full libavcodec (HEVC, H.264, ProRes decoders for the
+        # Video tab's playback). It comes with the runtime as a related ref;
+        # named here so "Verify playback decoders" never fails on a runner
+        # that skipped it.
+        sudo flatpak install -y flathub org.freedesktop.Platform.codecs-extra//25.08-extra
 
     # The manifest lives in packaging/flatpak/ (also the Flathub submission
     # source). Besides the app it builds the FFmpeg CLI (+ x264/x265/libvpx),
@@ -78,11 +83,39 @@ jobs:
         done
         echo "Bundled ffmpeg OK (libx264, libx265, libvpx-vp9, prores_ks)"
 
+    # Playback is QtMultimedia over the RUNTIME's libavcodec, not the ffmpeg
+    # executable verified above: with the 6.8 runtime it had no HEVC decoder
+    # and every H.265 clip (GoPro GX*.MP4) stayed black. The script is fed on
+    # stdin: the sandbox does not see the checkout.
+    - name: Verify playback decoders
+      shell: bash
+      run: |
+        flatpak-builder --run build-dir packaging/flatpak/org.unabara.unabara.yml python3 - < packaging/flatpak/check_playback_decoders.py
+
     - name: Upload Linux Flatpak Artifact
       uses: actions/upload-artifact@v4
       with:
         name: unabara-linux-flatpak-${{ needs.determine-version.outputs.version }}
         path: ${{ env.APP_ID }}_${{ needs.determine-version.outputs.version }}.flatpak
+
+    # Nothing above STARTS the app: a QML module, a plugin, a font or a style
+    # file missing from the package showed only on a tester's machine. Each
+    # job starts what it has just built, once, as a first run, and fails on
+    # an exit during start-up, a QML error line or a missing "UI style" line
+    # (tests/boot_smoke.py, package mode). That mode hides this runner's Qt
+    # installation from the app (QT_PLUGIN_PATH and QML2_IMPORT_PATH, which
+    # install-qt-action sets for every step, and Qt's bin folder on PATH):
+    # the package has to find its plugins and QML modules in itself. After the artifact upload: a red
+    # check still leaves the package to look at; before the release upload:
+    # a package that does not start is not published.
+    # Here: inside the sandbox, without a display (the runtime has Qt's
+    # "offscreen" platform). The variables are set INSIDE the sandbox.
+    - name: Start the packaged app
+      timeout-minutes: 5
+      run: |
+        python3 tests/boot_smoke.py --packaged \
+          flatpak-builder --run build-dir packaging/flatpak/org.unabara.unabara.yml \
+          env QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 unabara
 
     - name: Upload to Release
       if: github.event_name == 'release'
@@ -139,7 +172,10 @@ jobs:
         }
         cd package
         $env:PATH = "$env:Qt6_DIR\bin;$env:PATH"
-        windeployqt unabara.exe --release --no-translations --qmldir=../../src/ui/qml
+        # Two QML trees to scan: the app's screens and our own controls
+        # style (src/ui/style), whose icons need QtQuick.Shapes. --qmldir
+        # may repeat (windeployqt collects every value).
+        windeployqt unabara.exe --release --no-translations --qmldir=../../src/ui/qml --qmldir=../../src/ui/style
         cd ..
         mv package unabara-windows-${{ needs.determine-version.outputs.version }}
 
@@ -170,6 +206,22 @@ jobs:
         version_out=$("$dest/ffmpeg.exe" -hide_banner -version)
         echo "${version_out%%$'\n'*}"
 
+    # unabara.exe and Qt's DLLs load the compiler's runtime (msvcp140.dll,
+    # vcruntime140.dll, ...). windeployqt leaves it out here ("VCINSTALLDIR
+    # is not set"), so the ZIP started only where a runtime at least as new
+    # as this runner's compiler was already installed. Its DLLs go next to
+    # unabara.exe, where Windows looks first; then every import table of the
+    # package is read: a runtime, Qt or FFmpeg DLL that is named but absent
+    # fails the job. (This runner HAS the runtime installed: starting the
+    # app here would prove nothing about it.)
+    - name: Bundle the Visual C++ runtime
+      shell: bash
+      working-directory: ${{github.workspace}}/build
+      run: |
+        dest="unabara-windows-${{ needs.determine-version.outputs.version }}"
+        python ../packaging/windows/vc_runtime.py bundle "$dest"
+        python ../packaging/windows/vc_runtime.py check "$dest"
+
     - name: Create ZIP Archive
       working-directory: ${{github.workspace}}/build
       run: |
@@ -180,6 +232,21 @@ jobs:
       with:
         name: unabara-windows-${{ needs.determine-version.outputs.version }}
         path: ${{github.workspace}}/build/unabara-windows-${{ needs.determine-version.outputs.version }}
+
+    # See the Flatpak job. Here the package has one platform plugin
+    # (qwindows): the app opens a real window on the runner's desktop. The
+    # software renderer, because the check is about missing files, not about
+    # the runner's graphics. The app's messages do reach the captured file
+    # (run 50832931355), so the "UI style" line is required here too.
+    - name: Start the packaged app
+      shell: bash
+      timeout-minutes: 5
+      working-directory: ${{github.workspace}}/build
+      env:
+        QT_QUICK_BACKEND: software
+      run: |
+        python ../tests/boot_smoke.py --packaged \
+          "unabara-windows-${{ needs.determine-version.outputs.version }}/unabara.exe"
 
     - name: Upload to Release
       if: github.event_name == 'release'
@@ -325,7 +392,10 @@ jobs:
         cd ${{github.workspace}}/build-universal
 
         # Use macdeployqt to create the DMG with all dependencies
-        macdeployqt bin/unabara.app -dmg -verbose=3 -qmldir=${{github.workspace}}/src/ui/qml
+        # Two QML trees to scan: the app's screens and our own controls
+        # style (src/ui/style), whose icons need QtQuick.Shapes. -qmldir=
+        # may repeat (macdeployqt collects every occurrence).
+        macdeployqt bin/unabara.app -dmg -verbose=3 -qmldir=${{github.workspace}}/src/ui/qml -qmldir=${{github.workspace}}/src/ui/style
 
         # Rename DMG to include version
         mv bin/unabara.dmg unabara-macos-universal-${{ needs.determine-version.outputs.version }}.dmg
@@ -335,6 +405,17 @@ jobs:
       with:
         name: unabara-macos-universal-${{ needs.determine-version.outputs.version }}
         path: ${{github.workspace}}/build-universal/unabara-macos-universal-${{ needs.determine-version.outputs.version }}.dmg
+
+    # See the Flatpak job. The app bundle macdeployqt has just completed (the
+    # DMG is made from it), with its one platform plugin (cocoa) and the
+    # software renderer. Only the runner's own architecture runs: arm64.
+    - name: Start the packaged app
+      timeout-minutes: 5
+      env:
+        QT_QUICK_BACKEND: software
+      run: |
+        python3 tests/boot_smoke.py --packaged \
+          ${{github.workspace}}/build-universal/bin/unabara.app/Contents/MacOS/unabara
 
     - name: Upload to Release
       if: github.event_name == 'release'

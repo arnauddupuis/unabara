@@ -656,10 +656,9 @@ QString ClipListModel::diveKey(const DiveData* dive)
 {
     // Keyed by the dive's start instant (v0.4 plan: not dive number or
     // site — those collide across logs). An invalid start time would make
-    // every undated dive share one session, so such dives get none.
-    if (!dive || !dive->startTime().isValid())
-        return QString();
-    return QString::number(dive->startTime().toSecsSinceEpoch());
+    // every undated dive share one session, so such dives get none. The
+    // key itself is DiveData's (the recent-dives list uses the same one).
+    return dive ? dive->sessionKey() : QString();
 }
 
 QVariantMap ClipListModel::persistentClipState(const VideoClip* clip)

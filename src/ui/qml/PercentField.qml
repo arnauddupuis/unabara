@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import UnabaraTheme
 
 // One hardened percent-entry field (0.0–100.0, 1 decimal) for the Overlay
 // Positions section. A TextField, NOT a SpinBox: a SpinBox with a
@@ -32,6 +33,8 @@ TextField {
     property real shownPercent: 0
 
     horizontalAlignment: TextInput.AlignRight
+    font.family: Theme.numFamily
+    font.pixelSize: Theme.numPx
     validator: DoubleValidator {
         bottom: root.minPercent
         top: root.maxPercent

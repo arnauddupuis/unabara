@@ -2,6 +2,7 @@
 #define IMAGE_EXPORT_H
 
 #include <QObject>
+#include <QElapsedTimer>
 #include <QString>
 #include <QDir>
 #include <QImage>
@@ -20,6 +21,11 @@ class ImageExporter : public QObject
     Q_PROPERTY(double frameRate READ frameRate WRITE setFrameRate NOTIFY frameRateChanged)
     Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
+    // The remaining-time line of the progress dialog, ready to show
+    // (ExportMath::remainingTimeText): "Estimating the remaining time…" from
+    // the start of a run, an estimate from 5 % on (from 1 % once the run is
+    // 30 s old), refreshed at each new percent, empty when no export runs.
+    Q_PROPERTY(QString remainingText READ remainingText NOTIFY remainingTextChanged)
     
 public:
     explicit ImageExporter(QObject *parent = nullptr);
@@ -30,6 +36,7 @@ public:
     double frameRate() const { return m_frameRate; }
     int progress() const { return m_progress; }
     bool isBusy() const { return m_busy; }
+    QString remainingText() const { return m_remainingText; }
     
     // Setters
     void setExportPath(const QString &path);
@@ -64,6 +71,7 @@ signals:
     void frameRateChanged();
     void progressChanged();
     void busyChanged();
+    void remainingTextChanged();
     void exportStarted();
     void exportFinished(bool success, const QString &path);
     void exportError(const QString &errorMessage);
@@ -76,6 +84,11 @@ private:
     int m_progress;
     bool m_busy;
     bool m_cancelRequested;
+    // The run's clock and the line made from it; both follow `busy` (see
+    // the constructor).
+    QElapsedTimer m_runClock;
+    QString m_remainingText;
+    void setRemainingText(const QString &text);
 };
 
 #endif // IMAGE_EXPORT_H

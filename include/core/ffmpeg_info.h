@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 
 // GUI-thread bridge between FFmpegProbe and QML (context property
 // `ffmpegInfo`): feeds the Settings tab's FFmpeg row and the export dialog's
@@ -28,10 +29,14 @@ class FfmpegInfo : public QObject
     // False while a probe snapshot is being (re)computed.
     Q_PROPERTY(bool ready READ ready NOTIFY infoChanged)
     Q_PROPERTY(bool available READ available NOTIFY infoChanged)
-    // All display strings are assembled in C++ (project rule), e.g.
-    // "FFmpeg 7.1.5 — /usr/bin/ffmpeg" and "h264 ✓   hevc ✓   ...".
+    // The display string is assembled in C++ (project rule), e.g.
+    // "FFmpeg 7.1.5 — /usr/bin/ffmpeg".
     Q_PROPERTY(QString summaryText READ summaryText NOTIFY infoChanged)
-    Q_PROPERTY(QString capabilitiesText READ capabilitiesText NOTIFY infoChanged)
+    // The found FFmpeg's encoders, for the Settings tab's marks: one
+    // {name, present} entry per export codec (capabilityList()). Data, not
+    // one string: the row draws a green tick or a red cross per entry.
+    // Empty while probing and when FFmpeg is missing.
+    Q_PROPERTY(QVariantList capabilities READ capabilities NOTIFY infoChanged)
     // Codec ids (same ids/order as VideoExporter::getAvailableCodecs())
     // whose encoder the found FFmpeg actually has. Falls back to all four
     // while probing or when FFmpeg is missing — the export button is
@@ -44,7 +49,7 @@ public:
     bool ready() const { return m_ready; }
     bool available() const { return m_ready && !m_info.path.isEmpty(); }
     QString summaryText() const;
-    QString capabilitiesText() const;
+    QVariantList capabilities() const;
     QStringList availableCodecs() const;
 
     // Re-snapshot the probe asynchronously. Safe to call while a snapshot
@@ -56,6 +61,11 @@ public:
     // availableCodecs() filters and VideoExporter::getAvailableCodecs()
     // returns, so the two can never drift.
     static QStringList allCodecIds();
+
+    // The entries of `capabilities`, in the order the Settings row shows
+    // them (h264, hevc, prores, vp9): always the four, an absent encoder
+    // is an entry with present = false.
+    static QVariantList capabilityList(bool h264, bool hevc, bool prores, bool vp9);
 
 signals:
     void infoChanged();

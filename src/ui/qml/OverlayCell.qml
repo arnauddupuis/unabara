@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import UnabaraTheme
 
 /**
  * Individual overlay cell component
@@ -19,7 +20,7 @@ Rectangle {
     property int cellType: 0
     property point cellPosition: Qt.point(0, 0)  // Normalized position (0.0-1.0)
     property bool cellVisible: true
-    property font cellFont: Qt.font({family: "DejaVu Sans", pointSize: 12})
+    property font cellFont: Qt.font({family: Theme.uiFamily, pointSize: 12})
     property color cellLabelColor: "white"
     property color cellValueColor: "white"
     property string displayText: ""
@@ -34,6 +35,11 @@ Rectangle {
     property color shadowColor: "black"
     property real shadowPx: 2             // pre-scaled by the delegate (size * 1.8 * scaleX)
     property real shadowOpacity: 0.7
+    // The text's inset inside an auto-sized box: 4 TEMPLATE pixels (as in
+    // OverlayGenerator::cellGeometry), pre-scaled by the delegate to the
+    // view like shadowPx. Left unscaled, boxes on a small canvas are larger
+    // than in the render and get flagged as overlapping when they are not.
+    property real textInset: 4
     property bool hasCustomShadow: false
     property bool dragging: mouseArea.drag.active  // Expose drag state
     property var generator: null  // Reference to overlay generator for snap settings
@@ -77,10 +83,11 @@ Rectangle {
 
     // Visual appearance
     visible: cellVisible
-    // Auto: size from the actual text content (+8 padding, like the C++
-    // renderer). Fixed: the template-defined box scaled to the container.
-    width: hasFixedSize ? fixedSizePx.width : cellText.width + 8
-    height: hasFixedSize ? fixedSizePx.height : cellText.height + 8
+    // Auto: size from the actual text content plus the inset on each side
+    // (8 template px of padding, like the C++ renderer). Fixed: the
+    // template-defined box scaled to the container.
+    width: hasFixedSize ? fixedSizePx.width : cellText.width + 2 * textInset
+    height: hasFixedSize ? fixedSizePx.height : cellText.height + 2 * textInset
     // Box position: the model stores the ANCHOR point; alignment decides
     // which box edge/center pins to it (left/top = legacy top-left corner).
     // Mirrors OverlayGenerator::cellGeometry().
@@ -120,19 +127,20 @@ Rectangle {
                    - cellRoot.anchorOffsetY()
         })
         width = Qt.binding(function() {
-            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.width : cellText.width + 8
+            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.width
+                                         : cellText.width + 2 * cellRoot.textInset
         })
         height = Qt.binding(function() {
-            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.height : cellText.height + 8
+            return cellRoot.hasFixedSize ? cellRoot.fixedSizePx.height
+                                         : cellText.height + 2 * cellRoot.textInset
         })
     }
-    border.color: selected ? "lime" : "transparent"
-    border.width: selected ? 3 : 0
 
     // Content lives in a clipping wrapper: a fixed-size box may be smaller
     // than its text, and the C++ renderer clips to the box. The selection
     // border and resize handles stay outside so they are never clipped.
     Item {
+        id: content
         anchors.fill: parent
         clip: cellRoot.hasFixedSize || cellRoot.resizing
 
@@ -167,15 +175,17 @@ Rectangle {
         // Cell content. The text block keeps its measured size (label/value
         // lines stay centered relative to each other); alignment places the
         // block inside the box — same rules as cellGeometry() in C++. For
-        // auto-sized boxes every branch degenerates to the legacy (4,4) inset.
+        // auto-sized boxes every branch degenerates to the legacy (4,4) inset
+        // (template px: textInset on screen).
         Text {
             id: cellText
+            objectName: "cellText"
             x: cellRoot.hAlign === 1 ? (cellRoot.width - width) / 2
-             : cellRoot.hAlign === 2 ? cellRoot.width - 4 - width
-             : 4
+             : cellRoot.hAlign === 2 ? cellRoot.width - cellRoot.textInset - width
+             : cellRoot.textInset
             y: cellRoot.vAlign === 1 ? (cellRoot.height - height) / 2
-             : cellRoot.vAlign === 2 ? cellRoot.height - 4 - height
-             : 4
+             : cellRoot.vAlign === 2 ? cellRoot.height - cellRoot.textInset - height
+             : cellRoot.textInset
             text: cellRoot.styledDisplayText()
             textFormat: Text.StyledText
             font: cellFont
@@ -204,8 +214,34 @@ Rectangle {
         }
     }
 
+    // The cell's edit border (selection; overlap, hover and drag through
+    // the states below). An item of its own ABOVE the content: as cellRoot's
+    // own border it lay under the 50 % black plate, and lime read as
+    // #007f00, the overlap red as #7f0000.
+    Rectangle {
+        id: frame
+        objectName: "cellFrame"
+        anchors.fill: parent
+        color: "transparent"
+        border.color: cellRoot.selected ? "lime" : "transparent"
+        border.width: cellRoot.selected ? 3 : 0
+    }
+    // The frame's dark second tone (Theme.chromeShade), 1 px just outside
+    // it: on light art the coloured frame alone vanishes (lime 1.37:1 on
+    // white). Drawn only; the cell's box and its MouseAreas are untouched.
+    Rectangle {
+        objectName: "cellFrameShade"
+        anchors.fill: parent
+        anchors.margins: -1
+        color: "transparent"
+        border.color: Theme.chromeShade
+        border.width: 1
+        visible: frame.border.width > 0 && frame.border.color.a > 0
+    }
+
     // Custom property indicators
     Row {
+        id: badges
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: 2
@@ -217,6 +253,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "cyan"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomFont
 
             ToolTip.visible: customFontMouseArea.containsMouse
@@ -235,6 +282,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "magenta"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomLabelColor || hasCustomValueColor
 
             ToolTip.visible: customColorMouseArea.containsMouse
@@ -253,6 +311,17 @@ Rectangle {
             height: 8
             radius: 4
             color: "orange"
+
+            // Dark ring (Theme.chromeShade) just outside the dot: it reads
+            // on light art, where the dot alone does not.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -1
+                radius: width / 2
+                color: "transparent"
+                border.color: Theme.chromeShade
+                border.width: 1
+            }
             visible: hasCustomShadow
 
             ToolTip.visible: customShadowMouseArea.containsMouse
@@ -440,25 +509,28 @@ Rectangle {
             name: "overlapping"
             when: overlapping && !selected && !mouseArea.drag.active
             PropertyChanges {
-                cellRoot.border.color: "red"
-                cellRoot.border.width: 3
+                frame.border.color: "red"
+                frame.border.width: 3
             }
         },
         State {
             name: "hovered"
             when: mouseArea.containsMouse && !selected && !overlapping && !mouseArea.drag.active
             PropertyChanges {
-                cellRoot.border.color: "#40FFFFFF"  // Subtle white border on hover
-                cellRoot.border.width: 2
+                frame.border.color: "#40FFFFFF"  // Subtle white border on hover
+                frame.border.width: 2
             }
         },
         State {
             name: "dragging"
             when: mouseArea.drag.active
             PropertyChanges {
-                cellRoot.opacity: 0.7
-                cellRoot.border.color: overlapping ? "red" : "cyan"
-                cellRoot.border.width: 3
+                // The content fades, not the frame: a faded frame's dark
+                // second tone would fall under 3:1 on light art.
+                content.opacity: 0.7
+                badges.opacity: 0.7
+                frame.border.color: overlapping ? "red" : "cyan"
+                frame.border.width: 3
             }
         }
     ]

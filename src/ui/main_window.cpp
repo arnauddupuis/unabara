@@ -1,12 +1,15 @@
 #include "include/ui/main_window.h"
 #include "include/generators/overlay_image_provider.h"
 #include "include/generators/profile_image_provider.h"
+#include "include/core/recent_dives.h"
+#include "include/core/config.h"
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QCoreApplication>
 #include <QStandardPaths>
 #include <QDesktopServices>
 #include <QFileInfo>
+#include <QKeySequence>
 #include <QDebug>
 
 MainWindow::MainWindow(QObject *parent)
@@ -19,6 +22,9 @@ MainWindow::~MainWindow()
 {
     // Clean up any dive data objects we've created
     qDeleteAll(m_availableDives);
+    // ...and the dives of a selection that was never made (they join
+    // m_availableDives only once a dive of theirs is chosen).
+    qDeleteAll(m_pendingDiveSelection);
 }
 
 void MainWindow::setCurrentDive(DiveData* dive)
@@ -72,6 +78,13 @@ void MainWindow::showPreferencesDialog()
 void MainWindow::exitApplication()
 {
     QCoreApplication::quit();
+}
+
+QString MainWindow::standardShortcutText(int standardKey) const
+{
+    const QList<QKeySequence> bindings =
+        QKeySequence::keyBindings(static_cast<QKeySequence::StandardKey>(standardKey));
+    return bindings.isEmpty() ? QString() : bindings.first().toString(QKeySequence::NativeText);
 }
 
 QString MainWindow::urlToLocalFile(const QString &urlString)
@@ -136,7 +149,11 @@ void MainWindow::onMultipleDivesImported(QList<DiveData*> dives)
     
     qDebug() << "MainWindow::onMultipleDivesImported - Received" << dives.size() << "dives";
     
-    // Store the dives for selection
+    // Store the dives for selection. A selection still pending was never
+    // made (its dialog was cancelled, or this log arrived first): those
+    // dives were handed to nobody else and are never the current dive, so
+    // they end here.
+    qDeleteAll(m_pendingDiveSelection);
     m_pendingDiveSelection = dives;
     
     // Convert to QVariantList for QML
@@ -148,6 +165,9 @@ void MainWindow::onMultipleDivesImported(QList<DiveData*> dives)
         diveMap["diveNumber"] = dive->diveNumber();
         diveMap["diveName"] = dive->diveName();
         diveMap["startTime"] = dive->startTime();
+        // The date as the dialog shows it: formatted here, in the dive's
+        // own zone (a JS Date would show the system's).
+        diveMap["startText"] = RecentDives::dateLabel(dive->startTime());
         diveMap["location"] = dive->location();
         diveMap["diveSiteName"] = dive->diveSiteName();
         diveMap["diveSiteId"] = dive->diveSiteId();
@@ -175,6 +195,23 @@ void MainWindow::onDiveSelected(DiveData* dive)
     qDebug() << "Selected dive set as current, name:" << m_currentDive->diveName()
              << "duration:" << m_currentDive->durationSeconds() << "seconds"
              << "max depth:" << m_currentDive->maxDepth() << "meters";
+}
+
+QVariantList MainWindow::describeRecentDives(const QVariantList &dives) const
+{
+    return RecentDives::forDisplay(dives);
+}
+
+void MainWindow::forgetMissingRecentDives()
+{
+    Config *config = Config::instance();
+    config->setRecentDives(RecentDives::withoutMissing(config->recentDives()));
+}
+
+void MainWindow::forgetRecentDive(const QVariantMap &entry)
+{
+    Config *config = Config::instance();
+    config->setRecentDives(RecentDives::withoutDive(config->recentDives(), entry));
 }
 
 void MainWindow::selectDiveByIndex(int index)

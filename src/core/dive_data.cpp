@@ -65,6 +65,13 @@ void DiveData::setDiveMode(DiveMode mode)
     }
 }
 
+QString DiveData::sessionKey() const
+{
+    if (!m_startTime.isValid())
+        return QString();
+    return QString::number(m_startTime.toSecsSinceEpoch());
+}
+
 int DiveData::durationSeconds() const
 {
     if (m_dataPoints.isEmpty()) {

@@ -162,6 +162,16 @@ public:
     QString diveSiteName() const { return m_diveSiteName; }
     QString diveSiteId() const { return m_diveSiteId; }
     DiveMode diveMode() const { return m_diveMode; }
+    // The log file this dive was read from (absolute path; "" for a dive
+    // built in code). Stamped by LogParser; the recent-dives list reopens a
+    // dive from it.
+    QString sourceFile() const { return m_sourceFile; }
+    void setSourceFile(const QString &path) { m_sourceFile = path; }
+    // What tells this dive from any other, across logs and sessions: its
+    // start instant as epoch seconds ("" for an undated dive — dive number
+    // and site collide across logs). The key of the per-dive clip sessions
+    // and of the recent-dives list.
+    QString sessionKey() const;
 
     // Setters
     void setDiveName(const QString &name);
@@ -230,6 +240,7 @@ private:
     double m_meanDepth = -1.0; // parsed from the log; < 0 means "not provided", fall back to computing from samples
     QString m_diveSiteName;
     QString m_diveSiteId;
+    QString m_sourceFile;
     DiveMode m_diveMode = UnknownMode;
     QVector<DiveDataPoint> m_dataPoints;
     QVector<CylinderInfo> m_cylinders;

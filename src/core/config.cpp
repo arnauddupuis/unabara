@@ -43,6 +43,8 @@ Config::Config(QObject *parent)
     , m_videoCodec("vp9")
     , m_videoQuality("standard")
     , m_videoFrameRate(30.0)
+    , m_uiLook("unabara")
+    , m_uiColorScheme("system")
     , m_showPO2Cell1(false)
     , m_showPO2Cell2(false)
     , m_showPO2Cell3(false)
@@ -483,6 +485,82 @@ void Config::setCheckUpdatesOnStartup(bool check)
     }
 }
 
+// Reopen the last dive at startup (Settings tab: eager).
+bool Config::reopenLastDiveOnStartup() const
+{
+    return m_reopenLastDiveOnStartup;
+}
+
+void Config::setReopenLastDiveOnStartup(bool reopen)
+{
+    if (m_reopenLastDiveOnStartup != reopen) {
+        m_reopenLastDiveOnStartup = reopen;
+        persistNow("app/reopenLastDiveOnStartup", m_reopenLastDiveOnStartup);
+        emit reopenLastDiveOnStartupChanged();
+    }
+}
+
+// Recently picked colours (the colour dialog: eager, like a Settings key).
+QStringList Config::cleanRecentColors(const QStringList &stored)
+{
+    QStringList clean;
+    for (const QString &name : stored) {
+        const QColor color(name);
+        if (!color.isValid())
+            continue;
+        const QString rgb = color.name(QColor::HexRgb);
+        if (!clean.contains(rgb))
+            clean.append(rgb);
+        if (clean.size() == kMaxRecentColors)
+            break;
+    }
+    return clean;
+}
+
+void Config::addRecentColor(const QColor &color)
+{
+    if (!color.isValid())
+        return;
+    const QString rgb = color.name(QColor::HexRgb);
+    if (!m_recentColors.isEmpty() && m_recentColors.constFirst() == rgb)
+        return;
+    QStringList colors = m_recentColors;
+    colors.removeAll(rgb);
+    colors.prepend(rgb);
+    m_recentColors = colors.mid(0, kMaxRecentColors);
+    persistNow("ui/recentColors", m_recentColors);
+    emit recentColorsChanged();
+}
+
+// Appearance (Settings tab): eager, like the other Settings-tab keys.
+QString Config::uiLook() const
+{
+    return m_uiLook;
+}
+
+void Config::setUiLook(const QString &look)
+{
+    if (m_uiLook != look) {
+        m_uiLook = look;
+        persistNow("ui/look", m_uiLook);
+        emit uiLookChanged();
+    }
+}
+
+QString Config::uiColorScheme() const
+{
+    return m_uiColorScheme;
+}
+
+void Config::setUiColorScheme(const QString &scheme)
+{
+    if (m_uiColorScheme != scheme) {
+        m_uiColorScheme = scheme;
+        persistNow("ui/colorScheme", m_uiColorScheme);
+        emit uiColorSchemeChanged();
+    }
+}
+
 QString Config::whatsNewSeenVersion() const
 {
     return m_whatsNewSeenVersion;
@@ -888,7 +966,11 @@ void Config::loadConfig()
     // NOTE: not under a "general" group — QSettings escapes that reserved
     // section name in ini files ("%General") and the value doesn't round-trip.
     m_checkUpdatesOnStartup = m_settings.value("app/checkUpdatesOnStartup", true).toBool();
+    m_reopenLastDiveOnStartup = m_settings.value("app/reopenLastDiveOnStartup", true).toBool();
+    m_recentColors = cleanRecentColors(m_settings.value("ui/recentColors").toStringList());
     m_whatsNewSeenVersion = m_settings.value("app/whatsNewSeenVersion", QString()).toString();
+    m_uiLook = m_settings.value("ui/look", "unabara").toString();
+    m_uiColorScheme = m_settings.value("ui/colorScheme", "system").toString();
 
     // Load per-video overlay layouts
     {
@@ -939,6 +1021,19 @@ void Config::loadConfig()
             for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
                 if (it.value().isObject())
                     m_diveSessions.insert(it.key(), it.value().toObject().toVariantMap());
+            }
+        }
+    }
+
+    {
+        m_recentDives.clear();
+        const QString json = m_settings.value("recent/dives", "[]").toString();
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8());
+        if (doc.isArray()) {
+            const QJsonArray entries = doc.array();
+            for (const QJsonValue &entry : entries) {
+                if (entry.isObject())
+                    m_recentDives.append(entry.toObject().toVariantMap());
             }
         }
     }
@@ -1067,6 +1162,10 @@ void Config::saveConfig()
     m_settings.setValue("profile/gridShowLabels", m_profileGridShowLabels);
     m_settings.setValue("profile/colorSchemePolicy", m_profileColorSchemePolicy);
     m_settings.setValue("app/checkUpdatesOnStartup", m_checkUpdatesOnStartup);
+    m_settings.setValue("app/reopenLastDiveOnStartup", m_reopenLastDiveOnStartup);
+    m_settings.setValue("ui/recentColors", m_recentColors);
+    m_settings.setValue("ui/look", m_uiLook);
+    m_settings.setValue("ui/colorScheme", m_uiColorScheme);
     m_settings.setValue("app/whatsNewSeenVersion", m_whatsNewSeenVersion);
 
     // Save per-video overlay layouts
@@ -1077,6 +1176,7 @@ void Config::saveConfig()
     // hook consistent with the in-memory caches)
     writeClipStates();
     writeDiveSessions();
+    writeRecentDives();
 
     // Save inspector section expand/collapse states
     {
@@ -1132,6 +1232,15 @@ void Config::writeDiveSessions()
         root.insert(it.key(), QJsonObject::fromVariantMap(it.value()));
     m_settings.setValue("video/diveSessions",
                         QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
+}
+
+void Config::writeRecentDives()
+{
+    QJsonArray entries;
+    for (const QVariant &entry : std::as_const(m_recentDives))
+        entries.append(QJsonObject::fromVariantMap(entry.toMap()));
+    m_settings.setValue("recent/dives",
+                        QString::fromUtf8(QJsonDocument(entries).toJson(QJsonDocument::Compact)));
 }
 
 void Config::writeCameraPairings()
@@ -1260,6 +1369,16 @@ void Config::setDiveSession(const QString &diveKey, const QVariantMap &session)
     m_diveSessions.insert(diveKey, session);
     writeDiveSessions();
     m_settings.sync();
+}
+
+void Config::setRecentDives(const QVariantList &dives)
+{
+    if (m_recentDives == dives)
+        return;
+    m_recentDives = dives;
+    writeRecentDives();
+    m_settings.sync();
+    emit recentDivesChanged();
 }
 
 // ---- Inspector section expand/collapse states ----------------------------

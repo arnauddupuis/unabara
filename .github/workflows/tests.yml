@@ -17,7 +17,9 @@ env:
 jobs:
   # Static QML lint. .qmllint.ini (repo root) disables the categories this
   # architecture can never satisfy (context properties, C++-registered
-  # Unabara.* types); everything else gates at zero warnings.
+  # Unabara.* types); everything else gates at zero warnings. The style and
+  # theme modules (src/ui/style) are plain, fully resolvable QML and lint
+  # under their own .qmllint.ini at DEFAULT (strict) settings.
   qmllint:
     name: QML lint
     runs-on: ubuntu-latest
@@ -30,8 +32,14 @@ jobs:
         version: ${{ env.QT_VERSION }}
         cache: true
 
+    # Two invocations on purpose: qmllint 6.8 resolves .qmllint.ini ONCE per
+    # run (from the first file), so a single command listing src/ui/qml
+    # first lints the style files under the root ini's waivers — a misspelt
+    # Theme token then passes. -I src/ui/style resolves `import UnabaraTheme`.
     - name: Run qmllint
-      run: qmllint --max-warnings 0 src/ui/qml/*.qml
+      run: |
+        qmllint --max-warnings 0 -I src/ui/style src/ui/qml/*.qml
+        qmllint --max-warnings 0 -I src/ui/style src/ui/style/*/*.qml
 
   build-and-test:
     name: Build & unit tests (Linux, Qt 6.8)
@@ -184,8 +192,14 @@ jobs:
     #
     # UNABARA_REQUIRE_FFMPEG: as in the Linux job, an FFmpeg-dependent test
     # that cannot run fails instead of skipping.
+    #
+    # QT_FORCE_STDERR_LOGGING: on Windows, Qt Test writes its report to the
+    # debugger channel (OutputDebugString) unless stderr has a console
+    # window, and a runner has none — without this a failing Qt test shows
+    # NOTHING under --output-on-failure, not even which slot failed.
     - name: Run unit tests
       working-directory: build
       env:
         UNABARA_REQUIRE_FFMPEG: '1'
+        QT_FORCE_STDERR_LOGGING: '1'
       run: ctest -C Release --output-on-failure -E "^golden_renders$"

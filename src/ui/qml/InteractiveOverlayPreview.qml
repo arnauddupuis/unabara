@@ -1,4 +1,5 @@
 import QtQuick
+import UnabaraTheme
 
 /**
  * Interactive overlay preview component
@@ -18,6 +19,11 @@ Item {
     property var overlappingCells: ({})  // Map of cellId -> bool (true if overlapping)
     property alias cellRepeater: cellRepeater  // Expose repeater for property access
     property int detectOverlapsCount: 0
+    // Space left round the template art, in px. The host sets it to the
+    // Render page's margin (OverlayCanvas.artMargin): both pages must show
+    // the art in the same box, or it jumps on every mode switch. It also
+    // keeps the resize handles of a cell at the art's edge on the canvas.
+    property real artMargin: 0
 
     // Alignment guides properties
     property var alignmentGuides: []  // Array of alignment guide objects
@@ -182,11 +188,13 @@ Item {
     // Background image
     Rectangle {
         anchors.fill: parent
-        color: palette.dark
+        color: Theme.canvas
 
         Image {
             id: backgroundImage
+            objectName: "editArt"
             anchors.fill: parent
+            anchors.margins: interactivePreview.artMargin
             source: {
                 if (!generator) return ""
                 var path = generator.templatePath
@@ -287,7 +295,7 @@ Item {
                         }
 
                         // Draw grid lines
-                        ctx.strokeStyle = "rgba(255, 255, 255, 0.3)"
+                        ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.3)
                         ctx.lineWidth = 1
 
                         // Vertical lines
@@ -332,14 +340,34 @@ Item {
                         ctx.clearRect(0, 0, width, height)
 
                         var guides = interactivePreview.alignmentGuides
+                        // Each 2 px guide has a 1 px dark second tone on
+                        // either side (Theme.chromeShade), so it reads on
+                        // light art and on a light canvas too.
+                        var shade = Theme.chromeShade
+                        var shadeStyle = Qt.rgba(shade.r, shade.g, shade.b, shade.a)
                         for (var i = 0; i < guides.length; i++) {
                             var guide = guides[i]
+                            var horizontal = guide.type.startsWith("horizontal")
+
+                            ctx.strokeStyle = shadeStyle
+                            ctx.lineWidth = 1
+                            for (var side = -1.5; side <= 1.5; side += 3) {
+                                ctx.beginPath()
+                                if (horizontal) {
+                                    ctx.moveTo(guide.x1, guide.y + side)
+                                    ctx.lineTo(guide.x2, guide.y + side)
+                                } else {
+                                    ctx.moveTo(guide.x + side, guide.y1)
+                                    ctx.lineTo(guide.x + side, guide.y2)
+                                }
+                                ctx.stroke()
+                            }
 
                             // Choose color based on alignment type
                             if (guide.type.includes("center")) {
-                                ctx.strokeStyle = "rgba(255, 215, 0, 0.9)"  // Gold for center alignment
+                                ctx.strokeStyle = Qt.rgba(1, 215 / 255, 0, 0.9)  // Gold for center alignment
                             } else {
-                                ctx.strokeStyle = "rgba(0, 255, 255, 0.9)"  // Cyan for edge alignment
+                                ctx.strokeStyle = Qt.rgba(0, 1, 1, 0.9)  // Cyan for edge alignment
                             }
                             ctx.lineWidth = 2
 
@@ -408,6 +436,12 @@ Item {
                             return Math.max(1, model.shadowSize * 1.8 * scaleX)
                         }
                         hasCustomShadow: model.hasCustomShadow
+                        textInset: {
+                            var scaleX = interactivePreview.generator && interactivePreview.generator.templateWidth > 0
+                                ? cellContainer.width / interactivePreview.generator.templateWidth : 1.0
+                            // 4 matches the text inset of cellGeometry() in C++
+                            return 4 * scaleX
+                        }
 
                         // v1.2 geometry: anchor alignment + optional fixed size
                         // (normalized in the model, scaled to container px here)
@@ -484,6 +518,14 @@ Item {
 
                         // Handle cell selection
                         onClicked: {
+                            // Take focus FIRST: a SpinBox in the editor may hold
+                            // half-typed text (typed values commit on Enter or
+                            // focus loss). This MouseArea-driven click would not
+                            // move focus by itself, so the pending value would
+                            // later be applied to whatever is selected below.
+                            // forceActiveFocus() commits it, synchronously, to
+                            // the selection it was typed for.
+                            interactivePreview.forceActiveFocus()
                             if (interactivePreview.selectedCellId === model.cellId) {
                                 // Clicking the same cell again deselects it
                                 interactivePreview.selectedCellId = ""
@@ -527,6 +569,9 @@ Item {
         z: -1  // Behind everything
 
         onClicked: {
+            // Focus first — commits a half-typed editor SpinBox to the cell
+            // it was typed for (see the cell click handler above).
+            interactivePreview.forceActiveFocus()
             interactivePreview.selectedCellId = ""
             interactivePreview.cellDeselected()
         }
@@ -536,7 +581,7 @@ Item {
     Text {
         anchors.centerIn: parent
         text: dive ? "" : "Load a dive to preview overlay"
-        color: palette.windowText
+        color: Theme.text
         font.pointSize: 14
         visible: !dive
     }

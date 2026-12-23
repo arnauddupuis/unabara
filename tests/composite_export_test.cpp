@@ -272,6 +272,7 @@ private slots:
     void compositeFfmpegFailureCleansUp();
     void compositeVariableFrameRateFullLength();
     void overlayOnlyPreDiveFramesAreBlank();
+    void videoExporterReportsRemainingTime();
     void bigFramesCrossThePipeIntact();
 
     // Part 3 — colour-grade export integration (PR C5), QSKIP without
@@ -862,6 +863,12 @@ void CompositeExportTest::compositeEndToEnd()
     QSignalSpy finishedSpy(&exporter, &VideoExporter::exportFinished);
     QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
     QSignalSpy cancelledSpy(&exporter, &VideoExporter::exportCancelled);
+    // The remaining-time line on the composited path (its own start
+    // sequence): "estimating" first, no estimate under 5 % (a run this
+    // short ends before the early rule's 30 s), empty at the end.
+    QList<QPair<int, QString>> remainingSeen;   // (progress when emitted, text)
+    connect(&exporter, &VideoExporter::remainingTextChanged, this,
+            [&] { remainingSeen.append({ exporter.progress(), exporter.remainingText() }); });
 
     // No-grade byte-stability (PR C5): a clip without a grade must produce
     // the identical pre-C5 graph — no colour filter may appear in the
@@ -881,6 +888,16 @@ void CompositeExportTest::compositeEndToEnd()
                                            : errorSpy.first().first().toString()));
     QCOMPARE(finishedSpy.count(), 1);
     QVERIFY(!exporter.isBusy());
+    QVERIFY2(remainingSeen.size() >= 2, qPrintable(QString::number(remainingSeen.size())));
+    QCOMPARE(remainingSeen.first().second, ExportMath::remainingTimeText(-1));
+    QCOMPARE(remainingSeen.last().second, QString());
+    QCOMPARE(exporter.remainingText(), QString());
+    for (int k = 1; k < remainingSeen.size() - 1; ++k) {
+        QVERIFY2(remainingSeen.at(k).second.endsWith(QLatin1String(" remaining")),
+                 qPrintable(remainingSeen.at(k).second));
+        QVERIFY2(remainingSeen.at(k).first >= 5,
+                 qPrintable(QStringLiteral("an estimate at %1 %").arg(remainingSeen.at(k).first)));
+    }
     QCOMPARE(stub.beginCalls, 1);
     QCOMPARE(stub.endCalls, 1);
     QCOMPARE(stub.generatedFrames, expectedFrames);
@@ -1184,6 +1201,59 @@ void CompositeExportTest::overlayOnlyPreDiveFramesAreBlank()
             QVERIFY2(r > 200 && g < 60,
                      qPrintable(QStringLiteral("dive frame %1 not red: r=%2 g=%3")
                                     .arg(k).arg(r).arg(g)));
+        }
+    }
+}
+
+// VideoExporter's remainingText over one run, the same contract as
+// ImageExporter's (export_math_test): "estimating" from the start, an
+// estimate never before 5 % of the frames are encoded, nothing once the run
+// is over — and the same again for the next run.
+void CompositeExportTest::videoExporterReportsRemainingTime()
+{
+    if (!FFmpegProbe::instance()->isAvailable())
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg not found — remaining-time test skipped");
+    if (!FFmpegProbe::instance()->hasEncoder(QStringLiteral("libx264")))
+        UNABARA_SKIP_WITHOUT_FFMPEG("FFmpeg lacks libx264 — remaining-time test skipped");
+
+    DiveData dive;
+    dive.setDiveName(QStringLiteral("RemainingTimeTest"));
+    RecordingRedGenerator gen;
+    QTemporaryDir outDir;
+    QVERIFY(outDir.isValid());
+
+    VideoExporter exporter;
+    exporter.setBaseDirectory(outDir.path());
+    exporter.setVideoCodec(QStringLiteral("h264"));
+    exporter.setVideoQuality(QStringLiteral("standard"));
+    exporter.setFrameRate(10.0);
+    QCOMPARE(exporter.remainingText(), QString());
+
+    const QString estimating = ExportMath::remainingTimeText(-1);
+    for (int run = 0; run < 2; ++run) {
+        QList<QPair<int, QString>> seen;   // (progress when emitted, text)
+        const auto c = connect(&exporter, &VideoExporter::remainingTextChanged, this,
+                               [&] { seen.append({ exporter.progress(), exporter.remainingText() }); });
+        QSignalSpy finishedSpy(&exporter, &VideoExporter::exportFinished);
+        QSignalSpy errorSpy(&exporter, &VideoExporter::exportError);
+        QVERIFY(exporter.exportVideo(&dive, &gen, 0.0, 10.0));   // 100 frames
+        QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() > 0 || errorSpy.count() > 0, 60000);
+        disconnect(c);
+        QVERIFY2(errorSpy.isEmpty(),
+                 qPrintable(errorSpy.isEmpty() ? QString() : errorSpy.first().first().toString()));
+        QVERIFY(finishedSpy.first().at(0).toBool());
+
+        QVERIFY2(seen.size() >= 2, qPrintable(QString::number(seen.size())));
+        QCOMPARE(seen.first().second, estimating);
+        QCOMPARE(seen.last().second, QString());
+        QCOMPARE(exporter.remainingText(), QString());
+        for (int i = 1; i < seen.size() - 1; ++i) {
+            const QString text = seen.at(i).second;
+            QVERIFY2(!text.isEmpty() && text != estimating,
+                     qPrintable(QStringLiteral("entry %1: \"%2\"").arg(i).arg(text)));
+            QVERIFY2(text.endsWith(QLatin1String(" remaining")), qPrintable(text));
+            QVERIFY2(seen.at(i).first >= 5,
+                     qPrintable(QStringLiteral("an estimate at %1 %").arg(seen.at(i).first)));
         }
     }
 }

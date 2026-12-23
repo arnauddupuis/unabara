@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Unabara.Core 1.0
+import UnabaraTheme
 
 // Sync workflow controls (PR A5): the former "Sync with Dive Log" GroupBox
 // content, moved out of VideoSyncPlayer into the video inspector's Sync
@@ -99,7 +100,10 @@ ColumnLayout {
         // The clipList guard matters at teardown: context properties die
         // before the QML tree, and the clip model's countChanged fires a
         // last refresh into this function.
-        if (!root.diveAvailable || !clipList)
+        // `root.dive`, not the derived `diveAvailable`: onDiveChanged runs
+        // this BEFORE that binding re-evaluates, so the derived property
+        // still holds the previous dive's answer here.
+        if (root.dive === null || !clipList)
             return result
         var clips = clipList.clipsInDiveOrder(false)
         for (var i = 0; i < clips.length; i++) {
@@ -115,7 +119,7 @@ ColumnLayout {
     // or an earlier profile) — those syncs are overwritten.
     function profileApplicableClips() {
         var result = []
-        if (!root.diveAvailable || !clipList)  // teardown guard, see above
+        if (root.dive === null || !clipList)  // teardown guard, see above
             return result
         var clips = clipList.clipsInDiveOrder(true)
         for (var i = 0; i < clips.length; i++) {
@@ -129,7 +133,7 @@ ColumnLayout {
         unsyncedCount = unsyncedClips().length
         applicableCount = profileApplicableClips().length
         var dated = 0
-        if (root.diveAvailable && clipList) {
+        if (root.dive !== null && clipList) {
             var clips = clipList.clipsInDiveOrder(false)
             for (var i = 0; i < clips.length; i++) {
                 if (clips[i].creationTimeSecs >= 0)
@@ -205,9 +209,18 @@ ColumnLayout {
         // useful even while the ACTIVE clip has no creation time (other
         // clips may have one) — the single apply gates on it instead.
         visible: root.profileNames.length > 0 && root.diveAvailable
-        spacing: 4
+        spacing: 8
 
-        Label { text: qsTr("Apply Saved Camera Profile"); font.bold: true }
+        // A caption inside the section (the Cells list's group caption
+        // look), not a heading.
+        Label {
+            objectName: "syncCaption"
+            Layout.fillWidth: true
+            text: qsTr("Apply Saved Camera Profile")
+            color: Theme.dim
+            font.pixelSize: 11
+            font.bold: true
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -237,10 +250,13 @@ ColumnLayout {
         }
 
         Label {
+            objectName: "inspectorHint"
             visible: profileComboBox.count > 0 && root.metadataAvailable
                      && root.diveAvailable
-            color: palette.placeholderText
-            font.pixelSize: 11
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Theme.dim
+            font.pixelSize: 12
             text: {
                 if (profileComboBox.count === 0 || !root.metadataAvailable || !root.diveAvailable)
                     return ""
@@ -266,6 +282,7 @@ ColumnLayout {
             Button {
                 id: applyAllButton
                 anchors.fill: parent
+                horizontalPadding: 6
                 text: root.applicableCount > 0
                       ? qsTr("Apply Profile to All Clips (%1)").arg(root.applicableCount)
                       : qsTr("Apply Profile to All Clips")
@@ -291,6 +308,7 @@ ColumnLayout {
             Button {
                 id: applyUnsyncedButton
                 anchors.fill: parent
+                horizontalPadding: 6
                 text: root.unsyncedCount > 0
                       ? qsTr("Apply Profile to All Unsynced Clips (%1)").arg(root.unsyncedCount)
                       : qsTr("Apply Profile to All Unsynced Clips")
@@ -306,43 +324,53 @@ ColumnLayout {
                           : root.applyUnsyncedDisabledReason()
         }
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: palette.mid }
+        Rectangle { objectName: "syncRule"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
     }
 
     // ── No-metadata notice ────────────────────────────────────────────────
     Label {
+        objectName: "inspectorHint"
         visible: !root.metadataAvailable && root.clipLoaded
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        color: palette.placeholderText
-        font.pixelSize: 11
+        color: Theme.dim
+        font.pixelSize: 12
         text: qsTr("Video creation time not available — camera profiles cannot be used or saved for this file.")
     }
 
     // ── Graphical sync ────────────────────────────────────────────────────
     Label {
+        objectName: "inspectorHint"
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
+        color: Theme.dim
+        font.pixelSize: 12
         text: !root.clipLoaded
               ? qsTr("No video loaded.")
               : qsTr("Pause when your dive computer is clearly visible, then drag the video band on the timeline (or nudge below) until the overlay's data matches the display on your computer. The red cursor follows the video.")
     }
 
-    // Two rows, not one: the panel can be as narrow as 280 px, and a single
-    // label+field+nudge row's fixed minimum (~450 px) would inflate the
-    // whole section's layout width past the panel, clipping its right edge.
-    RowLayout {
+    // The two rows of the manual sync (mock .row): a RowLabel in the 112 px
+    // column, the control after it. Two rows, not one: the panel can be as
+    // narrow as 280 px. The nudge buttons can shrink (two 64 px buttons do
+    // not fit the 130 px control column of a 280 px panel) and the row has
+    // no trailing filler (one more spacing pushed it past the panel).
+    GridLayout {
         Layout.fillWidth: true
         visible: root.clipLoaded
-        spacing: 8
+        columns: 2
+        columnSpacing: 10
+        rowSpacing: 8
 
-        Label { text: qsTr("Dive time at this frame:") }
+        RowLabel { text: qsTr("Dive time at this frame") }
 
         TextField {
             id: diveTimeField
             placeholderText: qsTr("MM:SS  (e.g. 12:15)")
             Layout.fillWidth: true
             implicitWidth: 120
+            font.family: Theme.numFamily
+            font.pixelSize: Theme.numPx
             // Live readout of the current frame's dive-time. Editing
             // breaks this binding (user value wins); committing restores
             // it. While paused exactDiveTime is static, so typing isn't
@@ -360,46 +388,63 @@ ColumnLayout {
                 // Re-establish the live readout binding.
                 text = Qt.binding(function() { return root.formatTime(root.exactDiveTime) })
             }
-        }
-    }
-
-    RowLayout {
-        Layout.fillWidth: true
-        visible: root.clipLoaded
-        spacing: 8
-
-        Label { text: qsTr("Nudge:") }
-
-        Button {
-            text: qsTr("-1s")
-            enabled: root.clipLoaded
-            onClicked: root.syncOffsetComputed(root.videoOffset - 1)
+            // Escape cancels, as the Name field and the PercentFields do:
+            // the readout binding back FIRST, then the focus goes — the
+            // focus loss runs onEditingFinished, which then sees the
+            // readout and commits nothing.
+            Keys.onEscapePressed: {
+                text = Qt.binding(function() { return root.formatTime(root.exactDiveTime) })
+                focus = false
+            }
         }
 
-        Button {
-            text: qsTr("+1s")
-            enabled: root.clipLoaded
-            onClicked: root.syncOffsetComputed(root.videoOffset + 1)
-        }
+        RowLabel { text: qsTr("Nudge") }
 
-        Item { Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Button {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 64
+                text: qsTr("-1s")
+                enabled: root.clipLoaded
+                onClicked: root.syncOffsetComputed(root.videoOffset - 1)
+            }
+
+            Button {
+                Layout.fillWidth: true
+                Layout.maximumWidth: 64
+                text: qsTr("+1s")
+                enabled: root.clipLoaded
+                onClicked: root.syncOffsetComputed(root.videoOffset + 1)
+            }
+        }
     }
 
     // ── Section B: Save Profile ───────────────────────────────────────────
     ColumnLayout {
         Layout.fillWidth: true
         visible: root.metadataAvailable && root.diveAvailable && root.clipLoaded
-        spacing: 4
+        spacing: 8
 
-        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: palette.mid }
-
-        Label { text: qsTr("Save Camera Profile"); font.bold: true }
+        Rectangle { objectName: "syncRule"; Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
 
         Label {
+            objectName: "syncCaption"
+            Layout.fillWidth: true
+            text: qsTr("Save Camera Profile")
+            color: Theme.dim
+            font.pixelSize: 11
+            font.bold: true
+        }
+
+        Label {
+            objectName: "inspectorHint"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            font.pixelSize: 11
-            color: palette.placeholderText
+            font.pixelSize: 12
+            color: Theme.dim
             text: qsTr("Give this camera a name to remember its clock offset. Future dives with the same camera will sync automatically.")
         }
 

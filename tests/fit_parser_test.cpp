@@ -434,6 +434,32 @@ private slots:
         qDeleteAll(dives);
     }
 
+    // The naming rule the three parsers share (parse_utils::diveName): a
+    // numbered dive is "Dive #<n>", a dive without a number "Dive" (it was
+    // "Garmin Dive" here).
+    void diveNameFollowsTheNumber()
+    {
+        QString err;
+        auto numbered = parseSynth(err);
+        QCOMPARE(numbered.size(), 1);
+        QCOMPARE(numbered.first()->diveName(), QStringLiteral("Dive #42"));
+        qDeleteAll(numbered);
+
+        // No DIVE_SUMMARY, so no dive number.
+        FitBuilder b;
+        b.definition(0, 12, {{{1, 1, 0x00}}});
+        b.dataRecord(0, QByteArrayLiteral("\x36")); // 54 = multi-gas dive
+        b.definition(1, 20, {{{253, 4, 0x86}, {92, 4, 0x86}}}); // RECORD: ts, depth mm
+        b.dataRecord(1, FitBuilder::u32(1100000000) + FitBuilder::u32(5000));
+        b.dataRecord(1, FitBuilder::u32(1100000001) + FitBuilder::u32(6000));
+        auto dives = parseBytes(b.build(), err);
+        QVERIFY2(err.isEmpty(), qPrintable(err));
+        QCOMPARE(dives.size(), 1);
+        QCOMPARE(dives.first()->diveNumber(), 0);
+        QCOMPARE(dives.first()->diveName(), QStringLiteral("Dive"));
+        qDeleteAll(dives);
+    }
+
     // ---- Local-only tier (skipped when sample logs are absent) ----
 
     void realFitFiles()

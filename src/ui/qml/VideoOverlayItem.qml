@@ -1,4 +1,5 @@
 import QtQuick
+import UnabaraTheme
 
 // Draggable / resizable overlay container that anchors itself to its parent
 // using normalized [0..1] coordinates. The same `normalizedRect` flows into
@@ -64,6 +65,18 @@ Item {
         border.color: root.accentColor
         border.width: root.borderWidth
         visible: root.editable
+
+        // The outline's dark second tone (Theme.chromeShade), 1 px just
+        // outside it: the red alone fades on red or bright footage. Drawn
+        // only — the item's rect is the placement the export mirrors.
+        Rectangle {
+            objectName: "chromeShade"
+            anchors.fill: parent
+            anchors.margins: -1
+            color: "transparent"
+            border.color: Theme.chromeShade
+            border.width: 1
+        }
     }
 
     // ---- Helpers -------------------------------------------------------
@@ -124,7 +137,9 @@ Item {
         width: root.handleSize * 2
         height: root.handleSize * 2
         radius: width / 2
-        color: Qt.rgba(0, 0, 0, 0.45)
+        // Dark enough for the red glyph to read on white footage (4.76:1;
+        // at 45 % it was 1.10).
+        color: Qt.rgba(0, 0, 0, 0.9)
         border.color: root.accentColor
         border.width: 2
         visible: root.editable
@@ -148,6 +163,18 @@ Item {
         border.width: 1
         visible: root.editable
         property string corner // "tl","t","tr","r","br","b","bl","l"
+
+        // Dark second tone just outside the white edge (Theme.chromeShade):
+        // on light-grey footage neither the red nor the white edge reads.
+        // Drawn only; the hit area is the MouseArea below, the handle's own.
+        Rectangle {
+            objectName: "chromeShade"
+            anchors.fill: parent
+            anchors.margins: -1
+            color: "transparent"
+            border.color: Theme.chromeShade
+            border.width: 1
+        }
 
         property real pressRectX: 0
         property real pressRectY: 0

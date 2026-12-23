@@ -347,10 +347,8 @@ DiveData *UDDFParser::parseDiveElement(QXmlStreamReader &xml)
         }
     }
 
-    if (dive->diveName().isEmpty() && dive->diveNumber() > 0) {
-        dive->setDiveName(QStringLiteral("Dive #%1").arg(dive->diveNumber()));
-    } else if (dive->diveName().isEmpty()) {
-        dive->setDiveName(QStringLiteral("Dive"));
+    if (dive->diveName().isEmpty()) {
+        dive->setDiveName(parse_utils::diveName(dive->diveNumber()));
     }
 
     // Empty-dive fallback: if we have cylinders but no waypoints (e.g. a

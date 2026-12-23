@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QString>
 #include <QList>
+#include <QUrl>
+#include <QVariantList>
 #include "include/core/dive_data.h"
 
 class MainWindow : public QObject

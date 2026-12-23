@@ -145,6 +145,17 @@ add_dependencies(timeline_facade_test unabara_test_fixtures)
 add_test(NAME timeline_facade_test COMMAND timeline_facade_test)
 set_tests_properties(timeline_facade_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# MainWindow's ownership of the dives of a multi-dive log. main_window.cpp is
+# UI-layer like timeline.cpp (the same null-guarded provider globals, stubbed
+# in the test file) and uses QFileDialog / QMessageBox, hence Qt6::Widgets;
+# nothing Quick or Widgets is instantiated.
+add_executable(main_window_test main_window_test.cpp
+    ${CMAKE_SOURCE_DIR}/include/ui/main_window.h
+    ${CMAKE_SOURCE_DIR}/src/ui/main_window.cpp)
+target_link_libraries(main_window_test PRIVATE unabara_testlib Qt6::Test Qt6::Quick Qt6::Widgets)
+add_test(NAME main_window_test COMMAND main_window_test)
+set_tests_properties(main_window_test PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # Unabara's own Qt Quick Controls style (src/ui/style). ui_gallery shows
 # every control type the app uses under the style (interactive by default;
 # --shots <dir> saves one PNG per look x scheme). ui_style_test drives the

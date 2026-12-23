@@ -22,6 +22,9 @@ MainWindow::~MainWindow()
 {
     // Clean up any dive data objects we've created
     qDeleteAll(m_availableDives);
+    // ...and the dives of a selection that was never made (they join
+    // m_availableDives only once a dive of theirs is chosen).
+    qDeleteAll(m_pendingDiveSelection);
 }
 
 void MainWindow::setCurrentDive(DiveData* dive)
@@ -146,7 +149,11 @@ void MainWindow::onMultipleDivesImported(QList<DiveData*> dives)
     
     qDebug() << "MainWindow::onMultipleDivesImported - Received" << dives.size() << "dives";
     
-    // Store the dives for selection
+    // Store the dives for selection. A selection still pending was never
+    // made (its dialog was cancelled, or this log arrived first): those
+    // dives were handed to nobody else and are never the current dive, so
+    // they end here.
+    qDeleteAll(m_pendingDiveSelection);
     m_pendingDiveSelection = dives;
     
     // Convert to QVariantList for QML

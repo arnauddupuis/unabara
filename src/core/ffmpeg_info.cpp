@@ -101,6 +101,19 @@ QVariantList FfmpegInfo::capabilityList(bool h264, bool hevc, bool prores, bool 
             entry(QStringLiteral("prores"), prores), entry(QStringLiteral("vp9"), vp9)};
 }
 
+QString FfmpegInfo::displayNameForCodec(const QString& codecId)
+{
+    if (codecId == QLatin1String("h264"))
+        return tr("H.264");
+    if (codecId == QLatin1String("hevc"))
+        return tr("HEVC (H.265)");
+    if (codecId == QLatin1String("prores"))
+        return tr("ProRes");
+    if (codecId == QLatin1String("vp9"))
+        return tr("VP9");
+    return codecId;
+}
+
 QStringList FfmpegInfo::allCodecIds()
 {
     return {QStringLiteral("vp9"), QStringLiteral("prores"),

@@ -389,21 +389,26 @@ Item {
                         // Probe-driven like the export dialog's combo; the
                         // dialog narrows this per export mode, this is just
                         // the default preference.
-                        model: ffmpegInfo.availableCodecs
-                        currentIndex: Math.max(0, model.indexOf(config ? config.videoCodec : "vp9"))
+                        readonly property var codecIds: ffmpegInfo.availableCodecs
+                        // Shows the codecs' names (one source, in C++);
+                        // what is saved is codecId, the id.
+                        model: codecIds.map(function(c) { return ffmpegInfo.codecDisplayName(c) })
+                        readonly property string codecId: currentIndex >= 0 && currentIndex < codecIds.length
+                                                          ? codecIds[currentIndex] : ""
+                        currentIndex: Math.max(0, codecIds.indexOf(config ? config.videoCodec : "vp9"))
                         // Same two channels as the export dialog's codec
                         // combo: the imperative re-derivation on a model
                         // change breaks the binding above, so the config
                         // signal resyncs it when the dialog changes the
                         // saved codec.
                         function syncToConfig() {
-                            var idx = model.indexOf(config ? config.videoCodec : "vp9")
+                            var idx = codecIds.indexOf(config ? config.videoCodec : "vp9")
                             currentIndex = idx >= 0 ? idx : 0
                         }
                         onModelChanged: syncToConfig()
                         onActivated: {
                             if (config)
-                                config.videoCodec = currentText
+                                config.videoCodec = codecId
                         }
                         Connections {
                             target: config
@@ -501,7 +506,7 @@ Item {
                                 Label {
                                     id: capabilityName
                                     objectName: "settingsReadout"
-                                    text: capability.modelData.name
+                                    text: ffmpegInfo.codecDisplayName(capability.modelData.name)
                                     font.family: Theme.numFamily
                                     font.pixelSize: Theme.numPx
                                     color: Theme.dim

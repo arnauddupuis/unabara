@@ -195,7 +195,10 @@ QtObject {
 )QML";
 
 // `ffmpegInfo`: the FFmpeg row's text, its encoder marks (one absent: hevc)
-// and the codec list (FfmpegInfo's order: vp9, prores, h264, hevc).
+// and the codec list (FfmpegInfo's order: vp9, prores, h264, hevc). The
+// codecs' names are a marked transform of the id, NOT the real names (those
+// are video_probe_test's): a row that shows "Name of <id>" shows what the
+// one source returns, never a name map of its own.
 const char kFfmpegInfoStub[] = R"QML(import QtQuick
 QtObject {
     property bool available: true
@@ -203,6 +206,7 @@ QtObject {
     property var capabilities: [ { name: "h264", present: true }, { name: "hevc", present: false },
                                  { name: "prores", present: true }, { name: "vp9", present: true } ]
     property var availableCodecs: ["vp9", "prores", "h264", "hevc"]
+    function codecDisplayName(id) { return "Name of " + id }
 }
 )QML";
 
@@ -578,16 +582,39 @@ void SettingsChromeTest::settingsRowsCallTheirSetters()
         expect(QLatin1String(b.key) + QStringLiteral(" 12 Return"), { key + QStringLiteral("12") });
     }
 
-    // The codec combo writes the codec's NAME; the quality combo its tier id.
+    // The codec combo SHOWS the codec's name (ffmpegInfo.codecDisplayName)
+    // and writes its id; the quality combo writes its tier id.
     QQuickItem* codec = afterLabel(panel, QStringLiteral("Video codec"));
     QQuickItem* quality = afterLabel(panel, QStringLiteral("Video quality"));
     QVERIFY(codec && codec->inherits("QQuickComboBox") && quality && quality->inherits("QQuickComboBox"));
     showInPanel(panel, codec);
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("vp9"));
+    QCOMPARE(codec->property("displayText").toString(), QStringLiteral("Name of vp9"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("vp9"));
     comboKey(codec, Qt::Key_Down);
     expect(QStringLiteral("Codec Down"), { QStringLiteral("videoCodec=prores") });
+    QCOMPARE(codec->property("displayText").toString(), QStringLiteral("Name of prores"));
     comboKey(codec, Qt::Key_Down);
     expect(QStringLiteral("Codec Down again"), { QStringLiteral("videoCodec=h264") });
+    // A click on an entry of the open list: the rows show the names, the
+    // one clicked reaches Config as its id.
+    clickAt(codec);
+    QObject* codecPopup = codec->property("popup").value<QObject*>();
+    QTRY_VERIFY2(codecPopup->property("opened").toBool(), "the codec list did not open");
+    QStringList rowTexts;
+    QQuickItem* hevcRow = nullptr;
+    for (QQuickItem* it : descendants(codecPopup->property("contentItem").value<QQuickItem*>())) {
+        if (!it->inherits("QQuickItemDelegate") || !it->isVisible())
+            continue;
+        rowTexts << it->property("text").toString();
+        if (rowTexts.last() == QLatin1String("Name of hevc"))
+            hevcRow = it;
+    }
+    QCOMPARE(rowTexts, (QStringList { QStringLiteral("Name of vp9"), QStringLiteral("Name of prores"),
+                                      QStringLiteral("Name of h264"), QStringLiteral("Name of hevc") }));
+    clickAt(hevcRow);
+    expect(QStringLiteral("Codec clicked"), { QStringLiteral("videoCodec=hevc") });
+    QCOMPARE(codec->property("displayText").toString(), QStringLiteral("Name of hevc"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("hevc"));
     QCOMPARE(quality->property("currentIndex").toInt(), 2);
     comboKey(quality, Qt::Key_Down);
     expect(QStringLiteral("Quality Down"), { QStringLiteral("videoQuality=small") });
@@ -668,24 +695,25 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
     QVERIFY(codec);
     m_configStub->setProperty("videoCodec", QStringLiteral("prores"));
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("prores"));
     QCOMPARE(codec->property("currentIndex").toInt(), 1);
+    QCOMPARE(codec->property("displayText").toString(), QStringLiteral("Name of prores"));
     m_ffmpegStub->setProperty("availableCodecs", QStringList { QStringLiteral("prores"), QStringLiteral("vp9") });
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("prores"));
     m_ffmpegStub->setProperty("availableCodecs", QStringList { QStringLiteral("h264"), QStringLiteral("vp9"), QStringLiteral("prores") });
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("prores"));
     m_configStub->setProperty("videoCodec", QStringLiteral("vp9"));
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("vp9"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("vp9"));
     // ... and after a JS write of its index (the binding certainly gone).
     jsWrite(codec, QStringLiteral("currentIndex = 0"));
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("h264"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("h264"));
     m_configStub->setProperty("videoCodec", QStringLiteral("prores"));
     settle();
-    QCOMPARE(codec->property("currentText").toString(), QStringLiteral("prores"));
+    QCOMPARE(codec->property("codecId").toString(), QStringLiteral("prores"));
 
     // The frame-rate boxes: an outside change moves them after a typed
     // commit, and after a JS write of `value` (the KDE style's typing).
@@ -882,7 +910,7 @@ void SettingsChromeTest::exportSetsCodecQualityAndRateBeforeTheFileName()
 
     // The composite path (single clip and batch).
     const qsizetype quality = composite.indexOf(QLatin1String("videoExporter.videoQuality = config.videoQuality"));
-    const qsizetype codec = composite.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.currentText"));
+    const qsizetype codec = composite.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.codecId"));
     const qsizetype size = composite.indexOf(QLatin1String("videoExporter.customResolution = Qt.size(0, 0)"));
     const qsizetype batch = composite.indexOf(QLatin1String("clipExportQueue.start(overlaysOnly)"));
     const qsizetype file = composite.indexOf(QLatin1String("videoExporter.createDefaultExportFile("));
@@ -902,7 +930,7 @@ void SettingsChromeTest::exportSetsCodecQualityAndRateBeforeTheFileName()
     const qsizetype dir = rest.indexOf(QLatin1String("imageExporter.createDefaultExportDir("));
     const qsizetype rate = rest.indexOf(QLatin1String("videoExporter.frameRate = videoFrameRateSpinBox.value"));
     const qsizetype vQuality = rest.indexOf(QLatin1String("videoExporter.videoQuality = config.videoQuality"));
-    const qsizetype vCodec = rest.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.currentText"));
+    const qsizetype vCodec = rest.indexOf(QLatin1String("videoExporter.videoCodec = codecComboBox.codecId"));
     const qsizetype vFile = rest.indexOf(QLatin1String("videoExporter.createDefaultExportFile("));
     QVERIFY2(dir > 0 && vFile > dir, "handleExport() lost its images or overlay-video path");
     QVERIFY2(rate > dir && vQuality > dir && vCodec > dir, "the overlay-video path no longer sets frame rate, quality and codec");
@@ -1009,12 +1037,18 @@ void SettingsChromeTest::exportDialogKeepsItsResyncChannels()
         { "videoFrameRateSpinBox", "Connections \\{\\s*target: config\\s*enabled: config !== null\\s*function onVideoFrameRateChanged\\(\\) \\{\\s*"
                                    "videoFrameRateSpinBox\\.value = Math\\.round\\(config\\.videoFrameRate\\)\\s*\\}\\s*\\}" },
         { "videoFrameRateSpinBox", "onValueModified: \\{\\s*if \\(config\\)\\s*config\\.videoFrameRate = value\\s*\\}" },
-        { "codecComboBox", "function syncToConfig\\(\\) \\{\\s*var idx = model\\.indexOf\\(config \\? config\\.videoCodec : \"vp9\"\\)\\s*"
+        { "codecComboBox", "function syncToConfig\\(\\) \\{\\s*var idx = codecIds\\.indexOf\\(config \\? config\\.videoCodec : \"vp9\"\\)\\s*"
                            "currentIndex = idx >= 0 \\? idx : 0\\s*\\}" },
         { "codecComboBox", "onModelChanged: syncToConfig\\(\\)" },
         { "codecComboBox", "Connections \\{\\s*target: config\\s*enabled: config !== null\\s*"
                            "function onVideoCodecChanged\\(\\) \\{ codecComboBox\\.syncToConfig\\(\\) \\}\\s*\\}" },
-        { "codecComboBox", "onActivated: \\{\\s*if \\(config\\)\\s*config\\.videoCodec = currentText\\s*\\}" },
+        { "codecComboBox", "onActivated: \\{\\s*if \\(config\\)\\s*config\\.videoCodec = codecId\\s*\\}" },
+        // Shows names, acts on ids: the list is built from codecIds through
+        // the one C++ source, and every reader of the choice takes codecId.
+        { "codecComboBox", "model: codecIds\\.map\\(function\\(c\\) \\{ return ffmpegInfo\\.codecDisplayName\\(c\\) \\}\\)" },
+        { "codecComboBox", "readonly property string codecId: currentIndex >= 0 && currentIndex < codecIds\\.length\\s*"
+                           "\\? codecIds\\[currentIndex\\] : \"\"" },
+        { "codecComboBox", "currentIndex: Math\\.max\\(0, codecIds\\.indexOf\\(config \\? config\\.videoCodec : \"vp9\"\\)\\)" },
         { "qualityCombo", "readonly property var tiers: \\[\"best\", \"high\", \"standard\", \"small\"\\]" },
         { "qualityCombo", "onActivated: \\{\\s*if \\(config\\)\\s*config\\.videoQuality = tiers\\[currentIndex\\]\\s*\\}" },
     };
@@ -1024,6 +1058,19 @@ void SettingsChromeTest::exportDialogKeepsItsResyncChannels()
         QVERIFY2(block.contains(QRegularExpression(QLatin1String(c.pattern))),
                  qPrintable(QLatin1String(c.id) + QStringLiteral(": missing ") + QLatin1String(c.pattern)));
     }
+    // The codec combo's currentText is the codec's NAME: nothing may read
+    // it as the id (the export, the tooltip, the alpha and audio rows read
+    // codecId).
+    QVERIFY2(!main.contains(QLatin1String("codecComboBox.currentText")), "main.qml reads the codec combo's shown name as its id");
+    QVERIFY2(!objectBlock(main, QStringLiteral("codecComboBox")).contains(QLatin1String("currentText")),
+             "the codec combo reads its shown name as its id");
+    const QString settings = qmlCode(QStringLiteral("SettingsPanel.qml"));
+    // objectBlock() is empty for an id it does not find: a renamed combo
+    // must not make the two checks pass on nothing.
+    QVERIFY2(!objectBlock(main, QStringLiteral("codecComboBox")).isEmpty(), "main.qml has no codecComboBox");
+    QVERIFY2(!objectBlock(settings, QStringLiteral("videoCodecCombo")).isEmpty(), "SettingsPanel.qml has no videoCodecCombo");
+    QVERIFY2(!objectBlock(settings, QStringLiteral("videoCodecCombo")).contains(QLatin1String("currentText")),
+             "the Settings codec combo reads its shown name as its id");
 }
 
 // sites.md 6d: the two progress dialogs ignore Escape and a click outside
@@ -2599,7 +2646,7 @@ void SettingsChromeTest::settingsLookFollowsTheTheme()
             const char* const expected[] = { "h264", "hevc", "prores", "vp9" };
             for (int i = 0; i < 4; ++i) {
                 const bool present = i != 1;   // the stub's FFmpeg lacks hevc
-                QCOMPARE(names.at(i)->property("text").toString(), QLatin1String(expected[i]));
+                QCOMPARE(names.at(i)->property("text").toString(), QStringLiteral("Name of ") + QLatin1String(expected[i]));
                 QQuickItem* mark = marks.at(i);
                 QCOMPARE(mark->parentItem(), names.at(i)->parentItem());
                 QVERIFY2(mark->x() > names.at(i)->x(), "a mark is not after its encoder's name");

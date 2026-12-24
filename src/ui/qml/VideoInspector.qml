@@ -451,7 +451,7 @@ Item {
                     wrapMode: Text.WordWrap
                     color: Theme.warnText
                     font.pixelSize: 12
-                    text: qsTr("10-bit/HDR source — exported as 8-bit SDR in v0.4")
+                    text: qsTr("10-bit/HDR source — exported as 8-bit SDR")
                 }
 
                 // The probe error: the warning icon carries the colour

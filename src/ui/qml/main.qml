@@ -534,7 +534,7 @@ ApplicationWindow {
     Component.onCompleted: {
         // Check if FFmpeg is available and show a notification if not
         if (!videoExporter.isFFmpegAvailable()) {
-            toast.show(qsTr("FFmpeg was not found — video export is disabled. Install FFmpeg and restart Unabara to enable it."),
+            toast.show(qsTr("FFmpeg was not found — video export is disabled. Install FFmpeg or set its location in Settings → FFmpeg, then restart Unabara."),
                        { duration: 12000 })
         }
 
@@ -1567,7 +1567,7 @@ ApplicationWindow {
                     }
                     let overlaysOnly = exportModePlaced.checked
                     videoExporter.videoQuality = config.videoQuality;
-                    videoExporter.videoCodec = codecComboBox.currentText;
+                    videoExporter.videoCodec = codecComboBox.codecId;
                     videoExporter.customResolution = Qt.size(0, 0);
                     if (exportImagesDialog.batchMode) {
                         // PR A6: one export per enabled clip, chained by
@@ -1646,7 +1646,7 @@ ApplicationWindow {
                     // rejects the codec/container mismatch.
                     videoExporter.frameRate = videoFrameRateSpinBox.value;
                     videoExporter.videoQuality = config.videoQuality;
-                    videoExporter.videoCodec = codecComboBox.currentText;
+                    videoExporter.videoCodec = codecComboBox.codecId;
 
                     let outputFile = videoExporter.createDefaultExportFile(mainWindow.currentDive, videoFile, contentType);
                     if (outputFile) {
@@ -1939,10 +1939,14 @@ ApplicationWindow {
                             id: exportTypeVideo
                             Layout.fillWidth: true
                             text: qsTr("Export as Video File")
+                            // Read once (an invokable, no NOTIFY): an FFmpeg
+                            // set later in Settings → FFmpeg enables this
+                            // radio at the next start — the wording below
+                            // and the startup toast say so.
                             enabled: videoExporter.isFFmpegAvailable()
                             ToolTip.text: videoExporter.isFFmpegAvailable() ? 
                                 qsTr("Export a single video file with the overlay") : 
-                                qsTr("FFmpeg not found - install FFmpeg to enable video export")
+                                qsTr("FFmpeg not found — install it or set its location in Settings → FFmpeg, then restart Unabara to enable video export")
                             ToolTip.visible: hovered
                             ToolTip.delay: 500
                         }
@@ -2249,7 +2253,7 @@ ApplicationWindow {
                                 // composited = opaque delivery codecs
                                 // (h264/hevc mp4, prores 422 mov); placed =
                                 // the alpha-capable pair; overlay-only = all.
-                                model: {
+                                readonly property var codecIds: {
                                     var all = ffmpegInfo.availableCodecs
                                     // Mode lists carry their own preference
                                     // order (first = fallback when the saved
@@ -2265,7 +2269,13 @@ ApplicationWindow {
                                         })
                                     return all
                                 }
-                                currentIndex: Math.max(0, model.indexOf(config ? config.videoCodec : "vp9"))
+                                // The list SHOWS the codecs' names (one
+                                // source, in C++); everything that acts on
+                                // the choice reads codecId, the id.
+                                model: codecIds.map(function(c) { return ffmpegInfo.codecDisplayName(c) })
+                                readonly property string codecId: currentIndex >= 0 && currentIndex < codecIds.length
+                                                                  ? codecIds[currentIndex] : ""
+                                currentIndex: Math.max(0, codecIds.indexOf(config ? config.videoCodec : "vp9"))
                                 // A new list (probe snapshot, mode switch)
                                 // makes the ComboBox keep its numeric index,
                                 // silently remapping it to a different
@@ -2275,10 +2285,10 @@ ApplicationWindow {
                                 // above for good — hence the second resync
                                 // channel, on the config signal: the
                                 // Settings tab can change the saved codec
-                                // behind this combo, whose currentText is
+                                // behind this combo, whose codecId is
                                 // what the export uses.
                                 function syncToConfig() {
-                                    var idx = model.indexOf(config ? config.videoCodec : "vp9")
+                                    var idx = codecIds.indexOf(config ? config.videoCodec : "vp9")
                                     currentIndex = idx >= 0 ? idx : 0
                                 }
                                 onModelChanged: syncToConfig()
@@ -2291,22 +2301,22 @@ ApplicationWindow {
                                 // setting); the exporter is fed at export time.
                                 onActivated: {
                                     if (config)
-                                        config.videoCodec = currentText
+                                        config.videoCodec = codecId
                                 }
                                 Layout.fillWidth: true
 
                                 ToolTip {
                                     visible: codecComboBox.hovered
                                     text: {
-                                        if (codecComboBox.currentText === "h264")
+                                        if (codecComboBox.codecId === "h264")
                                             return qsTr("H.264 - most compatible, no transparency support")
-                                        else if (codecComboBox.currentText === "prores")
+                                        else if (codecComboBox.codecId === "prores")
                                             return exportImagesDialog.compositeMode && exportModeComposited.checked
                                                    ? qsTr("ProRes 422 - high quality editing format (no transparency needed when composited)")
                                                    : qsTr("ProRes 4444 - high quality with transparent background")
-                                        else if (codecComboBox.currentText === "vp9")
+                                        else if (codecComboBox.codecId === "vp9")
                                             return qsTr("VP9 - compact format with transparent background (recommended)")
-                                        else if (codecComboBox.currentText === "hevc")
+                                        else if (codecComboBox.codecId === "hevc")
                                             return qsTr("HEVC - better compression, no transparency support")
                                         else
                                             return ""
@@ -2321,7 +2331,7 @@ ApplicationWindow {
                             // modes; a composited file is opaque footage by
                             // definition.
                             visible: !exportImagesDialog.compositeMode
-                                     && !videoExporter.codecSupportsAlpha(codecComboBox.currentText)
+                                     && !videoExporter.codecSupportsAlpha(codecComboBox.codecId)
                             text: qsTr("This codec does not support transparency. The overlay background will be opaque.")
                             color: Theme.warnText
                             font.italic: true
@@ -2384,7 +2394,7 @@ ApplicationWindow {
                                   && clipList.activeClip !== null
                                   ? videoExporter.compositeAudioText(clipList.activeClip.hasAudio,
                                                                      clipList.activeClip.audioCodec,
-                                                                     codecComboBox.currentText)
+                                                                     codecComboBox.codecId)
                                   : ""
                         }
 
@@ -2396,7 +2406,7 @@ ApplicationWindow {
                                      && (clipList.activeClip.bitDepth > 8
                                          || clipList.activeClip.colorTransfer === "smpte2084"
                                          || clipList.activeClip.colorTransfer === "arib-std-b67")
-                            text: qsTr("10-bit/HDR source — exported as 8-bit SDR in v0.4")
+                            text: qsTr("10-bit/HDR source — exported as 8-bit SDR")
                             color: Theme.warnText
                             font.italic: true
                             Layout.fillWidth: true

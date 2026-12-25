@@ -67,7 +67,10 @@ jobs:
     - name: Build Flatpak
       run: |
         flatpak-builder --repo=repo --force-clean build-dir packaging/flatpak/org.unabara.unabara.yml
-        flatpak build-bundle repo ${{ env.APP_ID }}_${{ needs.determine-version.outputs.version }}.flatpak ${{ env.APP_ID }}
+        # --runtime-repo: the bundle names Flathub as the place its runtime
+        # (org.kde.Platform) comes from, so `flatpak install <bundle>` can
+        # fetch it on a machine where the Flathub remote is not set up yet.
+        flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo repo ${{ env.APP_ID }}_${{ needs.determine-version.outputs.version }}.flatpak ${{ env.APP_ID }}
 
     - name: Verify bundled FFmpeg
       shell: bash

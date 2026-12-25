@@ -1449,10 +1449,18 @@ void OverlayGenerator::loadTemplate(const Unabara::OverlayTemplate& templ)
     m_secondaryColor = templ.hasDefaultSecondaryColor() ? templ.defaultSecondaryColor()
                                                         : QColor();
 
-    // Re-propagate global shadow and color settings into cells without a
-    // per-cell override — saved templates omit non-custom values, so loaded
-    // cells otherwise sit at constructor defaults instead of the template's
+    // Re-propagate global font, shadow and color settings into cells
+    // without a per-cell override — saved templates omit non-custom values,
+    // so loaded cells otherwise sit at constructor defaults instead of the
+    // template's. (The C++ renderer falls back to m_font by itself for a
+    // cell without its own font, but the Edit view shows the font STORED in
+    // the cell: without this a template designed at 28 pt came back at the
+    // constructor's 12 pt Arial on the canvas, while Render and exports
+    // were right.)
     for (auto& cell : m_cells) {
+        if (!cell.hasCustomFont()) {
+            cell.setFont(m_font, false);
+        }
         if (!cell.hasCustomShadow()) {
             cell.setShadowEnabled(m_shadowEnabled, false);
             cell.setShadowType(m_shadowType, false);

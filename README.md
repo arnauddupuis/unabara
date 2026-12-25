@@ -90,7 +90,7 @@ FFmpeg is bundled inside the app starting with 0.4 — no separate install neede
    flatpak run org.unabara.unabara
    ```
 
-FFmpeg is included in the Flatpak starting with 0.4. The Flatpak uses the KDE runtime 6.10, which Flatpak downloads from Flathub if you do not have it yet.
+FFmpeg is included in the Flatpak starting with 0.4. The Flatpak uses the KDE runtime 6.10, which Flatpak installs from Flathub along with Unabara. If the install stops because the runtime is not found, add Flathub first: `flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`
 
 ## Building from Source
 

@@ -267,6 +267,56 @@ private slots:
                  "JSON round trip lost the stored anchor epsilon");
     }
 
+    // A saved template stores a font only for the cells that have their
+    // own (CellData::toJson); loadTemplate() must give the others the
+    // template's common font back, as it does for shadow and colours.
+    // They used to stay at CellData's built-in Arial 12 pt: a template
+    // designed with "All cells" at 28 pt came back small after a reload.
+    void loadedTemplateGivesItsCommonFontToCellsWithoutOne()
+    {
+        const QFont common(QStringLiteral("DejaVu Sans"), 28);
+        CellData plain = depthCell(QStringLiteral("depth"), 0.2, 0.2);
+        CellData own(QStringLiteral("time"), CellType::Time);
+        own.setPosition(QPointF(0.6, 0.2));
+        own.setVisible(true);
+        own.setFont(QFont(QStringLiteral("DejaVu Sans"), 32), true);
+        OverlayTemplate templ = makeTemplate({plain, own});
+        templ.setDefaultFont(common);
+
+        // Through the file format, as a user's template travels
+        const OverlayTemplate fromFile =
+            OverlayTemplate::fromJson(QJsonDocument::fromJson(
+                QJsonDocument(templ.toJson()).toJson()).object());
+
+        OverlayGenerator gen;
+        gen.loadTemplate(fromFile);
+        // The font STORED in each cell is what the Edit view shows (CellModel
+        // serves cell.font()); getCellFont() and the C++ renderer fall back
+        // to the common font by themselves, which is why Render and exports
+        // were right while Edit was not.
+        const auto storedFont = [&gen](const QString &id) {
+            const auto cells = gen.cells();
+            for (const CellData &cell : cells) {
+                if (cell.cellId() == id)
+                    return cell.font();
+            }
+            return QFont();
+        };
+        const QString depth = QStringLiteral("depth"), time = QStringLiteral("time");
+        QVERIFY(!gen.getCellHasCustomFont(depth));
+        QCOMPARE(storedFont(depth).family(), common.family());
+        QCOMPARE(storedFont(depth).pointSize(), 28);
+        // A cell's own font is untouched
+        QVERIFY(gen.getCellHasCustomFont(time));
+        QCOMPARE(storedFont(time).pointSize(), 32);
+
+        // The inherited cell still follows the common font afterwards; the
+        // other one still does not
+        gen.setFont(QFont(QStringLiteral("DejaVu Sans"), 20));
+        QCOMPARE(storedFont(depth).pointSize(), 20);
+        QCOMPARE(storedFont(time).pointSize(), 32);
+    }
+
     void freezingTheSizeKeepsTheBoxInPlace()
     {
         OverlayGenerator gen;

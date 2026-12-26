@@ -300,22 +300,36 @@ void Timeline::resetZoom()
 void Timeline::moveLeft()
 {
     if (m_diveData) {
-        double visibleRange = m_endTime - m_startTime;
-        double moveAmount = visibleRange * 0.2; // Move 20% of visible range
-        
-        setStartTime(m_startTime - moveAmount);
-        setEndTime(m_endTime - moveAmount);
+        // Move 20% of the visible range, or what is left before the dive's
+        // start: the view moves whole and keeps its width (the setters'
+        // clamps would otherwise pin one end and move the other).
+        const double visibleRange = m_endTime - m_startTime;
+        const double shift = std::min(visibleRange * 0.2, m_startTime);
+        if (shift <= 0.0)
+            return;
+        // Start first: lowering it never meets the end's 1 s gap.
+        const double newStart = m_startTime - shift;
+        const double newEnd = m_endTime - shift;
+        setStartTime(newStart);
+        setEndTime(newEnd);
     }
 }
 
 void Timeline::moveRight()
 {
     if (m_diveData) {
-        double visibleRange = m_endTime - m_startTime;
-        double moveAmount = visibleRange * 0.2; // Move 20% of visible range
-        
-        setStartTime(m_startTime + moveAmount);
-        setEndTime(m_endTime + moveAmount);
+        // Mirror of moveLeft(): 20% of the visible range, or what is left
+        // before the dive's end; the width never changes.
+        const double visibleRange = m_endTime - m_startTime;
+        const double duration = static_cast<double>(m_diveData->durationSeconds());
+        const double shift = std::min(visibleRange * 0.2, duration - m_endTime);
+        if (shift <= 0.0)
+            return;
+        // End first: raising it never meets the start's 1 s gap.
+        const double newStart = m_startTime + shift;
+        const double newEnd = m_endTime + shift;
+        setEndTime(newEnd);
+        setStartTime(newStart);
     }
 }
 

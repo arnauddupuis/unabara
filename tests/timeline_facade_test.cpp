@@ -347,6 +347,66 @@ private slots:
         t.setDiveData(nullptr);
     }
 
+    // Move Left / Move Right pan the view and never change its width: at an
+    // end of the dive they move by what is left, or not at all. (They used
+    // to clamp the start at 0 and still pull the end in by 20 %, narrowing
+    // the view for good — Reset Zoom does nothing while the factor is 1.0.)
+    void panKeepsTheViewWidthAtTheEnds()
+    {
+        Timeline t;
+        DiveData dive;
+        for (int s = 0; s <= 1000; s += 10)
+            dive.addDataPoint(DiveDataPoint(s, 10.0, 15.0, 99.0, 0.0, 21.0, 0.0));
+        t.setDiveData(&dive);
+        const auto view = [&]() {
+            return QStringLiteral("[%1, %2]").arg(t.startTime(), 0, 'f', 3).arg(t.endTime(), 0, 'f', 3);
+        };
+
+        // Unzoomed: the view is the whole dive; neither move changes it.
+        QCOMPARE(view(), QStringLiteral("[0.000, 1000.000]"));
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[0.000, 1000.000]"));
+        t.moveRight();
+        QCOMPARE(view(), QStringLiteral("[0.000, 1000.000]"));
+
+        // Zoomed x2 at the start: Move Left does nothing, Move Right moves
+        // the whole view by 20 % of its width.
+        t.setZoomFactor(2.0);
+        QCOMPARE(view(), QStringLiteral("[0.000, 500.000]"));
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[0.000, 500.000]"));
+        t.moveRight();
+        QCOMPARE(view(), QStringLiteral("[100.000, 600.000]"));
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[0.000, 500.000]"));
+
+        // Less than a step from the start: it lands on 0, width kept.
+        t.setStartTime(30.0);
+        t.setEndTime(530.0);
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[0.000, 500.000]"));
+
+        // The same at the end of the dive.
+        t.setEndTime(970.0);
+        t.setStartTime(470.0);
+        t.moveRight();
+        QCOMPARE(view(), QStringLiteral("[500.000, 1000.000]"));
+        t.moveRight();
+        QCOMPARE(view(), QStringLiteral("[500.000, 1000.000]"));
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[400.000, 900.000]"));
+
+        // A narrow view (1.2 s, under the setters' 1 s minimum gap plus a
+        // step): neither clamp may bite half-way through a move.
+        t.setStartTime(400.0);
+        t.setEndTime(401.2);
+        t.moveRight();
+        QCOMPARE(view(), QStringLiteral("[400.240, 401.440]"));
+        t.moveLeft();
+        QCOMPARE(view(), QStringLiteral("[400.000, 401.200]"));
+        t.setDiveData(nullptr);
+    }
+
     void activeClipSwitchReemitsEverything()
     {
         ClipListModel model;

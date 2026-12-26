@@ -5,36 +5,34 @@
       "highlights": [
         {
           "title": "Burn your overlays into the video",
-          "description": "The new Composited export renders your footage, dive-computer overlay and profile graph into one finished video — audio kept, frame-exact sync, straight from the Video tab. A quality selector (Best to Small) replaces the old bitrate slider, and “Export every enabled clip separately” batches a whole dive's videos in one go.",
+          "description": "The new Composited export renders your footage, dive-computer overlay and profile graph into one finished video — audio kept, frame-exact sync, straight from the Video tab. A quality selector (Best to Small file) replaces the old bitrate slider, and “Export every enabled clip separately” batches a whole dive's videos in one go.",
           "showMe": "video"
         },
         {
           "title": "Underwater colour correction, linked to your depth",
-          "description": "Three diver-friendly sliders — Red Recovery, Water Tint, Clarity — grade your footage live in the preview and in the export. Grade two depth anchors and Unabara interpolates between them as you descend, using the depth from your dive log. A neutral-colour eyedropper, .cube LUT import and savable presets round it out.",
+          "description": "Three diver-friendly sliders — Red recovery, Water tint, Clarity — grade your footage live in the preview and in the export. Grade two depth anchors and Unabara interpolates between them as you descend, using the depth from your dive log. A neutral-colour picker, .cube LUT import and savable presets round it out.",
           "showMe": "video_colour_section"
         },
         {
           "title": "Multiple videos per dive",
-          "description": "Import all of a dive's clips at once (or drop them on the window): a clip strip and inspector manage them, every clip paints its own band on the timeline, and each keeps its own sync, overlay layout and colour grade.",
+          "description": "Import all of a dive's clips at once (or drop them on the window): a clip strip and inspector manage them, every clip paints its own band on the timeline, and each keeps its own sync and colour grade; you place the overlays once for all the clips of the same size.",
           "showMe": "clip_strip"
         },
         {
           "title": "Your video sync is remembered",
-          "description": "Syncing a video with your dive is no longer a per-session chore: each video's sync offset, name, enabled state and colour grade are saved and restored automatically the next time you open Unabara — no more re-dragging the orange band after every restart. Videos now belong to the dive they were synced with: switching dives swaps in that dive's own videos.",
+          "description": "Syncing a video with your dive is no longer a per-session chore: each video's sync offset, name, enabled state, overlay placement and colour grade are saved, and come back the next time you open that dive — no more re-dragging the orange band after every restart. Videos now belong to the dive they were synced with: switching dives swaps in that dive's own videos.",
           "showMe": "video_sync_section"
-        }
-      ],
-      "changes": [
-        "FFmpeg now ships inside the Windows and macOS packages and the Flatpak — no separate install needed.",
-        "Video exports stream frames straight to FFmpeg: no temporary PNG mountain, one accurate progress bar, and exact frame counts.",
-        "Overlays in the video preview now sit exactly where the export puts them, even with letterboxed footage.",
-        "Timecode auto-sync keeps negative offsets (cameras started before the dive) and understands high-frame-rate timecodes.",
-        "If a remembered video file has been moved or deleted, Unabara tells you once at restore instead of failing silently."
-      ]
-    },
-    {
-      "version": "0.3.1",
-      "highlights": [
+        },
+        {
+          "title": "A new interface, the same on every computer",
+          "description": "Unabara now draws its own interface instead of borrowing your system's: it looks and behaves the same on Windows, macOS and Linux. Choose between three styles — Unabara, Deep Blue, Neutral — and a light or dark theme in Settings → Appearance.",
+          "showMe": "settings_appearance"
+        },
+        {
+          "title": "Back to your dive in one click",
+          "description": "Unabara reopens the dive you worked on last when it starts, and lists your five most recent dives in the Import menu and on the start screen. Prefer an empty window at start? Turn it off in Settings → General.",
+          "showMe": "import_button"
+        },
         {
           "title": "Circuit Mode cell",
           "description": "A new Circuit Mode cell for rebreather dives shows at a glance whether you are on the loop (CC), bailed out (BO), or on open circuit (OC) — following your dive computer's mode changes and gas switches. Add it from the Cells section's CCR group.",
@@ -42,7 +40,18 @@
         }
       ],
       "changes": [
-        "Subsurface and FIT imports now carry each cylinder's gas role (diluent, oxygen, open-circuit gas), so bailouts are detected from gas switches even without explicit mode-change events."
+        "FFmpeg now ships inside the Windows and macOS packages and the Flatpak — no separate install needed. Settings → FFmpeg shows the one in use and the video formats it can write.",
+        "Video exports stream frames straight to FFmpeg: no temporary PNG mountain, one accurate progress bar, and exact frame counts.",
+        "Export progress windows show an estimate of the time remaining.",
+        "An export never replaces an earlier one: a taken name gets _01, _02… added.",
+        "Overlays in the video preview now sit exactly where the export puts them, even with letterboxed footage. Their position can also be typed in percent (Video Inspector → Overlay Positions) and is remembered for each template.",
+        "A new colour dialog, the same on every system, with the colours your template already uses and the ones you picked last.",
+        "Number boxes apply a typed value on Enter or when you click elsewhere, and the mouse wheel scrolls the panels instead of changing values by accident.",
+        "The timeline's depth scale and readout follow the unit setting (they stayed metric in imperial).",
+        "Timecode auto-sync keeps negative offsets (cameras started before the dive) and understands high-frame-rate timecodes.",
+        "If a remembered video file has been moved or deleted, Unabara tells you once at restore instead of failing silently.",
+        "Subsurface and FIT imports now carry each cylinder's gas role (diluent, oxygen, open-circuit gas), so bailouts are detected from gas switches even without explicit mode-change events.",
+        "Flatpak: H.265 (HEVC) clips, such as GoPro files, now play in the Video tab."
       ]
     },
     {

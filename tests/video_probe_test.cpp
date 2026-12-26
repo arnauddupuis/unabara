@@ -174,6 +174,7 @@ private slots:
     void ffmpegFilterListing();
     void ffmpegEncoderListing();
     void ffmpegCapabilityList();
+    void codecDisplayNames();
     void degenerateNominalRate_data();
     void degenerateNominalRate();
     void nominalFromAverage_data();
@@ -479,6 +480,20 @@ void VideoProbeTest::ffmpegCapabilityList()
     sorted.sort();
     ids.sort();
     QCOMPARE(sorted, ids);
+}
+
+// The names the codec lists and the encoder marks show (display only: the
+// ids stay what Config and the exporter use). Every codec id has a name of
+// its own; an unknown id comes back unchanged rather than blank.
+void VideoProbeTest::codecDisplayNames()
+{
+    QCOMPARE(FfmpegInfo::displayNameForCodec(QStringLiteral("h264")), QStringLiteral("H.264"));
+    QCOMPARE(FfmpegInfo::displayNameForCodec(QStringLiteral("hevc")), QStringLiteral("HEVC (H.265)"));
+    QCOMPARE(FfmpegInfo::displayNameForCodec(QStringLiteral("prores")), QStringLiteral("ProRes"));
+    QCOMPARE(FfmpegInfo::displayNameForCodec(QStringLiteral("vp9")), QStringLiteral("VP9"));
+    for (const QString& id : FfmpegInfo::allCodecIds())
+        QVERIFY2(FfmpegInfo::displayNameForCodec(id) != id, qPrintable(id + QStringLiteral(" has no display name")));
+    QCOMPARE(FfmpegInfo::displayNameForCodec(QStringLiteral("av1")), QStringLiteral("av1"));
 }
 
 void VideoProbeTest::ffmpegEncoderListing()

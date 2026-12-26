@@ -504,7 +504,7 @@ Item {
                     font.pixelSize: 12
                     text: root.generator && overlayGenerator && overlayGenerator.hasColorScheme
                           ? qsTr("Recolors the profile with the overlay template's scheme: curve and deco zone from its primary color, indicator and grid from its secondary color.")
-                          : qsTr("The current overlay template carries no color scheme. Set one in the overlay editor's Template Management section.")
+                          : qsTr("The current overlay template carries no color scheme. Set one in the overlay editor's Template section.")
                 }
 
                 Button {

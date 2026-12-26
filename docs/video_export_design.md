@@ -1,3 +1,10 @@
+> **Historical document.** This is the design note written before the first
+> video exporter (v0.1). The exporter has since been rewritten: frames are
+> streamed straight to FFmpeg (no temporary image files), quality is a
+> four-step setting instead of a bitrate, and footage can be composited
+> with the overlays. It is kept for the record and does not describe the
+> current code.
+
 ## Video Export Feature Design
 
 ### Overview

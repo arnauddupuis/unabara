@@ -2611,6 +2611,15 @@ ApplicationWindow {
                 contentTabs.currentIndex = 3
                 showMeFlash.flash(settingsPanel)
                 break
+            case "settings_appearance": {
+                // A group of the Settings tab: the flash scrolls the tab to
+                // it and frames it once the layout has settled.
+                contentTabs.currentIndex = 3
+                var group = settingsPanel.showMeTarget(target)
+                if (group)
+                    showMeFlash.flash(group, settingsPanel)
+                break
+            }
             case "import_button":
                 showMeFlash.flash(importButton)   // toolbar is visible on every tab — no tab switch
                 break

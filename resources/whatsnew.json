@@ -26,7 +26,7 @@
         {
           "title": "A new interface, the same on every computer",
           "description": "Unabara now draws its own interface instead of borrowing your system's: it looks and behaves the same on Windows, macOS and Linux. Choose between three styles — Unabara, Deep Blue, Neutral — and a light or dark theme in Settings → Appearance.",
-          "showMe": "settings"
+          "showMe": "settings_appearance"
         },
         {
           "title": "Back to your dive in one click",

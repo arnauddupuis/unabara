@@ -56,6 +56,7 @@ private slots:
     void settingsRowsCallTheirSetters();
     void settingsFollowConfigFromElsewhere();
     void settingsUnitRadiosKeepTheirBindingElements();
+    void showMeFramesTheAppearanceGroup();
 
     // The release notes (WhatsNewDialog.qml).
     void whatsNewDialogKeepsItsContract();
@@ -810,6 +811,57 @@ void SettingsChromeTest::settingsFollowConfigFromElsewhere()
 // The unit radios: a click assigns `checked`, so they follow config through
 // Binding elements. Under this test's style a click does not break a plain
 // `checked:` binding either, so only the source can tell them apart.
+// What's New: the 0.4.0 note about the new interface points at the
+// Appearance group, not at the whole Settings tab — the tab hands the group
+// to main.qml (showMeTarget) and scrolls itself to it for the flash
+// (ensureItemVisible, the call ShowMeFlash makes on its panel).
+void SettingsChromeTest::showMeFramesTheAppearanceGroup()
+{
+    QFile notes(QDir(QStringLiteral(APP_QML_DIR)).filePath(QStringLiteral("../../../resources/whatsnew.json")));
+    QVERIFY2(notes.open(QIODevice::ReadOnly), qPrintable(notes.fileName()));
+    const QString json = QString::fromUtf8(notes.readAll());
+    const qsizetype at = json.indexOf(QLatin1String("\"title\": \"A new interface, the same on every computer\""));
+    QVERIFY2(at > 0, "the release note about the new interface is gone");
+    static const QRegularExpression showMeRx(QStringLiteral("\"showMe\":\\s*\"([^\"]*)\""));
+    QCOMPARE(showMeRx.match(json, at).captured(1), QStringLiteral("settings_appearance"));
+
+    const QString main = qmlCode(QStringLiteral("main.qml"));
+    QVERIFY2(main.contains(QLatin1String("case \"settings_appearance\":")), "main.qml has no case for the Appearance target");
+    QVERIFY2(main.contains(QLatin1String("settingsPanel.showMeTarget(target)")), "Show me no longer asks the Settings tab for its target");
+    QVERIFY2(main.contains(QLatin1String("showMeFlash.flash(group, settingsPanel)")), "Show me no longer scrolls the Settings tab");
+
+    QScopedPointer<QQuickItem> scene(createSettingsScene());
+    QVERIFY(scene);
+    auto* panel = scene->property("panel").value<QQuickItem*>();
+    QVERIFY(panel);
+    QVariant ret;
+    QVERIFY(QMetaObject::invokeMethod(panel, "showMeTarget", Q_RETURN_ARG(QVariant, ret),
+                                      Q_ARG(QVariant, QStringLiteral("settings_appearance"))));
+    auto* group = ret.value<QQuickItem*>();
+    QVERIFY2(group, "showMeTarget(\"settings_appearance\") returned nothing");
+    QVERIFY(group->inherits("QQuickGroupBox"));
+    QCOMPARE(group->property("title").toString(), QStringLiteral("Appearance"));
+    QVERIFY(QMetaObject::invokeMethod(panel, "showMeTarget", Q_RETURN_ARG(QVariant, ret),
+                                      Q_ARG(QVariant, QStringLiteral("no_such_target"))));
+    QVERIFY(!ret.value<QQuickItem*>());
+
+    // With the page scrolled to its end the group is out of view; the
+    // flash's scroll call brings it back whole.
+    QQuickItem* flick = firstOfClass(panel, "QQuickFlickable");
+    QVERIFY(flick);
+    const qreal maxY = flick->property("contentHeight").toReal() - flick->height();
+    QVERIFY2(maxY > 50, "the Settings page does not scroll in this scene: nothing to prove");
+    flick->setProperty("contentY", maxY);
+    settle();
+    QVERIFY2(group->mapToItem(flick, QPointF(0, 0)).y() < 0, "the group is still in view at the end of the page");
+    QVERIFY(QMetaObject::invokeMethod(panel, "ensureItemVisible", Q_ARG(QVariant, QVariant::fromValue(group))));
+    settle();
+    const qreal top = group->mapToItem(flick, QPointF(0, 0)).y();
+    QVERIFY2(top >= 0 && top + group->height() <= flick->height(),
+             qPrintable(QStringLiteral("after ensureItemVisible the group spans %1 .. %2 of a %3 px view")
+                            .arg(top).arg(top + group->height()).arg(flick->height())));
+}
+
 void SettingsChromeTest::settingsUnitRadiosKeepTheirBindingElements()
 {
     const QString code = qmlCode(QStringLiteral("SettingsPanel.qml"));

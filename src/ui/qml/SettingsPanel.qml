@@ -46,11 +46,33 @@ Item {
         }
     }
 
+    // What's New "Show me" support, as OverlayEditor.showMeTarget(): hand
+    // the group an entry points at back to main.qml. The flash then scrolls
+    // the tab to it through ensureItemVisible(), as it does a SidePanel.
+    function showMeTarget(name) {
+        switch (name) {
+        case "settings_appearance":
+            return appearanceGroup
+        }
+        return null
+    }
+
+    function ensureItemVisible(item) {
+        var flickable = scroll.contentItem as Flickable
+        if (!flickable)
+            return
+        var y = item.mapToItem(settingsColumn, 0, 0).y
+        flickable.contentY = Math.max(0, Math.min(
+            y - 8, flickable.contentHeight - flickable.height))
+    }
+
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
 
         ColumnLayout {
+            id: settingsColumn
             // Readable measure: keep the settings column from stretching
             // across the whole window on wide screens.
             width: Math.min(640, parent.width - 40)
@@ -65,6 +87,8 @@ Item {
             // unknown stored id shows as the default entry (index 0), which
             // is also what Theme falls back to.
             GroupBox {
+                id: appearanceGroup
+                objectName: "settingsAppearanceGroup"
                 title: qsTr("Appearance")
                 Layout.fillWidth: true
 

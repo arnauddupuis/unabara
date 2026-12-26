@@ -201,7 +201,7 @@ bool VideoExporter::exportVideo(DiveData* dive, QObject* generator,
     
     // Check if FFmpeg is available
     if (!isFFmpegAvailable()) {
-        emit exportError(tr("FFmpeg is not available. Please install FFmpeg to export videos."));
+        emit exportError(ffmpegMissingText());
         return false;
     }
     
@@ -500,7 +500,7 @@ bool VideoExporter::exportComposite(DiveData* dive, VideoClip* clip,
         return false;
     }
     if (!isFFmpegAvailable()) {
-        emit exportError(tr("FFmpeg is not available. Please install FFmpeg to export videos."));
+        emit exportError(ffmpegMissingText());
         return false;
     }
     if (!ExportMath::isValidExportPath(m_baseDirectory)) {
@@ -515,8 +515,7 @@ bool VideoExporter::exportComposite(DiveData* dive, VideoClip* clip,
         && m_videoCodec != QLatin1String("h264")
         && m_videoCodec != QLatin1String("hevc")
         && m_videoCodec != QLatin1String("prores")) {
-        emit exportError(tr("Codec '%1' is not supported for composited export "
-                            "(use h264, hevc or prores).").arg(m_videoCodec));
+        emit exportError(compositeCodecErrorText(m_videoCodec));
         return false;
     }
 
@@ -757,6 +756,20 @@ QString VideoExporter::compositeColorTagText(const QString &colorSpace,
     return forced == QLatin1String("bt601")
                ? tr("No colour tags on this clip — assuming BT.601 (SD)")
                : tr("No colour tags on this clip — assuming BT.709 (HD)");
+}
+
+QString VideoExporter::ffmpegMissingText()
+{
+    return tr("FFmpeg was not found. Install FFmpeg or set its location in Settings → FFmpeg.");
+}
+
+QString VideoExporter::compositeCodecErrorText(const QString& codecId)
+{
+    return tr("%1 cannot be used for a composited export (use %2, %3 or %4).")
+        .arg(FfmpegInfo::displayNameForCodec(codecId),
+             FfmpegInfo::displayNameForCodec(QStringLiteral("h264")),
+             FfmpegInfo::displayNameForCodec(QStringLiteral("hevc")),
+             FfmpegInfo::displayNameForCodec(QStringLiteral("prores")));
 }
 
 QString VideoExporter::compositeGradeText(VideoClip* clip, DiveData* dive)

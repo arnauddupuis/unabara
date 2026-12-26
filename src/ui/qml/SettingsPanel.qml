@@ -46,11 +46,33 @@ Item {
         }
     }
 
+    // What's New "Show me" support, as OverlayEditor.showMeTarget(): hand
+    // the group an entry points at back to main.qml. The flash then scrolls
+    // the tab to it through ensureItemVisible(), as it does a SidePanel.
+    function showMeTarget(name) {
+        switch (name) {
+        case "settings_appearance":
+            return appearanceGroup
+        }
+        return null
+    }
+
+    function ensureItemVisible(item) {
+        var flickable = scroll.contentItem as Flickable
+        if (!flickable)
+            return
+        var y = item.mapToItem(settingsColumn, 0, 0).y
+        flickable.contentY = Math.max(0, Math.min(
+            y - 8, flickable.contentHeight - flickable.height))
+    }
+
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
 
         ColumnLayout {
+            id: settingsColumn
             // Readable measure: keep the settings column from stretching
             // across the whole window on wide screens.
             width: Math.min(640, parent.width - 40)
@@ -65,6 +87,8 @@ Item {
             // unknown stored id shows as the default entry (index 0), which
             // is also what Theme falls back to.
             GroupBox {
+                id: appearanceGroup
+                objectName: "settingsAppearanceGroup"
                 title: qsTr("Appearance")
                 Layout.fillWidth: true
 
@@ -389,21 +413,26 @@ Item {
                         // Probe-driven like the export dialog's combo; the
                         // dialog narrows this per export mode, this is just
                         // the default preference.
-                        model: ffmpegInfo.availableCodecs
-                        currentIndex: Math.max(0, model.indexOf(config ? config.videoCodec : "vp9"))
+                        readonly property var codecIds: ffmpegInfo.availableCodecs
+                        // Shows the codecs' names (one source, in C++);
+                        // what is saved is codecId, the id.
+                        model: codecIds.map(function(c) { return ffmpegInfo.codecDisplayName(c) })
+                        readonly property string codecId: currentIndex >= 0 && currentIndex < codecIds.length
+                                                          ? codecIds[currentIndex] : ""
+                        currentIndex: Math.max(0, codecIds.indexOf(config ? config.videoCodec : "vp9"))
                         // Same two channels as the export dialog's codec
                         // combo: the imperative re-derivation on a model
                         // change breaks the binding above, so the config
                         // signal resyncs it when the dialog changes the
                         // saved codec.
                         function syncToConfig() {
-                            var idx = model.indexOf(config ? config.videoCodec : "vp9")
+                            var idx = codecIds.indexOf(config ? config.videoCodec : "vp9")
                             currentIndex = idx >= 0 ? idx : 0
                         }
                         onModelChanged: syncToConfig()
                         onActivated: {
                             if (config)
-                                config.videoCodec = currentText
+                                config.videoCodec = codecId
                         }
                         Connections {
                             target: config
@@ -501,7 +530,7 @@ Item {
                                 Label {
                                     id: capabilityName
                                     objectName: "settingsReadout"
-                                    text: capability.modelData.name
+                                    text: ffmpegInfo.codecDisplayName(capability.modelData.name)
                                     font.family: Theme.numFamily
                                     font.pixelSize: Theme.numPx
                                     color: Theme.dim

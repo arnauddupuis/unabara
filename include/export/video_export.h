@@ -186,6 +186,14 @@ public:
     // when the clip has no enabled grade (the dialog hides the row).
     Q_INVOKABLE QString compositeGradeText(VideoClip* clip, DiveData* dive);
 
+    // The texts of two exportError() cases, as pure functions so the tests
+    // can read them. FFmpeg missing when an export starts: point to the
+    // Settings tab's FFmpeg group (no restart is needed here — the check
+    // above each use is live). A codec the composited pipeline cannot
+    // write: names, not ids, from FfmpegInfo::displayNameForCodec().
+    static QString ffmpegMissingText();
+    static QString compositeCodecErrorText(const QString& codecId);
+
 signals:
     void baseDirectoryChanged();
     void frameRateChanged();

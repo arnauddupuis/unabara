@@ -57,6 +57,15 @@ public:
     // run starts when it finishes.
     Q_INVOKABLE void refresh();
 
+    // The name a codec id is shown under (export dialog and Settings
+    // codec lists, the Settings encoder marks) — QML calls this, never an
+    // id→name map of its own. Display only: the id stays what Config,
+    // VideoExporter and every comparison use.
+    Q_INVOKABLE QString codecDisplayName(const QString& codecId) const { return displayNameForCodec(codecId); }
+    // The one source of those names: h264 → "H.264", hevc → "HEVC (H.265)",
+    // prores → "ProRes", vp9 → "VP9"; an unknown id comes back unchanged.
+    static QString displayNameForCodec(const QString& codecId);
+
     // The canonical codec-id list (ids and order) — the single source
     // availableCodecs() filters and VideoExporter::getAvailableCodecs()
     // returns, so the two can never drift.

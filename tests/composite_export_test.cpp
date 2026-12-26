@@ -40,6 +40,7 @@
 #include "include/core/color_grade.h"
 #include "include/core/color_grade_export.h"
 #include "include/core/dive_data.h"
+#include "include/core/ffmpeg_info.h"
 #include "include/core/ffmpeg_probe.h"
 #include "include/core/video_clip.h"
 #include "include/core/video_probe.h"
@@ -280,6 +281,7 @@ private slots:
     // overlays-stay-ungraded pin, the depth-linked time variation, the
     // dialog texts and the override hook / one-shot semantics.
     void compositeGradeTexts();
+    void exporterErrorTexts();
     void gradedCompositeStaticParity();
     void gradedCompositeDepthLinked();
     void gradeOverrideHookWins();
@@ -1406,6 +1408,22 @@ bool CompositeExportTest::synthesizeColorSource()
     }
     m_colorSourceReady = QFile::exists(m_colorSourcePath);
     return m_colorSourceReady;
+}
+
+void CompositeExportTest::exporterErrorTexts()
+{
+    // Pure logic, always run. What an export refusal tells the user: where
+    // to set FFmpeg (the packages bundle it; "install" alone was the
+    // pre-bundling advice), and codec NAMES as the lists show them, never
+    // the internal ids.
+    const QString missing = VideoExporter::ffmpegMissingText();
+    QVERIFY2(missing.contains(QStringLiteral("Settings → FFmpeg")), qPrintable(missing));
+
+    const QString refused = VideoExporter::compositeCodecErrorText(QStringLiteral("vp9"));
+    QCOMPARE(refused, QStringLiteral("VP9 cannot be used for a composited export "
+                                     "(use H.264, HEVC (H.265) or ProRes)."));
+    for (const QString& id : FfmpegInfo::allCodecIds())
+        QVERIFY2(!refused.contains(id), qPrintable(refused + QStringLiteral(" still shows the id ") + id));
 }
 
 void CompositeExportTest::compositeGradeTexts()

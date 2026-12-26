@@ -4,23 +4,27 @@
   <img src="resources/images/unabara-logo.svg" alt="Unabara Logo" width="200"/>
 </p>
 
-Unabara is a powerful tool for creating telemetry overlays for scuba diving videos. It extracts data from dive logs and generates customizable overlays that can be composited with your diving footage.
+Unabara puts your dive computer's data on your scuba diving videos. It reads your dive log, draws a customizable dive-computer overlay and a dive profile, and either burns them into your footage or hands them to your video editor with a transparent background.
 
 ## Features
 
 - **Import Dive Logs**: Import Subsurface (XML/SSRF), UDDF and FIT dive logs — FIT covers Garmin and Suunto dive computers (e.g. Descent, Nautic). Unabara supports most kinds of diving: from single tank recreational dives to multi-tanks technical dives in Open Circuit or Closed Circuit Rebreather.
 - **Visual Timeline**: View and navigate your dive data on an interactive timeline — zoom and pan to focus on any part of the dive, collapse it when you need the room.
-- **Video Import**: Import your dive footage and position it against your dive data on the timeline.
-- **Video Preview & Sync**: Play your footage directly in Unabara and align it with your dive graphically — the timeline cursor follows the video, so you can match the overlay to your dive computer frame by frame. Save per-camera sync profiles for repeatable alignment.
+- **Several Videos per Dive**: Import all of a dive's clips at once. Each clip has its own band on the timeline and keeps its own sync and color correction; the overlay placement you choose is shared by all the dive's clips of the same picture size. All of it is remembered the next time you open the dive.
+- **Graphical Video Sync**: Play your footage in Unabara and line it up with your dive by eye — the timeline cursor follows the video, so you match the overlay to your dive computer. Clips with an embedded timecode sync by themselves, and per-camera sync profiles make the next dives a one-click job.
+- **Composited Export**: Get finished videos — footage, dive computer overlay and dive profile, sound kept — straight from the Video tab: one clip, or every enabled clip of the dive in one batch (one file per clip).
+- **Underwater Color Correction**: Three sliders (red recovery, water tint, clarity) correct your footage in the preview and in the export, optionally linked to your depth so the correction follows the dive. Neutral-color picker, `.cube` LUT import and presets included.
 - **Visual Overlay Editor**: One canvas, two views — arrange cells in Edit mode (drag, snap to grid, resize handles, alignment anchors and guides) and check the exact export pixels in Render mode. The Cells list controls which telemetry appears: depth, temperature, dive time, NDL/TTS, deco stop depth and time, tank pressure, breathing gas, CNS, mean/max depth, and CCR PO₂ cells — with optional per-cell or global labels.
 - **Text Styling**: Independent label and value colors, and text shadows in three styles (crisp offset, soft blur, outline) — set globally or overridden per cell.
 - **Templates**: 23 bundled templates, from dive-computer faces to the HUD, Social (vertical video) and Broadcast (lower third) families — or design and save your own. A template can carry a color scheme that themes the dive profile to match.
 - **Dive Profile Graph**: Generate a customizable depth-over-time dive profile (grid, colors, line thickness, position indicator) that can be composited as its own overlay.
-- **Undo/Redo**: Full edit history in the template editor — step back and forward through your changes (Ctrl+Z / Ctrl+Y).
+- **Undo/Redo**: Full edit history in the template editor — step back and forward through your changes with the toolbar buttons or your system's usual shortcuts.
 - **Export Options**:
-  - Export the full dive, the visible timeline range, or exactly the imported video's range
-  - Export as image sequence for video editing software
-  - Export directly as video file in multiple codecs, including transparency-capable formats (ProRes 4444, VP9) for compositing (requires FFmpeg)
+  - A finished video with the overlays burned into your footage (H.264, HEVC or ProRes)
+  - Transparent overlays for your video editor: a PNG image sequence, or a video in a transparency-capable format (ProRes 4444, VP9)
+  - The full dive, the visible timeline range, or exactly a clip's range
+  - An export never overwrites an earlier one
+- **One Interface Everywhere**: Unabara draws its own interface — the same on Windows, macOS and Linux, in three styles, each light or dark.
 
 ## Screenshots
 
@@ -86,13 +90,13 @@ FFmpeg is bundled inside the app starting with 0.4 — no separate install neede
    flatpak run org.unabara.unabara
    ```
 
-FFmpeg is included in the Flatpak starting with 0.4.
+FFmpeg is included in the Flatpak starting with 0.4. The Flatpak uses the KDE runtime 6.10, which Flatpak installs from Flathub along with Unabara. If the install stops because the runtime is not found, add Flathub first: `flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo`
 
 ## Building from Source
 
 ### Dependencies
 
-- Qt 6.8.0 or newer (Core, Gui, Quick, Qml, Xml, Concurrent, Widgets, Network, Multimedia) — macOS builds require Qt 6.9.3+
+- Qt 6.8.0 or newer (Core, Gui, Quick, Qml, QuickControls2, Xml, Concurrent, Widgets, Network, Multimedia, DBus) — macOS builds require Qt 6.9.3+
 - CMake 3.16 or newer
 - C++17 compatible compiler (GCC 9+, Clang 10+, MSVC 2019+)
 
@@ -169,7 +173,7 @@ cmake --build . --config Release
 
 ### Running the tests
 
-The test suite (parsers, dive data model, overlay geometry and templates, export math, golden renders) requires Python 3 for fixture generation:
+The test suite (parsers, dive data model, overlay geometry and templates, export math, golden renders, video export, and the interface itself) requires Python 3:
 
 ```bash
 cmake .. -DUNABARA_BUILD_TESTS=ON
@@ -191,18 +195,17 @@ You only need to install FFmpeg yourself when building Unabara from source, when
    - _Fedora_: `sudo dnf install ffmpeg`
    - _Arch Linux_: `sudo pacman -S ffmpeg`
 - **macOS**: `brew install ffmpeg` ([Homebrew](https://brew.sh) needs to be installed on your mac beforehand)
-- **Windows**: Download from [FFmpeg website](https://ffmpeg.org/download.html) ([Direct download link](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip)). It is recommended to install FFmpeg from [FFmpeg website](https://ffmpeg.org/download.html) ([Direct download link](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip)). Alternatively you can use the [Chocolatey package manager](https://github.com/chocolatey/choco/releases) to install FFmpeg. Once Chocolatey is installed on your windows, open a command prompt as administrator and run: `choco install ffmpeg`
+- **Windows**: Download from the [FFmpeg website](https://ffmpeg.org/download.html) ([direct download link](https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip)). Alternatively, with the [Chocolatey package manager](https://github.com/chocolatey/choco/releases): open a command prompt as administrator and run `choco install ffmpeg`
+
+Unabara looks for FFmpeg next to itself, in the usual install folders (on Windows: `C:\Program Files\ffmpeg\bin`) and on your PATH. If you put it somewhere else, set its location in **Settings → FFmpeg**, which also shows which FFmpeg Unabara uses.
 
 ## Usage
 
 1. Launch Unabara
 2. Import a dive log file (Subsurface XML/SSRF, UDDF or FIT format)
-3. Optionally import your dive video footage
-4. Adjust the positioning and video sync timing using the timeline
-5. Pick a template, then arrange the overlay on the canvas: toggle cells in the sidebar's Cells section, drag and resize them in Edit mode, and check the result in Render mode
-6. Export as image sequence or video file
-
-Then you can use the generated video or image sequence as a telemetry overlay in your video editor software.
+3. Pick a template, then arrange the overlay on the canvas: show or hide cells in the Cells section, drag and resize them in Edit, and check the result in Render
+4. Optionally import the dive's videos, and on the Video tab sync each clip with the dive, place the overlays on the picture and correct the color
+5. Export: a finished video with the overlays in it, or the overlays alone (image sequence or video file) for your video editor
 
 ## License
 

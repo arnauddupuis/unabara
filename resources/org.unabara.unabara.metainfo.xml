@@ -4,13 +4,19 @@
   <name>Unabara</name>
   <summary>Create telemetry overlays for scuba diving videos</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>GPL-2.0-only</project_license>
   <description>
     <p>
-      Unabara imports dive logs from Subsurface and generates customizable
-      telemetry overlays that can be composited with diving footage. It features
-      a drag-and-drop editor, per-cell styling, multi-tank support, CCR PO2
-      readings, and data interpolation for smooth overlay output.
+      Unabara puts your dive computer's data on your scuba diving videos. It
+      imports dive logs from Subsurface, UDDF and Garmin/Suunto FIT files and
+      draws a customizable dive-computer overlay and a dive profile graph.
+    </p>
+    <p>
+      Import a dive's clips, sync them with the dive, place the overlays on
+      the picture, correct the color of your footage, and export a finished
+      video — or transparent overlays for your video editor. It features a
+      drag-and-drop template editor, per-cell styling, 23 bundled templates,
+      multi-tank support and CCR PO2 readings.
     </p>
   </description>
   <launchable type="desktop-id">org.unabara.unabara.desktop</launchable>
